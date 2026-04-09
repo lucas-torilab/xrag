@@ -1,0 +1,154 @@
+# Parser Plan
+
+## Goal
+
+Implement the parser pipeline for `rag-cli parser --config ...` using `unstructured` as the first provider.
+
+This plan covers:
+
+- parser provider shape
+- Unstructured API integration
+- normalization boundaries
+- artifact outputs
+- validation and tests
+
+## Scope
+
+The parser pipeline is responsible for:
+
+- reading source files from config
+- calling the configured parser provider
+- saving raw parser artifacts, manifest, and telemetry
+
+It does not build vector or sparse indexes. That belongs to indexing.
+
+## First Provider
+
+First parser provider: `unstructured`
+
+Use the Unstructured API through its Python SDK. Prefer the current on-demand jobs flow for local file processing.
+
+Environment:
+
+- required: `UNSTRUCTURED_API_KEY`
+- optional: `UNSTRUCTURED_API_URL`
+
+## Parser Subsystem Design
+
+Files:
+
+- `src/core/parser/base.py`
+- `src/core/parser/factory.py`
+- `src/core/parser/unstructured.py`
+
+Contract:
+
+- `BaseParser.run(sources, options) -> ParseBundle`
+
+Factory behavior:
+
+- `provider: unstructured` returns `UnstructuredParser`
+- unknown providers fail with a clear config error
+
+## Unstructured Implementation Plan
+
+`src/core/parser/unstructured.py` should:
+
+- build the SDK client from environment
+- validate API key presence before making requests
+- submit parsing work to Unstructured
+- poll until completion or failure
+- retrieve output payloads
+- return raw Unstructured output keyed by `doc_id`
+
+Suggested internal methods:
+
+- `_build_client()`
+- `_submit_job(...)`
+- `_poll_job(...)`
+- `_fetch_output(...)`
+- `_normalize_elements(...)`
+- `run(...)`
+
+## Config Shape
+
+Example baseline config:
+
+```yaml
+pipeline:
+  name: baseline
+  mode: parser_only
+  artifact_dir: data/artifacts
+
+sources:
+  - path: data/raw/sample.docx
+    doc_id: sample_report
+
+parser:
+  provider: unstructured
+  options:
+    mode: on_demand_job
+    poll_interval_seconds: 2
+    save_raw_output: true
+```
+
+Validation rules:
+
+- `parser.provider` is required
+- `UNSTRUCTURED_API_KEY` must exist when `parser.provider == "unstructured"`
+
+CLI override:
+
+- `rag-cli parser --config ... --output-dir <dir>` writes all parser artifacts under the provided directory
+- if `--output-dir` is omitted, outputs are written under `pipeline.artifact_dir/<run_id>`
+
+## Artifact Outputs
+
+The parser pipeline should write outputs under one run directory:
+
+```text
+data/artifacts/<run_id>/
+├── manifest.json
+├── parsed/
+│   └── unstructured_elements.json
+├── telemetry.json
+```
+
+Manifest should include:
+
+- run id
+- input sources
+- parser provider
+- parser output format
+- output paths
+- status
+
+## Error Handling
+
+Fail fast for:
+
+- missing API key
+- unsupported provider name
+- missing source files
+- Unstructured job failure
+- invalid or empty parser output
+
+Expose errors as structured pipeline results and clear CLI messages.
+
+## Tests
+
+- unit test parser factory selection
+- unit test missing `UNSTRUCTURED_API_KEY`
+- unit test Unstructured response normalization
+- unit test parser pipeline manifest writing
+- integration test `rag-cli parser --config ...` with mocked Unstructured client
+- optional live test gated by env vars
+
+## Sequence
+
+1. add parser base class and factory
+2. add Unstructured parser provider
+3. add artifact store support needed by parser pipeline
+4. implement `pipelines/parser.py`
+5. add config validation for parser mode
+6. add unit and integration tests

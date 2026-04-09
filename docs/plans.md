@@ -1,0 +1,281 @@
+# Master Plan for `ir_v2`
+
+## Purpose
+
+This document is the master plan for the repo. It defines the stable direction of the project:
+
+- how the repo is organized
+- how the CLI works
+- how YAML config drives execution
+- how implementations stay replaceable
+- what should be built first
+
+Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/parser-plan.md`.
+
+## Product Shape
+
+The repo is a config-driven RAG pipeline with a CLI-first workflow.
+
+Primary commands:
+
+- `rag-cli parser --config configs/baseline.yml`
+- `rag-cli parser --config configs/baseline.yml --output-dir data/artifacts/custom-run`
+- `rag-cli indexing --config configs/baseline.yml`
+
+The config decides whether a run is:
+
+- `parser_only`
+- `full`
+
+`parser` produces raw parser artifacts in the Unstructured output format.
+`indexing` consumes parser artifacts and builds search indexes.
+
+## Engineering Defaults
+
+- Python `3.12`
+- `uv` for dependency and environment management
+- `typer` for CLI construction
+- `pydantic` for typed models and validation
+- `pydantic-settings` for settings management
+- `langchain` as the integration layer where it adds value
+- `ruff` for linting and formatting
+- YAML config as the runtime source of truth
+- `.env` for local secrets
+
+## Architectural Rules
+
+### 1. Config-first
+
+- Runtime config lives in top-level `configs/`
+- Code loads config through typed models and validation
+- CLI commands do not hardcode provider-specific behavior
+
+### 2. Provider-based subsystem design
+
+Each subsystem follows one pattern:
+
+- `base.py` defines the contract
+- `factory.py` resolves provider name from config
+- `<provider>.py` contains one concrete implementation
+
+This is the main extension mechanism for the repo.
+
+### 3. Thin pipelines
+
+Pipelines orchestrate work. They should:
+
+- load validated config
+- build subsystem implementations through factories
+- call the stages in order
+- write manifests, artifacts, and telemetry
+
+Pipelines should not contain parser-specific or index-specific vendor logic.
+
+### 4. Persist artifacts between stages
+
+Stage outputs must be saved so that:
+
+- parser can run independently
+- indexing can run later from parser artifacts
+- runs are reproducible and debuggable
+
+### 5. Normalize external outputs early
+
+Parser output is provider-standardized at the artifact layer. For now, the parser standard is raw Unstructured output.
+
+## Repo Structure
+
+```text
+ir_v2/
+├── configs/
+│   ├── baseline.yml
+│   └── parser-only.yml
+├── data/
+│   ├── raw/
+│   └── artifacts/
+│       └── <run_id>/
+├── docs/
+│   ├── plans.md
+│   ├── parser-plan.md
+│   ├── terms.md
+│   └── survey/
+├── src/
+│   ├── cli.py
+│   ├── config/
+│   │   ├── loader.py
+│   │   ├── models.py
+│   │   └── validator.py
+│   ├── core/
+│   │   ├── common/
+│   │   ├── parser/
+│   │   ├── embedding/
+│   │   ├── vector_store/
+│   │   ├── sparse_index/
+│   │   └── artifact_store/
+│   ├── pipelines/
+│   │   ├── parser.py
+│   │   ├── indexing.py
+│   │   └── helpers.py
+│   └── models/
+│       ├── manifest.py
+│       └── result.py
+└── tests/
+    ├── unit/
+    ├── integration/
+    └── fixtures/
+```
+
+## Subsystem Layout
+
+Every subsystem under `src/core/` should use the same layout:
+
+```text
+src/core/<subsystem>/
+├── base.py
+├── factory.py
+└── <provider>.py
+```
+
+Examples:
+
+- `src/core/parser/base.py`
+- `src/core/parser/factory.py`
+- `src/core/parser/unstructured.py`
+- `src/core/vector_store/qdrant.py`
+
+This layout is preferred over splitting interfaces and adapters into separate top-level packages.
+
+## CLI Contract
+
+`rag-cli parser --config <path>`
+
+- loads config
+- validates the `parser` section
+- runs parser pipeline
+- writes raw parser artifacts, manifest, and telemetry
+
+`rag-cli parser --config <path> --output-dir <dir>`
+
+- overrides the default artifact root for that run
+- writes all parser outputs directly under the provided directory
+
+`rag-cli indexing --config <path>`
+
+- loads config
+- validates indexing sections
+- loads raw parser artifacts from artifact storage
+- runs indexing pipeline
+- writes embedding and index metadata plus telemetry
+
+Later commands can be added only after these two are stable.
+
+## Config Contract
+
+Minimum baseline shape:
+
+```yaml
+pipeline:
+  name: baseline
+  mode: full
+  artifact_dir: data/artifacts
+
+sources:
+  - path: data/raw/sample.docx
+    doc_id: sample_report
+
+parser:
+  provider: unstructured
+  options: {}
+
+indexing:
+  embedding:
+    provider: openai
+    model: text-embedding-3-large
+  vector_store:
+    provider: qdrant
+    collection: baseline_chunks
+  sparse_index:
+    provider: bm25
+    index_name: baseline_sparse
+```
+
+Rules:
+
+- `parser_only` mode may omit the `indexing` section
+- `full` mode must include parser and indexing sections
+- provider names map directly to factory-supported implementations
+
+## Shared Models
+
+The repo should own these shared model categories:
+
+- `Manifest`
+  Metadata describing run outputs, providers, inputs, and statuses
+- `Result`
+  Structured pipeline outcomes for CLI and tests
+
+These models should remain provider-agnostic.
+
+## Phase Plan
+
+### Phase 1: Repo foundation
+
+- create `pyproject.toml`
+- set Python `3.12`
+- set up `uv`
+- set up `ruff`
+- add package structure under `src/`
+- add config loader and validator
+- add CLI skeleton for `parser` and `indexing`
+
+### Phase 2: Parser pipeline baseline
+
+- implement parser subsystem with provider factory
+- implement artifact store
+- implement `pipelines/parser.py`
+- persist parser artifacts and manifest
+
+Details for this phase live in `docs/parser-plan.md`.
+
+### Phase 3: Indexing baseline
+
+- implement embedding subsystem
+- implement vector store subsystem
+- implement sparse index subsystem
+- implement `pipelines/indexing.py`
+- persist indexing artifacts and manifest
+
+### Phase 4: Hardening
+
+- improve config validation
+- improve telemetry
+- add integration tests
+- add compatibility checks for artifact versions
+
+## Testing Strategy
+
+- unit tests for config validation
+- unit tests for each subsystem factory
+- unit tests for provider implementations against base contracts
+- integration tests for `rag-cli parser --config ...`
+- integration tests for `rag-cli indexing --config ...`
+- regression tests for artifact compatibility between phases
+
+## Decisions Already Made
+
+- CLI name is `rag-cli`
+- use `parser`, not `ingest`, as the subsystem and command name
+- keep implementation grouped under `src/core/`
+- use provider-based extension with `base.py` and `factory.py`
+- use Python `3.12`, `uv`, `typer`, `pydantic`, `pydantic-settings`, `langchain`, and `ruff`
+- use separate docs for major component plans
+
+## Out of Scope for the Master Plan
+
+These belong in component-specific docs, not here:
+
+- Unstructured API request details
+- provider-specific polling logic
+- exact parser normalization rules
+- query/generation architecture
+- evaluation benchmark details

@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from src.config.loader import load_config
+from src.config.validator import validate_config
+
+
+def test_load_config_parses_baseline_config() -> None:
+    """Load the baseline config into the Pydantic config model."""
+    config = load_config("configs/baseline.yml")
+
+    assert config.pipeline.name == "baseline"
+    assert config.pipeline.mode == "parser_only"
+    assert config.parser.provider == "unstructured"
+    assert config.sources[0].doc_id == "avatar_comments_doc"
+
+
+def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail validation when Unstructured is configured without an API key."""
+    monkeypatch.setattr(
+        "src.config.validator.get_settings",
+        lambda: SimpleNamespace(unstructured_api_key=None),
+    )
+
+    config = load_config("configs/baseline.yml")
+
+    with pytest.raises(ValueError, match="UNSTRUCTURED_API_KEY is required"):
+        validate_config(config, command="parser")
+
+
+def test_validate_config_accepts_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pass validation when the Unstructured API key is present."""
+    monkeypatch.setattr(
+        "src.config.validator.get_settings",
+        lambda: SimpleNamespace(unstructured_api_key="test-key"),
+    )
+
+    config = load_config("configs/baseline.yml")
+
+    validate_config(config, command="parser")
+
+
+def test_validate_config_rejects_missing_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Fail validation when a configured source file does not exist."""
+    monkeypatch.setattr(
+        "src.config.validator.get_settings",
+        lambda: SimpleNamespace(unstructured_api_key="test-key"),
+    )
+
+    config_path = tmp_path / "missing-source.yml"
+    config_path.write_text(
+        """
+pipeline:
+  name: test
+  mode: parser_only
+  artifact_dir: data/artifacts
+sources:
+  - path: missing.docx
+    doc_id: missing
+parser:
+  provider: unstructured
+  options: {}
+artifact_store:
+  provider: local_fs
+  options: {}
+""".strip()
+    )
+
+    config = load_config(config_path)
+
+    with pytest.raises(FileNotFoundError, match="source file not found"):
+        validate_config(config, command="parser")
