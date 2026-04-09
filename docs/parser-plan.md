@@ -8,7 +8,6 @@ This plan covers:
 
 - parser provider shape
 - Unstructured API integration
-- normalization boundaries
 - artifact outputs
 - validation and tests
 
@@ -66,8 +65,7 @@ Suggested internal methods:
 - `_build_client()`
 - `_submit_job(...)`
 - `_poll_job(...)`
-- `_fetch_output(...)`
-- `_normalize_elements(...)`
+- `_fetch_outputs(...)`
 - `run(...)`
 
 ## Config Shape
@@ -139,16 +137,22 @@ Expose errors as structured pipeline results and clear CLI messages.
 
 - unit test parser factory selection
 - unit test missing `UNSTRUCTURED_API_KEY`
-- unit test Unstructured response normalization
 - unit test parser pipeline manifest writing
 - integration test `rag-cli parser --config ...` with mocked Unstructured client
 - optional live test gated by env vars
 
 ## Sequence
 
-1. add parser base class and factory
-2. add Unstructured parser provider
-3. add artifact store support needed by parser pipeline
-4. implement `pipelines/parser.py`
-5. add config validation for parser mode
-6. add unit and integration tests
+Completed:
+
+1. added parser base class and factory
+2. added Unstructured parser provider
+3. added artifact store support needed by parser pipeline
+4. implemented `pipelines/parser.py`
+5. added config validation for parser mode
+6. added fast unit tests
+
+Next:
+
+1. keep parser output stable as `unstructured_raw`
+2. use indexing to consume `parsed/unstructured_elements.json`

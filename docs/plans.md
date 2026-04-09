@@ -16,7 +16,7 @@ Detailed implementation plans for specific components belong in separate docs. P
 
 The repo is a config-driven RAG pipeline with a CLI-first workflow.
 
-Primary commands:
+Current commands:
 
 - `rag-cli parser --config configs/baseline.yml`
 - `rag-cli parser --config configs/baseline.yml --output-dir data/artifacts/custom-run`
@@ -167,36 +167,33 @@ This layout is preferred over splitting interfaces and adapters into separate to
 - runs indexing pipeline
 - writes embedding and index metadata plus telemetry
 
-Later commands can be added only after these two are stable.
+`indexing` is planned next and not implemented yet.
 
 ## Config Contract
 
-Minimum baseline shape:
+Current parser-only baseline shape:
 
 ```yaml
 pipeline:
   name: baseline
-  mode: full
+  mode: parser_only
   artifact_dir: data/artifacts
 
 sources:
-  - path: data/raw/sample.docx
-    doc_id: sample_report
+  - path: "data/Pj AVATAR_F page (260205)-with comments.docx"
+    doc_id: avatar_comments_doc
 
 parser:
   provider: unstructured
-  options: {}
+  options:
+    mode: on_demand_job
+    template_id: hi_res_and_enrichment
+    poll_interval_seconds: 5
+    save_raw_output: true
 
-indexing:
-  embedding:
-    provider: openai
-    model: text-embedding-3-large
-  vector_store:
-    provider: qdrant
-    collection: baseline_chunks
-  sparse_index:
-    provider: bm25
-    index_name: baseline_sparse
+artifact_store:
+  provider: local_fs
+  options: {}
 ```
 
 Rules:
@@ -230,15 +227,16 @@ These models should remain provider-agnostic.
 
 ### Phase 2: Parser pipeline baseline
 
-- implement parser subsystem with provider factory
-- implement artifact store
-- implement `pipelines/parser.py`
-- persist parser artifacts and manifest
+- implemented parser subsystem with provider factory
+- implemented artifact store
+- implemented `pipelines/parser.py`
+- persist raw parser artifacts, manifest, and telemetry
 
 Details for this phase live in `docs/parser-plan.md`.
 
 ### Phase 3: Indexing baseline
 
+- next active phase
 - implement embedding subsystem
 - implement vector store subsystem
 - implement sparse index subsystem
@@ -258,6 +256,7 @@ Details for this phase live in `docs/parser-plan.md`.
 - unit tests for each subsystem factory
 - unit tests for provider implementations against base contracts
 - integration tests for `rag-cli parser --config ...`
+- fast unit tests are implemented and should remain network-free
 - integration tests for `rag-cli indexing --config ...`
 - regression tests for artifact compatibility between phases
 

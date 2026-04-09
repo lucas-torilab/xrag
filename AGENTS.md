@@ -41,6 +41,8 @@
 - Always run lint after implementation changes.
 - Always run the relevant tests after implementation changes.
 - For current local development, the minimum post-change checks are `make lint` and `make unit-test`.
+- Always update the relevant plan docs after finishing a feature.
+- For current repo structure, update `docs/plans.md` and the component-specific plan such as `docs/parser-plan.md` when the implementation changes the intended design or completed scope.
 
 ## Security & Configuration Tips
 
