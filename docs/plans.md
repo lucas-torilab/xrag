@@ -10,7 +10,7 @@ This document is the master plan for the repo. It defines the stable direction o
 - how implementations stay replaceable
 - what should be built first
 
-Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/parser-plan.md`.
+Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`.
 
 ## Product Shape
 
@@ -18,8 +18,12 @@ The repo is a config-driven RAG pipeline with a CLI-first workflow.
 
 Current commands:
 
+- `rag-cli convert --source docx --target pdf --input ... --output ...`
 - `rag-cli parser --config configs/baseline.yml`
 - `rag-cli parser --config configs/baseline.yml --output-dir data/artifacts/custom-run`
+- `rag-cli parser review --input data/artifacts/<run_id>/parsed/unstructured_elements.json --output-format html`
+- `rag-cli parser preprocess --input data/artifacts/<run_id>/parsed/unstructured_elements.json`
+- `rag-cli dataset peek --dataset all --root data/datasets --pretty`
 - `rag-cli indexing --config configs/baseline.yml`
 
 The config decides whether a run is:
@@ -27,6 +31,7 @@ The config decides whether a run is:
 - `parser_only`
 - `full`
 
+`convert` prepares source files for parsing when page-preserving PDF conversion is needed.
 `parser` produces raw parser artifacts in the Unstructured output format.
 `indexing` consumes parser artifacts and builds search indexes.
 
@@ -107,6 +112,7 @@ ir_v2/
 │   │   └── validator.py
 │   ├── core/
 │   │   ├── common/
+│   │   ├── convert/
 │   │   ├── parser/
 │   │   ├── embedding/
 │   │   ├── vector_store/
@@ -159,6 +165,28 @@ This layout is preferred over splitting interfaces and adapters into separate to
 - overrides the default artifact root for that run
 - writes all parser outputs directly under the provided directory
 
+`rag-cli parser review --input <path> --output-format html`
+
+- reads saved raw parser artifacts from `parsed/unstructured_elements.json`
+- reconstructs Unstructured elements from serialized JSON
+- falls back to non-paged HTML when elements do not include `page_number`
+- writes a rendered review file next to the JSON input unless `--output` is provided
+
+`rag-cli parser preprocess --input <path> [--config <yaml>] [--output-dir <dir>]`
+
+- reads saved raw parser artifacts from `parsed/unstructured_elements.json`
+- writes normalized parser artifacts under `normalized/`
+- writes `normalized/elements.json` and `normalized/review.html`
+- keeps raw parser output unchanged for traceability
+- emits structured warnings for extraction gaps such as missing page metadata
+- supports YAML step toggles, with `merge_table_columns` disabled by default
+
+`rag-cli convert --source docx --target pdf --input <path> --output <path>`
+
+- converts one source file into a target format
+- current supported pair is `docx -> pdf`
+- intended to support page-preserving parsing inputs
+
 `rag-cli indexing --config <path>`
 
 - loads config
@@ -166,6 +194,13 @@ This layout is preferred over splitting interfaces and adapters into separate to
 - loads raw parser artifacts from artifact storage
 - runs indexing pipeline
 - writes embedding and index metadata plus telemetry
+
+`rag-cli dataset peek --dataset <name> --root <path>`
+
+- inspects downloaded local benchmark datasets
+- prints a compact JSON summary plus sample rows or files
+- currently supports `financebench`, `t2-ragbench`, `finder`, and `all`
+- intended for quick EDA before writing normalization or eval code
 
 `indexing` is planned next and not implemented yet.
 

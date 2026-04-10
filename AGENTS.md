@@ -40,7 +40,9 @@
 - Integration test the CLI path with `uv run python -m src.cli parser ...`, mocking Unstructured where possible.
 - Always run lint after implementation changes.
 - Always run the relevant tests after implementation changes.
+- Always run a live verification command after finishing a task, not only unit or integration tests. Prefer exercising the real CLI or the real entrypoint touched by the change and confirm the observable output or generated artifact.
 - For current local development, the minimum post-change checks are `make lint` and `make unit-test`.
+- Always update related documentation after finishing a task when behavior, commands, interfaces, outputs, or workflow changed. This includes `README.md` when user-facing usage or command surface changed.
 - Always update the relevant plan docs after finishing a feature.
 - For current repo structure, update `docs/plans.md` and the component-specific plan such as `docs/parser-plan.md` when the implementation changes the intended design or completed scope.
 

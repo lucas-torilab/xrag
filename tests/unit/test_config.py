@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.config.loader import load_config
+from src.config.loader import load_config, load_preprocess_config
 from src.config.validator import validate_config
 
 
@@ -17,6 +17,24 @@ def test_load_config_parses_baseline_config() -> None:
     assert config.pipeline.mode == "parser_only"
     assert config.parser.provider == "unstructured"
     assert config.sources[0].doc_id == "avatar_comments_doc"
+    assert config.preprocess.steps.merge_table_columns is False
+
+
+def test_load_preprocess_config_supports_standalone_yaml(tmp_path: Path) -> None:
+    """Load a standalone preprocess config file."""
+    config_path = tmp_path / "preprocess.yml"
+    config_path.write_text(
+        """
+steps:
+  merge_table_columns: true
+  normalize_unicode: false
+""".strip()
+    )
+
+    config = load_preprocess_config(config_path)
+
+    assert config.steps.merge_table_columns is True
+    assert config.steps.normalize_unicode is False
 
 
 def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -34,6 +34,33 @@ class ProviderConfig(BaseModel):
     options: dict[str, Any] = Field(default_factory=dict)
 
 
+class PreprocessStepsConfig(BaseModel):
+    """Fine-grained parser preprocess step toggles."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    normalize_unicode: bool = True
+    drop_decorative_elements: bool = True
+    reclassify_bold_headings: bool = True
+    strip_image_base64: bool = True
+    deduplicate_boilerplate: bool = True
+    normalize_tables: bool = True
+    merge_table_currency_cells: bool = True
+    merge_table_orphan_suffix_cells: bool = True
+    merge_table_columns: bool = False
+    strip_local_data_source: bool = True
+    warn_missing_page_numbers: bool = True
+    warn_missing_comments_metadata: bool = True
+
+
+class PreprocessConfig(BaseModel):
+    """Parser preprocess configuration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    steps: PreprocessStepsConfig = Field(default_factory=PreprocessStepsConfig)
+
+
 class AppConfig(BaseModel):
     """Full runtime application configuration."""
 
@@ -45,4 +72,5 @@ class AppConfig(BaseModel):
     artifact_store: ProviderConfig = Field(
         default_factory=lambda: ProviderConfig(provider="local_fs", options={})
     )
+    preprocess: PreprocessConfig = Field(default_factory=PreprocessConfig)
     indexing: dict[str, Any] | None = None

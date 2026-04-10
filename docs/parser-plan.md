@@ -9,7 +9,13 @@ This plan covers:
 - parser provider shape
 - Unstructured API integration
 - artifact outputs
+- parser artifact review output
+- parser artifact preprocessing
 - validation and tests
+
+Related docs:
+
+- `docs/sub-plans/parser-preprocess-plan.md` contains the detailed preprocessing design for normalized parser artifacts
 
 ## Scope
 
@@ -18,6 +24,18 @@ The parser pipeline is responsible for:
 - reading source files from config
 - calling the configured parser provider
 - saving raw parser artifacts, manifest, and telemetry
+
+The parser review workflow is responsible for:
+
+- reading saved `parsed/unstructured_elements.json`
+- reconstructing Unstructured elements from serialized JSON
+- rendering a reviewable file such as HTML for manual inspection
+
+The parser preprocess workflow is responsible for:
+
+- reading saved `parsed/unstructured_elements.json`
+- normalizing extracted elements for downstream review and indexing
+- writing additive normalized artifacts without modifying raw parser output
 
 It does not build vector or sparse indexes. That belongs to indexing.
 
@@ -99,6 +117,9 @@ CLI override:
 
 - `rag-cli parser --config ... --output-dir <dir>` writes all parser artifacts under the provided directory
 - if `--output-dir` is omitted, outputs are written under `pipeline.artifact_dir/<run_id>`
+- `rag-cli parser review --input <path> --output-format html` renders saved parser output into an HTML review file
+- if page metadata is missing in saved elements, parser review falls back to non-paged HTML so content is not dropped
+- `rag-cli parser preprocess --input <path> [--config <yaml>] [--output-dir <dir>]` writes normalized parser artifacts for downstream review and indexing
 
 ## Artifact Outputs
 
@@ -156,3 +177,4 @@ Next:
 
 1. keep parser output stable as `unstructured_raw`
 2. use indexing to consume `parsed/unstructured_elements.json`
+3. extend parser review to support selecting one `doc_id` from multi-document payloads

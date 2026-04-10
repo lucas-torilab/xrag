@@ -1,0 +1,14 @@
+preprocess:
+  steps:
+    normalize_unicode: true
+    drop_decorative_elements: true
+    reclassify_bold_headings: true
+    strip_image_base64: true
+    deduplicate_boilerplate: true
+    normalize_tables: false
+    merge_table_currency_cells: false
+    merge_table_orphan_suffix_cells: false
+    merge_table_columns: false
+    strip_local_data_source: true
+    warn_missing_page_numbers: true
+    warn_missing_comments_metadata: true

@@ -18,3 +18,7 @@ parser:
 artifact_store:
   provider: local_fs
   options: {}
+
+preprocess:
+  steps:
+    merge_table_columns: false
