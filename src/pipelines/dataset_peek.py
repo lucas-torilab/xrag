@@ -5,6 +5,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from src.config.settings import get_settings
+
 
 def peek_datasets(
     dataset_root: Path,
@@ -235,16 +237,18 @@ def _read_jsonl_samples(
     return row_count, sample_rows, first_row
 
 
-def _truncate_text(value: str, limit: int = 200) -> str:
+def _truncate_text(value: str, limit: int | None = None) -> str:
     """Trim long text fields for terminal-friendly output.
 
     Args:
         value: Input text.
-        limit: Maximum output length.
+        limit: Maximum output length. Defaults to ``peek_truncate_chars`` setting.
 
     Returns:
         Possibly truncated text.
     """
+    if limit is None:
+        limit = get_settings().peek_truncate_chars
     normalized = " ".join(value.split())
     if len(normalized) <= limit:
         return normalized

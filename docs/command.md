@@ -14,6 +14,7 @@ Current commands:
 
 - `convert`
 - `chunk prepare`
+- `rag baseline`
 - `parser`
 - `dataset peek`
 - `indexing`
@@ -196,6 +197,9 @@ Typical use:
 
 Build structured retrieval chunks from normalized parser elements.
 
+Detailed chunker behavior and output schema are documented in
+[`docs/chunker.md`](/data/lucas/projects/rag/ir_v2/docs/chunker.md).
+
 Help:
 
 ```bash
@@ -209,7 +213,7 @@ uv run python -m src.cli chunk prepare \
   --input data/artifacts/smoke-test/normalized/elements.json
 ```
 
-Use the default current chunker from YAML:
+Use the default section-table chunker from YAML:
 
 ```bash
 uv run python -m src.cli chunk prepare \
@@ -241,17 +245,17 @@ Behavior:
 
 - reads normalized parser elements
 - supports pluggable chunker strategies through `core/chunker`
-- default `current` strategy writes section parent chunks plus child text and table chunks
+- default `section_table` strategy writes section parent chunks plus child text and table chunks
 - `ragflow` strategy builds token-sized child chunks with RAGFlow-style table context windows and optional parent-child splitting
 - preserves table structure in `table_html`, `table_text`, and `table_text_markdown`
 - attaches nearby narrative context to table chunks through `pre_text` and `post_text`
-- emits provenance fields such as `doc_id`, `heading_path`, `source_element_ids`, and `page_number`
+- emits `chunk_strategy` plus provenance fields such as `doc_id`, `heading_path`, `source_element_ids`, and `page_number`
 
 Chunker config examples:
 
 ```yaml
 chunker:
-  provider: current
+  provider: section_table
   options: {}
 ```
 
@@ -350,6 +354,38 @@ Behavior:
 - single mode: retrieves top-k chunks, generates answer, prints JSON result
 - batch mode: processes each row in JSONL, writes results to output JSONL
 - requires `embedding`, `vector_store`, `retrieval`, and `generation` config sections
+
+## `rag baseline`
+
+Run one-shot baseline RAG over a local `chunks.json` file.
+
+Detailed behavior is documented in
+[`docs/rag-baseline.md`](/data/lucas/projects/rag/ir_v2/docs/rag-baseline.md).
+
+Help:
+
+```bash
+uv run python -m src.cli rag baseline --help
+```
+
+Example:
+
+```bash
+uv run python -m src.cli rag baseline \
+  --input data/artifacts/smoke-test/chunked/chunks.json \
+  --question "What was Cash as of December 31, 2024?" \
+  --config configs/rag-simple-baseline.yml \
+  --pretty
+```
+
+Behavior:
+
+- reads local chunk artifacts
+- converts chunks to LangChain `Document` objects
+- builds an in-memory vector store for the command run
+- retrieves top-k context
+- calls the configured chat model
+- does not persist an index
 
 ## `eval run`
 

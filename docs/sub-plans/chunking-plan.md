@@ -215,7 +215,7 @@ data/artifacts/<run_id>/chunked/
 
 Recommended strategy surface:
 
-- `current`
+- `section_table`
   - section-aware repo chunker
   - preserves explicit text vs table chunks
 - `ragflow`

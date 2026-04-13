@@ -26,7 +26,10 @@ class UnstructuredParser(BaseParser):
         """
         client = self._build_client()
         template_id = str(options.get("template_id", "hi_res_and_enrichment"))
-        poll_interval_seconds = int(options.get("poll_interval_seconds", 5))
+        settings = get_settings()
+        poll_interval_seconds = int(
+            options.get("poll_interval_seconds", settings.poll_interval_seconds)
+        )
 
         with client:
             job_id, source_pairs = self._submit_job(

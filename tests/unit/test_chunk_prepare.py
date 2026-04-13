@@ -62,6 +62,9 @@ def test_run_chunk_prepare_pipeline_builds_section_text_and_table_chunks(tmp_pat
 
     assert result.document_count == 1
     assert result.chunk_count == 4
+    assert section_chunk["chunk_strategy"] == "section_table"
+    assert text_chunk["chunk_strategy"] == "section_table"
+    assert table_chunk["chunk_strategy"] == "section_table"
     assert section_chunk["heading_path"] == ["CONSOLIDATED BALANCE SHEETS"]
     assert "The balance sheets present the financial position." in section_chunk["content"]
     assert text_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
@@ -223,3 +226,29 @@ options:
     assert command_result.exit_code == 0
     payload = json.loads(command_result.stdout)
     assert payload["chunker_provider"] == "ragflow"
+
+
+def test_chunk_prepare_keeps_current_provider_as_section_table_alias(tmp_path: Path) -> None:
+    """Support the old current provider name as a compatibility alias."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "NarrativeText",
+                    "text": "Standalone document text.",
+                    "element_id": "text-1",
+                    "metadata": {"page_number": 1},
+                }
+            ]
+        )
+    )
+
+    result = run_chunk_prepare_pipeline(
+        input_path=input_path,
+        config=ProviderConfig(provider="current", options={}),
+    )
+
+    payload = json.loads(Path(result.chunks_path).read_text())
+    assert result.chunker_provider == "current"
+    assert {chunk["chunk_strategy"] for chunk in payload} == {"section_table"}

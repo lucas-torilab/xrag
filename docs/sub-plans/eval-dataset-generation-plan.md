@@ -8,7 +8,7 @@ We need a dataset generation workflow for financial-report RAG evaluation that w
 - mixed narrative text and tables
 - exact numeric answers
 - chunk-level provenance
-- multiple chunking strategies such as `current` and `ragflow`
+- multiple chunking strategies such as `section_table` and `ragflow`
 
 Ragas is a viable option, but it should not be the only path. For this repo, the most practical
 design is a provider-based dataset generation subsystem with multiple strategies:
@@ -48,6 +48,7 @@ Each chunk includes (from `src/core/chunker/base.py`):
 
 - `chunk_id` — format `{doc_id}:chunk:{index}`
 - `doc_id`
+- `chunk_strategy` — chunker strategy such as `"section_table"` or `"ragflow"`
 - `chunk_type` — `"section"`, `"text"`, or `"table"`
 - `heading_path` — list of heading breadcrumbs
 - `content` — full combined text content
@@ -61,13 +62,12 @@ Each chunk includes (from `src/core/chunker/base.py`):
   - `pre_text` — context text before the table
   - `post_text` — context text after the table
 
-RAGFlow chunks additionally include:
+RAGFlow text and table child chunks additionally include:
 
-- `chunk_strategy` — `"ragflow"`
 - `token_count` — estimated token count (text and table chunks only)
 
-Note: `chunk_strategy` is only set by the RAGFlow chunker. The current chunker does not set it.
-Generators should infer strategy from config or directory context when this field is absent.
+Note: older artifacts may not include `chunk_strategy`; generators should keep the
+`section_table` fallback for backward compatibility.
 
 This should be the generation source of truth, not raw parser JSON.
 
@@ -355,7 +355,7 @@ Behavior:
 
 Recommended use in this repo:
 
-- run once on `current` chunks
+- run once on `section_table` chunks
 - run once on `ragflow` chunks
 - compare resulting question mix and grounding
 
@@ -577,7 +577,7 @@ Each final JSONL row should follow a stable schema like:
 {
   "example_id": "avatar_comments_doc:qa:0001",
   "doc_id": "avatar_comments_doc",
-  "chunk_strategy": "current",
+  "chunk_strategy": "section_table",
   "question": "What was Cash as of December 31, 2024?",
   "answer": "$7,351,900",
   "answer_type": "numeric",
@@ -621,7 +621,7 @@ Recommended review artifacts:
 
 - implement `ragas` provider
 - support pre-chunked inputs
-- compare `current` vs `ragflow`
+- compare `section_table` vs `ragflow`
 
 ### Phase 3
 
@@ -639,7 +639,7 @@ The reviewed solution should support:
 - table-specific QA generation
 - at least one synthetic provider
 - at least one deterministic provider
-- strategy comparison across `current` and `ragflow` chunkers
+- strategy comparison across `section_table` and `ragflow` chunkers
 
 ## Recommendation
 

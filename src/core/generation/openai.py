@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+from operator import itemgetter
 from typing import Any
 
+from langchain_core.documents import Document
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
 
+from src.config.settings import get_settings
 from src.core.generation.base import BaseGenerator
 
 _SYSTEM_PROMPT = (
@@ -19,6 +25,25 @@ _USER_TEMPLATE = """Context:
 Question: {question}"""
 
 
+def _format_docs(docs: list[Document]) -> str:
+    """Join Document page contents into a single context string."""
+    return "\n\n---\n\n".join(doc.page_content for doc in docs)
+
+
+def _chunks_to_documents(chunks: list[dict[str, Any]]) -> list[Document]:
+    """Convert chunk dicts into LangChain Documents for structured tracing."""
+    documents: list[Document] = []
+    for chunk in chunks:
+        metadata: dict[str, Any] = {}
+        for key in ("chunk_id", "doc_id", "chunk_type", "heading_path", "page_number", "score"):
+            if key in chunk and chunk[key] is not None:
+                metadata[key] = chunk[key]
+        documents.append(
+            Document(page_content=chunk.get("content", ""), metadata=metadata)
+        )
+    return documents
+
+
 class OpenAIGenerator(BaseGenerator):
     """OpenAI chat completion generator using langchain-openai."""
 
@@ -26,15 +51,37 @@ class OpenAIGenerator(BaseGenerator):
         self,
         model: str = "gpt-4.1-mini",
         temperature: float = 0.1,
+        callbacks: list[Any] | None = None,
     ) -> None:
         self._model = model
         self._temperature = temperature
-        self._client = ChatOpenAI(model=model, temperature=temperature)
+        self._callbacks = callbacks or []
+        settings = get_settings()
+        self._client = ChatOpenAI(
+            model=model, temperature=temperature, api_key=settings.openai_api_key
+        )
+        prompt = ChatPromptTemplate.from_messages(
+            [("system", _SYSTEM_PROMPT), ("human", _USER_TEMPLATE)]
+        )
+        self._chain = (
+            {
+                "context": itemgetter("context")
+                | RunnableLambda(_format_docs).with_config(run_name="format_context"),
+                "question": itemgetter("question"),
+            }
+            | prompt
+            | self._client
+            | StrOutputParser()
+        ).with_config(run_name="rag_generation")
 
     def generate(
         self, query: str, context_chunks: list[dict[str, Any]], options: dict[str, Any]
     ) -> dict[str, Any]:
-        """Generate an answer via OpenAI chat completion.
+        """Generate an answer via an LCEL chain.
+
+        Builds Document objects from retrieved chunks so tracing backends
+        (LangSmith, LangFuse) capture structured context alongside the LLM
+        call rather than a pre-concatenated prompt string.
 
         Args:
             query: The user question.
@@ -44,23 +91,20 @@ class OpenAIGenerator(BaseGenerator):
         Returns:
             Dict with ``answer``, ``model``, and ``context_chunk_ids`` keys.
         """
-        context = "\n\n---\n\n".join(
-            chunk.get("content", "") for chunk in context_chunks
-        )
-        prompt = _USER_TEMPLATE.format(context=context, question=query)
+        documents = _chunks_to_documents(context_chunks)
+        invoke_config: dict[str, Any] = {"run_name": "rag_generation"}
+        if self._callbacks:
+            invoke_config["callbacks"] = self._callbacks
 
-        messages = [
-            ("system", _SYSTEM_PROMPT),
-            ("human", prompt),
-        ]
-        response = self._client.invoke(messages)
+        chain_input = {"context": documents, "question": query}
+        answer = self._chain.invoke(chain_input, config=invoke_config)
 
         chunk_ids = [
             chunk.get("chunk_id", "") for chunk in context_chunks if chunk.get("chunk_id")
         ]
 
         return {
-            "answer": response.content,
+            "answer": answer,
             "model": self._model,
             "context_chunk_ids": chunk_ids,
         }

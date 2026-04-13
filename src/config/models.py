@@ -74,12 +74,13 @@ class AppConfig(BaseModel):
     )
     preprocess: PreprocessConfig = Field(default_factory=PreprocessConfig)
     chunker: ProviderConfig = Field(
-        default_factory=lambda: ProviderConfig(provider="current", options={})
+        default_factory=lambda: ProviderConfig(provider="section_table", options={})
     )
     embedding: ProviderConfig | None = None
     vector_store: ProviderConfig | None = None
     retrieval: ProviderConfig | None = None
     generation: ProviderConfig | None = None
+    tracing: ProviderConfig | None = None
 
 
 class LlmConfig(BaseModel):

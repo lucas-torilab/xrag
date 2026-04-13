@@ -23,12 +23,14 @@ from src.pipelines.indexing import run_indexing_pipeline
 from src.pipelines.parser import run_parser_pipeline
 from src.pipelines.parser_preprocess import run_parser_preprocess_pipeline
 from src.pipelines.parser_review import run_parser_review_pipeline
+from src.pipelines.rag_baseline import run_baseline_rag
 from src.pipelines.rag_query import run_rag_query, run_rag_query_batch
 
 app = typer.Typer(help="Config-driven RAG CLI")
 eval_app = typer.Typer(help="Evaluation workflows")
 dataset_app = typer.Typer(help="Dataset exploration workflows")
 chunk_app = typer.Typer(help="Chunk preparation workflows")
+rag_app = typer.Typer(help="RAG workflows")
 parser_app = typer.Typer(
     help="Parser workflows",
     invoke_without_command=True,
@@ -37,6 +39,7 @@ parser_app = typer.Typer(
 app.add_typer(eval_app, name="eval")
 app.add_typer(dataset_app, name="dataset")
 app.add_typer(chunk_app, name="chunk")
+app.add_typer(rag_app, name="rag")
 app.add_typer(parser_app, name="parser")
 
 
@@ -418,6 +421,43 @@ def query_command(
             typer.echo(json.dumps(summary, indent=2))
         else:
             typer.echo(json.dumps(summary))
+
+
+@rag_app.command("baseline")
+def rag_baseline_command(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to chunks.json from a chunk prepare run.",
+        ),
+    ],
+    question: Annotated[
+        str,
+        typer.Option("--question", help="Single question to answer with one-shot baseline RAG."),
+    ],
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
+    ],
+    pretty: Annotated[bool, typer.Option(help="Pretty-print the result JSON.")] = False,
+) -> None:
+    """Run one-shot baseline RAG over local chunk artifacts.
+
+    Args:
+        input_path: Path to chunks.json.
+        question: User question.
+        config: Path to YAML config.
+        pretty: Whether to pretty-print the JSON result.
+    """
+    parsed_config = load_rag_config(config)
+    result = run_baseline_rag(input_path=input_path, question=question, config=parsed_config)
+    if pretty:
+        typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
+    else:
+        typer.echo(json.dumps(result.model_dump(mode="json")))
 
 
 @eval_app.command("run")

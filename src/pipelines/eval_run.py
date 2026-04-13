@@ -10,6 +10,7 @@ from src.core.embedding.factory import build_embedding
 from src.core.evaluation.factory import build_evaluator
 from src.core.generation.factory import build_generator
 from src.core.retrieval.factory import build_retriever
+from src.core.tracing.factory import build_tracer
 from src.core.vector_store.factory import build_vector_store
 from src.models.result import EvalRunResult
 
@@ -52,10 +53,13 @@ def run_eval_pipeline(
         provider="openai", options={"model": "gpt-4.1-mini"}
     )
 
+    tracer = build_tracer(config.tracing)
+    tracer.setup()
+
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vs_config)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
-    generator = build_generator(generation_config)
+    generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
     eval_records: list[dict[str, Any]] = []
 
@@ -90,6 +94,8 @@ def run_eval_pipeline(
 
     results_path = resolved_dir / "eval_results.json"
     results_path.write_text(json.dumps(eval_output, indent=2))
+
+    tracer.shutdown()
 
     return EvalRunResult(
         dataset_name=dataset_name,

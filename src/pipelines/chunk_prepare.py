@@ -28,7 +28,7 @@ def run_chunk_prepare_pipeline(
     documents = _load_documents(payload)
     resolved_output_dir = _resolve_output_dir(input_path=input_path, output_dir=output_dir)
     resolved_output_dir.mkdir(parents=True, exist_ok=True)
-    chunker_config = config or ProviderConfig(provider="current", options={})
+    chunker_config = config or ProviderConfig(provider="section_table", options={})
     chunker = build_chunker(chunker_config)
 
     output_payload: dict[str, list[dict[str, Any]]] | list[dict[str, Any]]

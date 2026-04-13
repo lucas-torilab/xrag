@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from src.config.models import ProviderConfig
 from src.core.chunker.base import BaseChunker
-from src.core.chunker.current import CurrentChunker
 from src.core.chunker.ragflow import RagflowChunker
+from src.core.chunker.section_table import SectionTableChunker
 
 
 def build_chunker(config: ProviderConfig) -> BaseChunker:
@@ -15,8 +15,8 @@ def build_chunker(config: ProviderConfig) -> BaseChunker:
     Returns:
         Concrete chunker implementation.
     """
-    if config.provider == "current":
-        return CurrentChunker()
+    if config.provider in {"section_table", "current"}:
+        return SectionTableChunker()
     if config.provider == "ragflow":
         return RagflowChunker()
     raise ValueError(f"unsupported chunker provider: {config.provider}")

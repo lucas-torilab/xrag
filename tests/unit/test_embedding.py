@@ -22,7 +22,10 @@ def test_build_embedding_openai(mock_cls: MagicMock) -> None:
         ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"})
     )
     assert embedding is not None
-    mock_cls.assert_called_once_with(model="text-embedding-3-small")
+    mock_cls.assert_called_once()
+    call_kwargs = mock_cls.call_args[1]
+    assert call_kwargs["model"] == "text-embedding-3-small"
+    assert "api_key" in call_kwargs
 
 
 @patch("src.core.embedding.openai.OpenAIEmbeddings")

@@ -24,5 +24,5 @@ preprocess:
     merge_table_columns: false
 
 chunker:
-  provider: current
+  provider: section_table
   options: {}

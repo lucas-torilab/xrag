@@ -6,6 +6,7 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
+from src.config.settings import get_settings
 from src.core.dataset_generation.base import BaseDatasetGenerator
 
 _PERIOD_PATTERN = re.compile(
@@ -438,7 +439,8 @@ class TemplateDatasetGenerator(BaseDatasetGenerator):
         Returns:
             Validated list of QA example dicts.
         """
-        max_per_chunk = options.get("max_questions_per_chunk", 3)
+        settings = get_settings()
+        max_per_chunk = options.get("max_questions_per_chunk", settings.max_questions_per_chunk)
         chunk_ids = {c["chunk_id"] for c in chunks if "chunk_id" in c}
 
         examples: list[dict[str, Any]] = []
@@ -469,7 +471,7 @@ class TemplateDatasetGenerator(BaseDatasetGenerator):
                 qa_counter += 1
                 item["example_id"] = f"{doc_id}:qa:{qa_counter:04d}"
                 item["doc_id"] = doc_id
-                item["chunk_strategy"] = chunk.get("chunk_strategy", "current")
+                item["chunk_strategy"] = chunk.get("chunk_strategy", "section_table")
                 item["evidence_chunk_ids"] = [chunk["chunk_id"]]
                 item["evidence_element_ids"] = chunk.get("source_element_ids", [])
                 item["page_numbers"] = (

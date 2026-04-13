@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from langchain_openai import OpenAIEmbeddings
 
+from src.config.settings import get_settings
 from src.core.embedding.base import BaseEmbedding
 
 
@@ -10,7 +11,8 @@ class OpenAIEmbedding(BaseEmbedding):
 
     def __init__(self, model: str = "text-embedding-3-small") -> None:
         self._model = model
-        self._client = OpenAIEmbeddings(model=model)
+        settings = get_settings()
+        self._client = OpenAIEmbeddings(model=model, api_key=settings.openai_api_key)
 
     def embed_texts(self, texts: list[str], options: dict[str, object]) -> list[list[float]]:
         """Embed a batch of document texts via OpenAI API.

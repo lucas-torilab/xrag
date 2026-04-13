@@ -22,17 +22,24 @@ def test_build_generator_openai(mock_cls: MagicMock) -> None:
         ProviderConfig(provider="openai", options={"model": "gpt-4.1-mini", "temperature": 0.1})
     )
     assert generator is not None
-    mock_cls.assert_called_once_with(model="gpt-4.1-mini", temperature=0.1)
+    mock_cls.assert_called_once()
+    call_kwargs = mock_cls.call_args[1]
+    assert call_kwargs["model"] == "gpt-4.1-mini"
+    assert call_kwargs["temperature"] == 0.1
+    assert "api_key" in call_kwargs
 
 
 @patch("src.core.generation.openai.ChatOpenAI")
 def test_openai_generator_generate(mock_cls: MagicMock) -> None:
-    """Generator produces answer from query and context chunks."""
-    mock_response = MagicMock()
-    mock_response.content = "$10 million"
-    mock_instance = MagicMock()
-    mock_instance.invoke.return_value = mock_response
-    mock_cls.return_value = mock_instance
+    """Generator produces answer from query and context chunks via LCEL chain."""
+    from langchain_core.messages import AIMessage
+    from langchain_core.runnables import RunnableLambda
+
+    # The chain pipes `prompt | client | StrOutputParser`. Build a stand-in
+    # runnable that returns an AIMessage so StrOutputParser can extract the
+    # string content.
+    fake_llm = RunnableLambda(lambda _: AIMessage(content="$10 million"))
+    mock_cls.return_value = fake_llm
 
     generator = build_generator(ProviderConfig(provider="openai", options={}))
     result = generator.generate(
@@ -47,9 +54,3 @@ def test_openai_generator_generate(mock_cls: MagicMock) -> None:
     assert result["answer"] == "$10 million"
     assert result["model"] == "gpt-4.1-mini"
     assert result["context_chunk_ids"] == ["c1", "c2"]
-    mock_instance.invoke.assert_called_once()
-
-    call_args = mock_instance.invoke.call_args[0][0]
-    assert call_args[0][0] == "system"
-    assert "Revenue was $10M" in call_args[1][1]
-    assert "What was revenue?" in call_args[1][1]

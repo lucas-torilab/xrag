@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
-from unstructured.staging.base import create_file_from_elements, elements_from_dicts
+from unstructured.partition.html.convert import elements_to_html
+from unstructured.staging.base import elements_from_dicts
 
 from src.config.models import PreprocessConfig
+from src.config.settings import get_settings
 from src.models.result import PreprocessResult, PreprocessWarning
 
 _UNICODE_REPLACEMENTS = {
@@ -60,12 +62,10 @@ def run_parser_preprocess_pipeline(
 
     review_html_path = resolved_output_dir / "review.html"
     elements = elements_from_dicts(normalized_elements)
-    create_file_from_elements(
-        elements,
-        output_format="html",
-        filename=str(review_html_path),
-        no_group_by_page=_should_disable_page_grouping(elements),
+    html = elements_to_html(
+        elements, no_group_by_page=_should_disable_page_grouping(elements)
     )
+    review_html_path.write_text(html, encoding="utf-8")
 
     return PreprocessResult(
         input_path=str(input_path),
@@ -300,6 +300,7 @@ def _is_decorative_text(text: str) -> bool:
 
 def _reclassify_bold_headings(elements: list[dict[str, Any]]) -> list[str]:
     """Convert heading-like bold UncategorizedText elements into Title."""
+    settings = get_settings()
     reclassified_ids: list[str] = []
     for element in elements:
         metadata = element.get("metadata") or {}
@@ -311,16 +312,16 @@ def _reclassify_bold_headings(elements: list[dict[str, Any]]) -> list[str]:
             continue
         if metadata.get("category_depth") != 0:
             continue
-        if not _looks_like_heading(text):
+        if not _looks_like_heading(text, max_chars=settings.heading_max_chars):
             continue
         element["type"] = "Title"
         reclassified_ids.append(str(element.get("element_id", "")))
     return reclassified_ids
 
 
-def _looks_like_heading(text: str) -> bool:
+def _looks_like_heading(text: str, max_chars: int = 120) -> bool:
     """Return True when normalized text looks like a heading."""
-    if not text or len(text) > 120:
+    if not text or len(text) > max_chars:
         return False
     if _is_decorative_text(text):
         return False
@@ -343,10 +344,12 @@ def _strip_image_base64(elements: list[dict[str, Any]]) -> list[str]:
 
 def _deduplicate_boilerplate(elements: list[dict[str, Any]]) -> list[str]:
     """Remove repeated boilerplate headers or footers."""
+    settings = get_settings()
+    bp_max = settings.boilerplate_max_chars
     normalized_texts = [
         (element.get("element_id"), _normalize_text(element.get("text") or ""))
         for element in elements
-        if _is_boilerplate_candidate(element)
+        if _is_boilerplate_candidate(element, max_chars=bp_max)
     ]
     counts = Counter(text for _, text in normalized_texts if text)
     repeated = {text for text, count in counts.items() if count >= 3}
@@ -355,7 +358,7 @@ def _deduplicate_boilerplate(elements: list[dict[str, Any]]) -> list[str]:
     kept: list[dict[str, Any]] = []
     for element in elements:
         text = _normalize_text(element.get("text") or "")
-        if text in repeated and _is_boilerplate_candidate(element):
+        if text in repeated and _is_boilerplate_candidate(element, max_chars=bp_max):
             removed_ids.append(str(element.get("element_id", "")))
             continue
         kept.append(element)
@@ -363,10 +366,10 @@ def _deduplicate_boilerplate(elements: list[dict[str, Any]]) -> list[str]:
     return removed_ids
 
 
-def _is_boilerplate_candidate(element: dict[str, Any]) -> bool:
+def _is_boilerplate_candidate(element: dict[str, Any], max_chars: int = 80) -> bool:
     """Return True when an element looks like recurring page boilerplate."""
     text = _normalize_text(element.get("text") or "")
-    if not text or len(text) > 80:
+    if not text or len(text) > max_chars:
         return False
     if element.get("type") == "Table":
         return False

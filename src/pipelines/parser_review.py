@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from unstructured.staging.base import create_file_from_elements, elements_from_dicts
+from unstructured.partition.html.convert import elements_to_html
+from unstructured.staging.base import elements_from_dicts, elements_to_md, elements_to_text
 
 from src.models.result import ReviewResult
 
@@ -32,10 +33,10 @@ def run_parser_review_pipeline(
     )
     resolved_output_path.parent.mkdir(parents=True, exist_ok=True)
     no_group_by_page = _should_disable_page_grouping(elements)
-    create_file_from_elements(
-        elements,
+    _write_review_file(
+        elements=elements,
         output_format=output_format,
-        filename=str(resolved_output_path),
+        output_path=resolved_output_path,
         no_group_by_page=no_group_by_page,
     )
     return ReviewResult(
@@ -88,6 +89,37 @@ def _resolve_output_path(
     if output_path is not None:
         return output_path
     return input_path.with_suffix(f".{output_format}")
+
+
+def _write_review_file(
+    elements: list,
+    output_format: str,
+    output_path: Path,
+    no_group_by_page: bool,
+) -> None:
+    """Render elements to the requested format and write to disk.
+
+    Args:
+        elements: Reconstructed Unstructured elements.
+        output_format: ``html``, ``markdown``/``md``, or ``text``.
+        output_path: Destination file path.
+        no_group_by_page: Disable page grouping in HTML output.
+
+    Raises:
+        ValueError: If the requested output format is not supported.
+    """
+    fmt = output_format.lower()
+    if fmt == "html":
+        content = elements_to_html(elements, no_group_by_page=no_group_by_page)
+        output_path.write_text(content, encoding="utf-8")
+        return
+    if fmt in ("markdown", "md"):
+        elements_to_md(elements, filename=str(output_path))
+        return
+    if fmt in ("text", "txt"):
+        elements_to_text(elements, filename=str(output_path))
+        return
+    raise ValueError(f"unsupported parser review output format: {output_format}")
 
 
 def _should_disable_page_grouping(elements: list) -> bool:

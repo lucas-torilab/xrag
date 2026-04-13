@@ -20,7 +20,7 @@ artifact_store:
   options: {}
 
 chunker:
-  provider: current
+  provider: section_table
   options: {}
 
 embedding:
@@ -44,3 +44,15 @@ generation:
   options:
     model: gpt-4.1-mini
     temperature: 0.1
+
+# Tracing: switch to "langsmith", "langfuse", or "none" (omit this section to disable).
+# Requires the corresponding API keys in .env.
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    session: rag-baseline
+# tracing:
+#   provider: langfuse
+#   options:
+#     session_name: rag-baseline

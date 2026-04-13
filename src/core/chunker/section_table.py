@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from src.config.settings import get_settings
 from src.core.chunker.base import BaseChunker
 from src.core.chunker.table_markdown import table_html_to_markdown
 
@@ -17,9 +18,10 @@ _TEXT_TYPES = {
     "EmailAddress",
 }
 _NON_CONTENT_TYPES = {"Image", "FigureCaption", "PageBreak", "Footer", "PageFooter", "PageHeader"}
+_CHUNK_STRATEGY = "section_table"
 
 
-class CurrentChunker(BaseChunker):
+class SectionTableChunker(BaseChunker):
     """Section-aware chunker that preserves text and table structure."""
 
     def run(
@@ -29,6 +31,9 @@ class CurrentChunker(BaseChunker):
         options: dict[str, Any],
     ) -> list[dict[str, Any]]:
         """Build parent-child chunks for one normalized document."""
+        settings = get_settings()
+        section_max_chars = settings.section_content_max_chars
+        neighbor_count = settings.table_neighbor_count
         section_contexts: dict[tuple[str, ...], dict[str, Any]] = {}
         child_chunks: list[dict[str, Any]] = []
         current_heading_path: list[str] = []
@@ -48,6 +53,7 @@ class CurrentChunker(BaseChunker):
                 section_contexts[key] = {
                     "chunk_id": next_chunk_id(),
                     "doc_id": doc_id,
+                    "chunk_strategy": _CHUNK_STRATEGY,
                     "chunk_type": "section",
                     "heading_path": heading_path,
                     "content": " > ".join(heading_path),
@@ -70,7 +76,7 @@ class CurrentChunker(BaseChunker):
                     candidate = f"{section['content']}\n\n{text}"
                 else:
                     candidate = f"{' > '.join(section['heading_path'])}\n\n{text}".strip()
-                section["content"] = candidate[:1500].strip()
+                section["content"] = candidate[:section_max_chars].strip()
             for element_id in element_ids:
                 if element_id and element_id not in section["source_element_ids"]:
                     section["source_element_ids"].append(element_id)
@@ -91,6 +97,7 @@ class CurrentChunker(BaseChunker):
             chunk = {
                 "chunk_id": next_chunk_id(),
                 "doc_id": doc_id,
+                "chunk_strategy": _CHUNK_STRATEGY,
                 "chunk_type": "text",
                 "heading_path": current_heading_path[:] if current_heading_path else ["Document"],
                 "content": content,
@@ -128,6 +135,7 @@ class CurrentChunker(BaseChunker):
                     next_chunk_id=next_chunk_id,
                     register_section=register_section,
                     update_section_context=update_section_context,
+                    neighbor_count=neighbor_count,
                 )
                 child_chunks.append(table_chunk)
                 section_contexts[tuple(current_heading_path)]["child_chunk_ids"].append(
@@ -163,12 +171,17 @@ def _build_table_chunk(
     next_chunk_id,
     register_section,
     update_section_context,
+    neighbor_count: int = 2,
 ) -> dict[str, Any]:
     """Build one table chunk with attached nearby text context."""
     page_number = _page_number(element)
     parent_chunk_id = register_section(heading_path, page_number=page_number)
-    pre_elements = _collect_neighbor_text(elements, start=index - 1, step=-1)
-    post_elements = _collect_neighbor_text(elements, start=index + 1, step=1)
+    pre_elements = _collect_neighbor_text(
+        elements, start=index - 1, step=-1, max_count=neighbor_count
+    )
+    post_elements = _collect_neighbor_text(
+        elements, start=index + 1, step=1, max_count=neighbor_count
+    )
     pre_text = "\n".join(
         _normalize_whitespace(item.get("text") or "") for item in reversed(pre_elements)
     ).strip()
@@ -198,6 +211,7 @@ def _build_table_chunk(
     chunk = {
         "chunk_id": next_chunk_id(),
         "doc_id": doc_id,
+        "chunk_strategy": _CHUNK_STRATEGY,
         "chunk_type": "table",
         "heading_path": heading_path[:] if heading_path else ["Document"],
         "content": content,
@@ -218,11 +232,12 @@ def _collect_neighbor_text(
     elements: list[dict[str, Any]],
     start: int,
     step: int,
+    max_count: int = 2,
 ) -> list[dict[str, Any]]:
     """Collect nearby text elements for table context."""
     collected: list[dict[str, Any]] = []
     index = start
-    while 0 <= index < len(elements) and len(collected) < 2:
+    while 0 <= index < len(elements) and len(collected) < max_count:
         element = elements[index]
         element_type = str(element.get("type") or "")
         text = _normalize_whitespace(element.get("text") or "")

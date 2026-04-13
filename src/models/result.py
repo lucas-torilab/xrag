@@ -122,6 +122,20 @@ class RagQueryResult(BaseModel):
     context_chunk_ids: list[str] = Field(default_factory=list)
 
 
+class BaselineRagResult(BaseModel):
+    """Structured result returned by one-shot baseline RAG."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_path: str
+    query: str
+    answer: str
+    model: str
+    indexed_chunks: int
+    retrieved_chunks: int
+    context_chunk_ids: list[str] = Field(default_factory=list)
+
+
 class EvalRunResult(BaseModel):
     """Structured result returned by the evaluation run pipeline."""
 

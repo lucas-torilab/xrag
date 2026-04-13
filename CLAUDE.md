@@ -56,7 +56,8 @@ Each pipeline returns a typed result from `src/models/result.py`.
 
 - YAML files in `configs/` define runtime behavior (parsed by `src/config/loader.py`)
 - Pydantic models in `src/config/models.py` validate all config shapes
-- Environment secrets (e.g., `UNSTRUCTURED_API_KEY`) loaded from `.env` via pydantic-settings (`src/config/settings.py`)
+- Environment secrets (e.g., `UNSTRUCTURED_API_KEY`, `OPENAI_API_KEY`) loaded from `.env` via pydantic-settings (`src/config/settings.py`)
+- Any code that needs an API key must read it from `get_settings()` and pass it explicitly to clients — do not rely on clients auto-detecting env vars
 
 ### CLI Entry Point
 

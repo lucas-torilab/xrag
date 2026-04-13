@@ -18,7 +18,7 @@ def test_load_config_parses_baseline_config() -> None:
     assert config.parser.provider == "unstructured"
     assert config.sources[0].doc_id == "avatar_comments_doc"
     assert config.preprocess.steps.merge_table_columns is False
-    assert config.chunker.provider == "current"
+    assert config.chunker.provider == "section_table"
 
 
 def test_load_preprocess_config_supports_standalone_yaml(tmp_path: Path) -> None:

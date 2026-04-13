@@ -184,14 +184,14 @@ def test_validation_rejects_trivial_answers() -> None:
 
 
 def test_template_generator_sets_chunk_strategy_default() -> None:
-    """Default chunk_strategy is 'current' when not set on the chunk."""
+    """Default chunk_strategy is 'section_table' when not set on the chunk."""
     section = _build_section_chunk()
     table = _build_table_chunk()
     generator = TemplateDatasetGenerator()
 
     examples = generator.run(chunks=[section, table], options={})
 
-    assert all(e["chunk_strategy"] == "current" for e in examples)
+    assert all(e["chunk_strategy"] == "section_table" for e in examples)
 
 
 def test_template_generator_preserves_ragflow_strategy() -> None:
