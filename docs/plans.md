@@ -10,7 +10,7 @@ This document is the master plan for the repo. It defines the stable direction o
 - how implementations stay replaceable
 - what should be built first
 
-Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`.
+Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`. Eval dataset generation lives in `docs/sub-plans/eval-dataset-generation-plan.md`.
 
 ## Product Shape
 
@@ -19,11 +19,13 @@ The repo is a config-driven RAG pipeline with a CLI-first workflow.
 Current commands:
 
 - `rag-cli convert --source docx --target pdf --input ... --output ...`
+- `rag-cli chunk prepare --input data/artifacts/<run_id>/normalized/elements.json`
 - `rag-cli parser --config configs/baseline.yml`
 - `rag-cli parser --config configs/baseline.yml --output-dir data/artifacts/custom-run`
 - `rag-cli parser review --input data/artifacts/<run_id>/parsed/unstructured_elements.json --output-format html`
 - `rag-cli parser preprocess --input data/artifacts/<run_id>/parsed/unstructured_elements.json`
 - `rag-cli dataset peek --dataset all --root data/datasets --pretty`
+- `rag-cli eval create-dataset --input data/artifacts/<run_id>/chunked/chunks.json --config configs/eval-dataset.yml`
 - `rag-cli indexing --config configs/baseline.yml`
 
 The config decides whether a run is:
@@ -33,6 +35,7 @@ The config decides whether a run is:
 
 `convert` prepares source files for parsing when page-preserving PDF conversion is needed.
 `parser` produces raw parser artifacts in the Unstructured output format.
+`chunk prepare` builds structured retrieval units from normalized parser elements.
 `indexing` consumes parser artifacts and builds search indexes.
 
 ## Engineering Defaults
@@ -114,12 +117,16 @@ ir_v2/
 │   │   ├── common/
 │   │   ├── convert/
 │   │   ├── parser/
+│   │   ├── chunker/
+│   │   ├── dataset_generation/
 │   │   ├── embedding/
 │   │   ├── vector_store/
 │   │   ├── sparse_index/
 │   │   └── artifact_store/
 │   ├── pipelines/
 │   │   ├── parser.py
+│   │   ├── chunk_prepare.py
+│   │   ├── eval_create_dataset.py
 │   │   ├── indexing.py
 │   │   └── helpers.py
 │   └── models/
@@ -181,6 +188,15 @@ This layout is preferred over splitting interfaces and adapters into separate to
 - emits structured warnings for extraction gaps such as missing page metadata
 - supports YAML step toggles, with `merge_table_columns` disabled by default
 
+`rag-cli chunk prepare --input <path> [--output-dir <dir>]`
+
+- reads normalized parser elements from `normalized/elements.json`
+- writes chunk artifacts under `chunked/`
+- supports pluggable chunker providers via `core/chunker`
+- current provider: section-aware text/table chunking
+- ragflow provider: token-based chunking with table context windows and optional parent-child splitting
+- preserves table structure and nearby text context for retrieval
+
 `rag-cli convert --source docx --target pdf --input <path> --output <path>`
 
 - converts one source file into a target format
@@ -201,6 +217,15 @@ This layout is preferred over splitting interfaces and adapters into separate to
 - prints a compact JSON summary plus sample rows or files
 - currently supports `financebench`, `t2-ragbench`, `finder`, and `all`
 - intended for quick EDA before writing normalization or eval code
+
+`rag-cli eval create-dataset --input <path> --config <yaml> [--output-dir <dir>]`
+
+- reads chunk artifacts from `chunked/chunks.json`
+- generates evaluation QA items using a provider-based subsystem
+- supports `template`, `ragas`, and `hybrid` providers
+- writes `eval/testset.jsonl` and optional review artifacts
+- uses standalone config, not `AppConfig`
+- details in `docs/sub-plans/eval-dataset-generation-plan.md`
 
 `indexing` is planned next and not implemented yet.
 
@@ -269,16 +294,29 @@ These models should remain provider-agnostic.
 
 Details for this phase live in `docs/parser-plan.md`.
 
-### Phase 3: Indexing baseline
+### Phase 3: Indexing baseline — DONE
 
-- next active phase
-- implement embedding subsystem
-- implement vector store subsystem
-- implement sparse index subsystem
-- implement `pipelines/indexing.py`
-- persist indexing artifacts and manifest
+- implemented embedding subsystem (`src/core/embedding/`) with OpenAI provider
+- implemented vector store subsystem (`src/core/vector_store/`) with Chroma provider
+- implemented retrieval subsystem (`src/core/retrieval/`) with simple vector similarity
+- implemented generation subsystem (`src/core/generation/`) with OpenAI provider
+- implemented evaluation subsystem (`src/core/evaluation/`) with RAGAS provider
+- implemented `pipelines/indexing.py`, `pipelines/rag_query.py`, `pipelines/eval_run.py`
+- added CLI commands: `indexing`, `query`, `eval run`
+- created `configs/rag-baseline.yml` (AMD 2022 10-K + FinanceBench)
 
-### Phase 4: Hardening
+### Phase 4: Eval dataset generation
+
+- implement `dataset_generation` subsystem with provider factory
+- Phase 4a: `template` provider — deterministic table QA, rule-based validation
+- Phase 4b: `ragas` provider — synthetic generation over pre-chunked inputs
+- Phase 4c: `hybrid` provider — combined generation with LLM validation
+- implement `pipelines/eval_create_dataset.py`
+- add `eval create-dataset` CLI command
+
+Details for this phase live in `docs/sub-plans/eval-dataset-generation-plan.md`.
+
+### Phase 5: Hardening
 
 - improve config validation
 - improve telemetry

@@ -6,17 +6,29 @@ from typing import Annotated
 
 import typer
 
-from src.config.loader import load_config, load_preprocess_config
+from src.config.loader import (
+    load_chunker_config,
+    load_config,
+    load_dataset_generation_config,
+    load_preprocess_config,
+    load_rag_config,
+)
 from src.config.validator import validate_config
+from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 from src.pipelines.convert import run_convert_pipeline
 from src.pipelines.dataset_peek import peek_datasets
+from src.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
+from src.pipelines.eval_run import run_eval_pipeline
+from src.pipelines.indexing import run_indexing_pipeline
 from src.pipelines.parser import run_parser_pipeline
 from src.pipelines.parser_preprocess import run_parser_preprocess_pipeline
 from src.pipelines.parser_review import run_parser_review_pipeline
+from src.pipelines.rag_query import run_rag_query, run_rag_query_batch
 
 app = typer.Typer(help="Config-driven RAG CLI")
 eval_app = typer.Typer(help="Evaluation workflows")
 dataset_app = typer.Typer(help="Dataset exploration workflows")
+chunk_app = typer.Typer(help="Chunk preparation workflows")
 parser_app = typer.Typer(
     help="Parser workflows",
     invoke_without_command=True,
@@ -24,6 +36,7 @@ parser_app = typer.Typer(
 )
 app.add_typer(eval_app, name="eval")
 app.add_typer(dataset_app, name="dataset")
+app.add_typer(chunk_app, name="chunk")
 app.add_typer(parser_app, name="parser")
 
 
@@ -179,16 +192,42 @@ def parser_preprocess_command(
 
 @app.command("indexing")
 def indexing_command(
-    config: Annotated[
-        Path, typer.Option(..., exists=True, dir_okay=False, help="Path to a YAML config file")
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to chunks.json from a chunk prepare run.",
+        ),
     ],
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
+    ],
+    pretty: Annotated[bool, typer.Option(help="Pretty-print the pipeline result JSON.")] = False,
 ) -> None:
-    """Placeholder for the indexing pipeline command.
+    """Embed and index chunks into a vector store.
 
     Args:
-        config: Path to the runtime YAML config.
+        input_path: Path to chunks.json.
+        config: Path to YAML config with embedding and vector_store sections.
+        pretty: Whether to pretty-print the JSON result.
     """
-    raise NotImplementedError(f"indexing pipeline is not implemented yet for config {config}")
+    parsed_config = load_rag_config(config)
+    if not parsed_config.embedding:
+        raise typer.BadParameter("Config must include an 'embedding' section.")
+    if not parsed_config.vector_store:
+        raise typer.BadParameter("Config must include a 'vector_store' section.")
+    result = run_indexing_pipeline(
+        input_path=input_path,
+        embedding_config=parsed_config.embedding,
+        vector_store_config=parsed_config.vector_store,
+    )
+    if pretty:
+        typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
+    else:
+        typer.echo(json.dumps(result.model_dump(mode="json")))
 
 
 @dataset_app.command("peek")
@@ -229,10 +268,204 @@ def dataset_peek_command(
         typer.echo(json.dumps(result))
 
 
+@chunk_app.command("prepare")
+def chunk_prepare_command(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to normalized parser elements JSON.",
+        ),
+    ],
+    output_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--output-dir",
+            file_okay=False,
+            help="Optional output directory for chunk artifacts.",
+        ),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            exists=True,
+            dir_okay=False,
+            help="Optional YAML config for chunker strategy and options.",
+        ),
+    ] = None,
+) -> None:
+    """Build structured retrieval chunks from normalized parser elements.
+
+    Args:
+        input_path: Path to normalized parser elements JSON.
+        output_dir: Optional explicit output directory for chunk artifacts.
+        config: Optional chunker YAML config path.
+    """
+    chunker_config = load_chunker_config(config) if config is not None else None
+    result = run_chunk_prepare_pipeline(
+        input_path=input_path,
+        output_dir=output_dir,
+        config=chunker_config,
+    )
+    typer.echo(json.dumps(result.model_dump(mode="json")))
+
+
 @eval_app.command("create-dataset")
-def eval_create_dataset_command() -> None:
-    """Placeholder for golden dataset generation workflow."""
-    raise NotImplementedError("eval create-dataset is not implemented yet")
+def eval_create_dataset_command(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to chunks.json from a chunk prepare run.",
+        ),
+    ],
+    output_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--output-dir",
+            file_okay=False,
+            help="Optional output directory for eval dataset artifacts.",
+        ),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            exists=True,
+            dir_okay=False,
+            help="Optional YAML config for dataset generation strategy and options.",
+        ),
+    ] = None,
+) -> None:
+    """Generate evaluation QA dataset from chunk artifacts.
+
+    Args:
+        input_path: Path to chunks.json from a chunk prepare run.
+        output_dir: Optional explicit output directory for eval dataset artifacts.
+        config: Optional dataset generation YAML config path.
+    """
+    gen_config = load_dataset_generation_config(config) if config is not None else None
+    result = run_eval_create_dataset_pipeline(
+        input_path=input_path,
+        output_dir=output_dir,
+        config=gen_config,
+    )
+    typer.echo(json.dumps(result.model_dump(mode="json")))
+
+
+@app.command("query")
+def query_command(
+    question: Annotated[
+        str | None,
+        typer.Option("--question", help="Single question to answer via RAG."),
+    ] = None,
+    input_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to a JSONL file with questions for batch mode.",
+        ),
+    ] = None,
+    output_path: Annotated[
+        Path | None,
+        typer.Option("--output", dir_okay=False, help="Output JSONL path for batch results."),
+    ] = None,
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
+    ] = ...,
+    pretty: Annotated[bool, typer.Option(help="Pretty-print the result JSON.")] = False,
+) -> None:
+    """Run a RAG query: retrieve context and generate an answer.
+
+    Args:
+        question: Single question for interactive mode.
+        input_path: JSONL input for batch mode.
+        output_path: Output path for batch results.
+        config: Path to YAML config.
+        pretty: Whether to pretty-print the JSON result.
+    """
+    if question is None and input_path is None:
+        raise typer.BadParameter("Provide either --question or --input for batch mode.")
+
+    parsed_config = load_rag_config(config)
+
+    if question is not None:
+        result = run_rag_query(query=question, config=parsed_config)
+        if pretty:
+            typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
+        else:
+            typer.echo(json.dumps(result.model_dump(mode="json")))
+    else:
+        resolved_output = output_path or input_path.parent / "rag_results.jsonl"
+        results = run_rag_query_batch(
+            input_path=input_path,
+            output_path=resolved_output,
+            config=parsed_config,
+        )
+        summary = {
+            "query_count": len(results),
+            "output_path": str(resolved_output),
+        }
+        if pretty:
+            typer.echo(json.dumps(summary, indent=2))
+        else:
+            typer.echo(json.dumps(summary))
+
+
+@eval_app.command("run")
+def eval_run_command(
+    dataset: Annotated[
+        str,
+        typer.Option("--dataset", help="Benchmark dataset to evaluate against."),
+    ] = "financebench",
+    filter_doc: Annotated[
+        str | None,
+        typer.Option("--filter-doc", help="Filter to questions about a specific document."),
+    ] = None,
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
+    ] = ...,
+    dataset_root: Annotated[
+        Path,
+        typer.Option("--dataset-root", file_okay=False, help="Root directory for datasets."),
+    ] = Path("data/datasets"),
+    output_dir: Annotated[
+        Path | None,
+        typer.Option("--output-dir", file_okay=False, help="Output directory for eval artifacts."),
+    ] = None,
+    pretty: Annotated[bool, typer.Option(help="Pretty-print the result JSON.")] = False,
+) -> None:
+    """Run end-to-end RAG evaluation against a benchmark dataset.
+
+    Args:
+        dataset: Benchmark dataset name.
+        filter_doc: Optional document name filter.
+        config: Path to YAML config.
+        dataset_root: Root directory containing datasets.
+        output_dir: Optional output directory.
+        pretty: Whether to pretty-print the JSON result.
+    """
+    parsed_config = load_rag_config(config)
+    result = run_eval_pipeline(
+        config=parsed_config,
+        dataset_root=dataset_root,
+        dataset_name=dataset,
+        filter_doc=filter_doc,
+        output_dir=output_dir,
+    )
+    if pretty:
+        typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
+    else:
+        typer.echo(json.dumps(result.model_dump(mode="json")))
 
 
 def main() -> None:

@@ -1,0 +1,4 @@
+dataset_generation:
+  provider: template
+  options:
+    max_questions_per_chunk: 3

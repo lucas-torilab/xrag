@@ -70,3 +70,66 @@ class PreprocessResult(BaseModel):
     review_html_path: str
     warning_count: int
     warnings: list[PreprocessWarning] = Field(default_factory=list)
+
+
+class ChunkPrepareResult(BaseModel):
+    """Structured result returned by chunk preparation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_path: str
+    output_dir: str
+    chunks_path: str
+    document_count: int
+    chunk_count: int
+    chunker_provider: str
+
+
+class EvalCreateDatasetResult(BaseModel):
+    """Structured result returned by eval dataset generation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_path: str
+    output_dir: str
+    dataset_path: str
+    example_count: int
+    table_chunks_processed: int
+    generator_provider: str
+
+
+class IndexingResult(BaseModel):
+    """Structured result returned by the indexing pipeline."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_path: str
+    chunk_count: int
+    embedding_provider: str
+    vector_store_provider: str
+    collection_name: str
+
+
+class RagQueryResult(BaseModel):
+    """Structured result returned by a single RAG query."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    answer: str
+    model: str
+    retrieved_chunks: int
+    context_chunk_ids: list[str] = Field(default_factory=list)
+
+
+class EvalRunResult(BaseModel):
+    """Structured result returned by the evaluation run pipeline."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_name: str
+    filter_doc: str | None = None
+    question_count: int
+    scores: dict[str, float] = Field(default_factory=dict)
+    results_path: str
+    per_question_path: str

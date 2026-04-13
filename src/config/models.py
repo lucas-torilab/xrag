@@ -73,4 +73,30 @@ class AppConfig(BaseModel):
         default_factory=lambda: ProviderConfig(provider="local_fs", options={})
     )
     preprocess: PreprocessConfig = Field(default_factory=PreprocessConfig)
-    indexing: dict[str, Any] | None = None
+    chunker: ProviderConfig = Field(
+        default_factory=lambda: ProviderConfig(provider="current", options={})
+    )
+    embedding: ProviderConfig | None = None
+    vector_store: ProviderConfig | None = None
+    retrieval: ProviderConfig | None = None
+    generation: ProviderConfig | None = None
+
+
+class LlmConfig(BaseModel):
+    """LLM provider settings for generation and validation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = "openai"
+    model: str = "gpt-4o"
+    temperature: float = 0.3
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class DatasetGenerationConfig(BaseModel):
+    """Standalone config for eval dataset generation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_generation: ProviderConfig
+    llm: LlmConfig = Field(default_factory=LlmConfig)
