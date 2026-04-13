@@ -1,22 +1,41 @@
 # `ir_v2`
 
-Config-driven RAG pipeline repo.
+Config-driven RAG pipeline for financial documents with text and tables.
 
-Current implemented workflow:
+## Start Here
 
-- `rag-cli convert --source docx --target pdf --input ... --output ...`
-- `rag-cli parser --config ...`
+Use this README as the entrypoint. Detailed docs live under [`docs/`](docs/README.md).
 
-## Stack
+Recommended path:
 
-- Python `3.12`
-- `uv`
-- `typer`
-- `pydantic`
-- `pydantic-settings`
-- `langchain`
-- `ruff`
-- Unstructured API for the first parser provider
+1. Read [`docs/README.md`](docs/README.md) to choose the right doc.
+2. Use [`docs/command.md`](docs/command.md) for exact CLI commands.
+3. Use [`docs/chunker.md`](docs/chunker.md) for chunking strategies and output schema.
+4. Use [`docs/rag-baseline.md`](docs/rag-baseline.md) for the simple baseline RAG flow.
+5. Use [`docs/plans.md`](docs/plans.md) and [`docs/sub-plans/`](docs/sub-plans/) for design status and implementation plans.
+
+## Main Workflow
+
+```text
+source document
+  -> convert
+  -> parser
+  -> parser preprocess
+  -> chunk prepare
+  -> rag baseline OR indexing + query
+  -> eval create-dataset / eval run
+```
+
+Common commands:
+
+```bash
+uv run python -m src.cli convert --help
+uv run python -m src.cli parser --help
+uv run python -m src.cli parser preprocess --help
+uv run python -m src.cli chunk prepare --help
+uv run python -m src.cli rag baseline --help
+uv run python -m src.cli --help
+```
 
 ## Setup
 
@@ -26,7 +45,7 @@ Install dependencies:
 uv sync
 ```
 
-Provide environment variables in `.env`:
+Required for the Unstructured parser:
 
 ```env
 UNSTRUCTURED_API_KEY=...
@@ -40,49 +59,9 @@ UNSTRUCTURED_API_URL=...
 
 For DOCX to PDF conversion, install LibreOffice so `soffice` or `libreoffice` is available on `PATH`.
 
-## Commands
+## Quick Smoke Flow
 
-The current CLI reference lives in [docs/command.md](/data/lucas/projects/rag/ir_v2/docs/command.md).
-
-Implemented commands include:
-
-- `convert`
-- `chunk prepare`
-- `parser`
-- `parser review`
-- `parser preprocess`
-- `dataset peek`
-
-Preprocess step toggles live in [configs/preprocess.yml](/data/lucas/projects/rag/ir_v2/configs/preprocess.yml). By default, `merge_table_columns` is disabled so extracted sparse table columns are preserved unless you explicitly opt in.
-Chunking strategies live in [configs/chunker.yml](/data/lucas/projects/rag/ir_v2/configs/chunker.yml) and [configs/chunker-ragflow.yml](/data/lucas/projects/rag/ir_v2/configs/chunker-ragflow.yml). The repo currently supports the section-aware `current` chunker and a RAGFlow-inspired `ragflow` chunker.
-
-## Convert Command
-
-Convert a DOCX file to PDF:
-
-```bash
-uv run python -m src.cli convert \
-  --source docx \
-  --target pdf \
-  --input "data/Pj AVATAR_F page (260205)-with comments.docx" \
-  --output data/raw/avatar-comments.pdf
-```
-
-Notes:
-
-- current supported conversion pair is `docx -> pdf`
-- conversion uses LibreOffice in headless mode
-- the command fails clearly if `soffice` or `libreoffice` is not installed
-
-## Parser Command
-
-Run the parser pipeline:
-
-```bash
-uv run python -m src.cli parser --config configs/baseline.yml --pretty
-```
-
-Override the output directory for a run:
+Parse a document:
 
 ```bash
 uv run python -m src.cli parser \
@@ -91,73 +70,57 @@ uv run python -m src.cli parser \
   --pretty
 ```
 
-Behavior:
+Preprocess parser output:
 
-- if `--output-dir` is provided, parser outputs are written directly under that directory
-- if `--output-dir` is omitted, outputs are written under `pipeline.artifact_dir/<run_id>`
-
-For `chunk prepare`, `parser review`, `parser preprocess`, and dataset commands, see [docs/command.md](/data/lucas/projects/rag/ir_v2/docs/command.md).
-
-## Config Shape
-
-Current parser baseline:
-
-```yaml
-pipeline:
-  name: baseline
-  mode: parser_only
-  artifact_dir: data/artifacts
-
-sources:
-  - path: "data/Pj AVATAR_F page (260205)-with comments.docx"
-    doc_id: avatar_comments_doc
-
-parser:
-  provider: unstructured
-  options:
-    mode: on_demand_job
-    template_id: hi_res_and_enrichment
-    poll_interval_seconds: 5
-    save_raw_output: true
-
-artifact_store:
-  provider: local_fs
-  options: {}
+```bash
+uv run python -m src.cli parser preprocess \
+  --input data/artifacts/smoke-test/parsed/unstructured_elements.json \
+  --output-dir data/artifacts/smoke-test/normalized
 ```
 
-## Output Directory Format
+Chunk normalized output:
 
-Parser output directory structure:
-
-```text
-<output-dir>/
-├── manifest.json
-├── parsed/
-│   └── unstructured_elements.json
-└── telemetry.json
+```bash
+uv run python -m src.cli chunk prepare \
+  --input data/artifacts/smoke-test/normalized/elements.json \
+  --config configs/chunker.yml \
+  --output-dir data/artifacts/smoke-test/chunked
 ```
 
-Example:
+Run simple baseline RAG:
 
-```text
-data/artifacts/smoke-test/
-├── manifest.json
-├── parsed/
-│   └── unstructured_elements.json
-└── telemetry.json
+```bash
+uv run python -m src.cli rag baseline \
+  --input data/artifacts/smoke-test/chunked/chunks.json \
+  --question "What was Cash as of December 31, 2024?" \
+  --config configs/rag-simple-baseline.yml \
+  --pretty
 ```
 
-File meanings:
+## Key Defaults
 
-- `manifest.json`: run metadata and output file references
-- `parsed/unstructured_elements.json`: canonical raw Unstructured parser output
-- `telemetry.json`: timing metadata for the parser run
+- Parser provider: `unstructured`.
+- Preprocess config: [`configs/preprocess.yml`](configs/preprocess.yml).
+- Default chunker: `section_table` in [`configs/chunker.yml`](configs/chunker.yml).
+- Alternative chunker: `ragflow` in [`configs/chunker-ragflow.yml`](configs/chunker-ragflow.yml).
+- Simple one-shot RAG config: [`configs/rag-simple-baseline.yml`](configs/rag-simple-baseline.yml).
+- Persistent index/query config: [`configs/rag-baseline.yml`](configs/rag-baseline.yml).
 
-## Notes
+## Project Layout
 
-- `parser` is parser-only. It does not chunk or index.
-- `chunk prepare` builds structured text/table retrieval units from normalized parser output using pluggable chunker strategies.
-- `convert` is intended to prepare page-preserving PDF inputs before parsing.
-- The first parser provider is `unstructured`.
-- Provider-specific implementation lives in [src/core/parser/unstructured.py](/data/lucas/projects/rag/ir_v2/src/core/parser/unstructured.py).
-- Repo plans live in [docs/plans.md](/data/lucas/projects/rag/ir_v2/docs/plans.md), [docs/parser-plan.md](/data/lucas/projects/rag/ir_v2/docs/parser-plan.md), [docs/sub-plans/parser-preprocess-plan.md](/data/lucas/projects/rag/ir_v2/docs/sub-plans/parser-preprocess-plan.md), and [docs/sub-plans/chunking-plan.md](/data/lucas/projects/rag/ir_v2/docs/sub-plans/chunking-plan.md).
+- [`src/cli.py`](src/cli.py): Typer CLI entrypoint.
+- [`src/config/`](src/config/): YAML config and settings.
+- [`src/core/`](src/core/): parser, chunker, dataset, embedding, retrieval, generation, and tracing subsystems.
+- [`src/pipelines/`](src/pipelines/): orchestration for CLI workflows.
+- [`configs/`](configs/): runtime YAML configs.
+- [`docs/`](docs/README.md): user docs, plans, surveys, and terminology.
+- [`data/`](data/): local inputs and generated artifacts.
+
+## Development Checks
+
+```bash
+make lint
+make unit-test
+```
+
+After changing behavior, run a live CLI command that exercises the changed path.

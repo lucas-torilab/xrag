@@ -10,7 +10,7 @@ This document is the master plan for the repo. It defines the stable direction o
 - how implementations stay replaceable
 - what should be built first
 
-Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`. Eval dataset generation lives in `docs/sub-plans/eval-dataset-generation-plan.md`.
+The docs entrypoint is `docs/README.md`. Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/sub-plans/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`. Eval dataset generation lives in `docs/sub-plans/eval-dataset-generation-plan.md`.
 
 ## Product Shape
 
@@ -193,7 +193,7 @@ This layout is preferred over splitting interfaces and adapters into separate to
 - reads normalized parser elements from `normalized/elements.json`
 - writes chunk artifacts under `chunked/`
 - supports pluggable chunker providers via `core/chunker`
-- current provider: section-aware text/table chunking
+- section_table provider: section-aware text/table chunking
 - ragflow provider: token-based chunking with table context windows and optional parent-child splitting
 - preserves table structure and nearby text context for retrieval
 
