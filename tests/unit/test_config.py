@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.config.loader import load_config, load_preprocess_config
+from src.config.loader import load_chunker_config, load_config, load_preprocess_config
 from src.config.validator import validate_config
 
 
@@ -18,6 +18,7 @@ def test_load_config_parses_baseline_config() -> None:
     assert config.parser.provider == "unstructured"
     assert config.sources[0].doc_id == "avatar_comments_doc"
     assert config.preprocess.steps.merge_table_columns is False
+    assert config.chunker.provider == "current"
 
 
 def test_load_preprocess_config_supports_standalone_yaml(tmp_path: Path) -> None:
@@ -35,6 +36,25 @@ steps:
 
     assert config.steps.merge_table_columns is True
     assert config.steps.normalize_unicode is False
+
+
+def test_load_chunker_config_supports_standalone_yaml(tmp_path: Path) -> None:
+    """Load a standalone chunker config file."""
+    config_path = tmp_path / "chunker.yml"
+    config_path.write_text(
+        """
+provider: ragflow
+options:
+  chunk_token_size: 128
+  use_parent_child: true
+""".strip()
+    )
+
+    config = load_chunker_config(config_path)
+
+    assert config.provider == "ragflow"
+    assert config.options["chunk_token_size"] == 128
+    assert config.options["use_parent_child"] is True
 
 
 def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:

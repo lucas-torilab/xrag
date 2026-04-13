@@ -22,3 +22,7 @@ artifact_store:
 preprocess:
   steps:
     merge_table_columns: false
+
+chunker:
+  provider: current
+  options: {}

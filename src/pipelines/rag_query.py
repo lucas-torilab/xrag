@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from src.config.models import AppConfig, ProviderConfig
+from src.core.embedding.factory import build_embedding
+from src.core.generation.factory import build_generator
+from src.core.retrieval.factory import build_retriever
+from src.core.vector_store.factory import build_vector_store
+from src.models.result import RagQueryResult
+
+logger = logging.getLogger(__name__)
+
+
+def run_rag_query(
+    query: str,
+    config: AppConfig,
+) -> RagQueryResult:
+    """Run a single RAG query: retrieve context and generate an answer.
+
+    Args:
+        query: The user question.
+        config: Application config with embedding, vector_store, retrieval,
+            and generation sections populated.
+
+    Returns:
+        Structured RAG query result.
+    """
+    embedding_config = config.embedding or ProviderConfig(
+        provider="openai", options={"model": "text-embedding-3-small"}
+    )
+    vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
+    retrieval_config = config.retrieval or ProviderConfig(
+        provider="simple", options={"top_k": 5}
+    )
+    generation_config = config.generation or ProviderConfig(
+        provider="openai", options={"model": "gpt-4.1-mini"}
+    )
+
+    embedding = build_embedding(embedding_config)
+    vector_store = build_vector_store(vs_config)
+    retriever = build_retriever(retrieval_config, embedding, vector_store)
+    generator = build_generator(generation_config)
+
+    retrieved = retriever.retrieve(query, retrieval_config.options)
+    logger.info("Retrieved %d chunks for query", len(retrieved))
+
+    result = generator.generate(query, retrieved, generation_config.options)
+
+    return RagQueryResult(
+        query=query,
+        answer=result["answer"],
+        model=result["model"],
+        retrieved_chunks=len(retrieved),
+        context_chunk_ids=result.get("context_chunk_ids", []),
+    )
+
+
+def run_rag_query_batch(
+    input_path: Path,
+    output_path: Path,
+    config: AppConfig,
+) -> list[RagQueryResult]:
+    """Run RAG queries in batch from a JSONL file.
+
+    Args:
+        input_path: Path to a JSONL file with ``question`` fields.
+        output_path: Path to write results JSONL.
+        config: Application config.
+
+    Returns:
+        List of RAG query results.
+    """
+    embedding_config = config.embedding or ProviderConfig(
+        provider="openai", options={"model": "text-embedding-3-small"}
+    )
+    vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
+    retrieval_config = config.retrieval or ProviderConfig(
+        provider="simple", options={"top_k": 5}
+    )
+    generation_config = config.generation or ProviderConfig(
+        provider="openai", options={"model": "gpt-4.1-mini"}
+    )
+
+    embedding = build_embedding(embedding_config)
+    vector_store = build_vector_store(vs_config)
+    retriever = build_retriever(retrieval_config, embedding, vector_store)
+    generator = build_generator(generation_config)
+
+    results: list[RagQueryResult] = []
+    rows: list[dict[str, Any]] = []
+    with input_path.open() as fh:
+        for line in fh:
+            rows.append(json.loads(line))
+
+    with output_path.open("w") as out:
+        for row in rows:
+            query = row.get("question", row.get("query", ""))
+            retrieved = retriever.retrieve(query, retrieval_config.options)
+            gen_result = generator.generate(query, retrieved, generation_config.options)
+            result = RagQueryResult(
+                query=query,
+                answer=gen_result["answer"],
+                model=gen_result["model"],
+                retrieved_chunks=len(retrieved),
+                context_chunk_ids=gen_result.get("context_chunk_ids", []),
+            )
+            results.append(result)
+            out.write(json.dumps(result.model_dump(mode="json")) + "\n")
+
+    logger.info("Processed %d queries, results written to %s", len(results), output_path)
+    return results

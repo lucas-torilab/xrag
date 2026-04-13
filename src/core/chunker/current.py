@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from src.core.chunker.base import BaseChunker
+from src.core.chunker.table_markdown import table_html_to_markdown
+
+_TEXT_TYPES = {
+    "NarrativeText",
+    "ListItem",
+    "Title",
+    "Header",
+    "Text",
+    "UncategorizedText",
+    "Address",
+    "EmailAddress",
+}
+_NON_CONTENT_TYPES = {"Image", "FigureCaption", "PageBreak", "Footer", "PageFooter", "PageHeader"}
+
+
+class CurrentChunker(BaseChunker):
+    """Section-aware chunker that preserves text and table structure."""
+
+    def run(
+        self,
+        doc_id: str | None,
+        elements: list[dict[str, Any]],
+        options: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Build parent-child chunks for one normalized document."""
+        section_contexts: dict[tuple[str, ...], dict[str, Any]] = {}
+        child_chunks: list[dict[str, Any]] = []
+        current_heading_path: list[str] = []
+        active_text_group: list[dict[str, Any]] = []
+        chunk_index = 0
+
+        def next_chunk_id() -> str:
+            nonlocal chunk_index
+            chunk_index += 1
+            prefix = doc_id or "document"
+            return f"{prefix}:chunk:{chunk_index}"
+
+        def register_section(path: list[str], page_number: int | None) -> str:
+            key = tuple(path)
+            if key not in section_contexts:
+                heading_path = path[:] if path else ["Document"]
+                section_contexts[key] = {
+                    "chunk_id": next_chunk_id(),
+                    "doc_id": doc_id,
+                    "chunk_type": "section",
+                    "heading_path": heading_path,
+                    "content": " > ".join(heading_path),
+                    "source_element_ids": [],
+                    "page_number": page_number,
+                    "parent_chunk_id": None,
+                    "child_chunk_ids": [],
+                }
+            elif section_contexts[key]["page_number"] is None and page_number is not None:
+                section_contexts[key]["page_number"] = page_number
+            return str(section_contexts[key]["chunk_id"])
+
+        def update_section_context(path: list[str], text: str, element_ids: list[str]) -> None:
+            key = tuple(path)
+            if key not in section_contexts:
+                register_section(path, page_number=None)
+            section = section_contexts[key]
+            if text:
+                if section["content"] and section["content"] != " > ".join(section["heading_path"]):
+                    candidate = f"{section['content']}\n\n{text}"
+                else:
+                    candidate = f"{' > '.join(section['heading_path'])}\n\n{text}".strip()
+                section["content"] = candidate[:1500].strip()
+            for element_id in element_ids:
+                if element_id and element_id not in section["source_element_ids"]:
+                    section["source_element_ids"].append(element_id)
+
+        def flush_text_group() -> None:
+            if not active_text_group:
+                return
+            texts = [
+                _normalize_whitespace(element.get("text") or "") for element in active_text_group
+            ]
+            content = "\n".join(text for text in texts if text).strip()
+            if not content:
+                active_text_group.clear()
+                return
+            page_number = _first_page_number(active_text_group)
+            parent_chunk_id = register_section(current_heading_path, page_number=page_number)
+            element_ids = [str(element.get("element_id", "")) for element in active_text_group]
+            chunk = {
+                "chunk_id": next_chunk_id(),
+                "doc_id": doc_id,
+                "chunk_type": "text",
+                "heading_path": current_heading_path[:] if current_heading_path else ["Document"],
+                "content": content,
+                "source_element_ids": element_ids,
+                "page_number": page_number,
+                "parent_chunk_id": parent_chunk_id,
+            }
+            child_chunks.append(chunk)
+            section_contexts[tuple(current_heading_path)]["child_chunk_ids"].append(
+                chunk["chunk_id"]
+            )
+            update_section_context(current_heading_path, content, element_ids)
+            active_text_group.clear()
+
+        for index, element in enumerate(elements):
+            element_type = str(element.get("type") or "")
+            text = _normalize_whitespace(element.get("text") or "")
+            if element_type in {"Title", "Header"}:
+                flush_text_group()
+                depth = _heading_depth(element)
+                title_text = text or element_type
+                current_heading_path = current_heading_path[:depth]
+                current_heading_path.append(title_text)
+                register_section(current_heading_path, page_number=_page_number(element))
+                continue
+
+            if element_type == "Table":
+                flush_text_group()
+                table_chunk = _build_table_chunk(
+                    doc_id=doc_id,
+                    element=element,
+                    elements=elements,
+                    index=index,
+                    heading_path=current_heading_path,
+                    next_chunk_id=next_chunk_id,
+                    register_section=register_section,
+                    update_section_context=update_section_context,
+                )
+                child_chunks.append(table_chunk)
+                section_contexts[tuple(current_heading_path)]["child_chunk_ids"].append(
+                    table_chunk["chunk_id"]
+                )
+                continue
+
+            if element_type in _NON_CONTENT_TYPES:
+                flush_text_group()
+                continue
+
+            if element_type in _TEXT_TYPES and text:
+                active_text_group.append(element)
+                continue
+
+            flush_text_group()
+
+        flush_text_group()
+
+        ordered_sections = sorted(
+            section_contexts.values(),
+            key=lambda chunk: int(str(chunk["chunk_id"]).rsplit(":", maxsplit=1)[-1]),
+        )
+        return ordered_sections + child_chunks
+
+
+def _build_table_chunk(
+    doc_id: str | None,
+    element: dict[str, Any],
+    elements: list[dict[str, Any]],
+    index: int,
+    heading_path: list[str],
+    next_chunk_id,
+    register_section,
+    update_section_context,
+) -> dict[str, Any]:
+    """Build one table chunk with attached nearby text context."""
+    page_number = _page_number(element)
+    parent_chunk_id = register_section(heading_path, page_number=page_number)
+    pre_elements = _collect_neighbor_text(elements, start=index - 1, step=-1)
+    post_elements = _collect_neighbor_text(elements, start=index + 1, step=1)
+    pre_text = "\n".join(
+        _normalize_whitespace(item.get("text") or "") for item in reversed(pre_elements)
+    ).strip()
+    post_text = "\n".join(
+        _normalize_whitespace(item.get("text") or "") for item in post_elements
+    ).strip()
+    metadata = element.get("metadata") or {}
+    table_text = _normalize_whitespace(element.get("text") or "")
+    table_html = metadata.get("text_as_html")
+    table_text_markdown = table_html_to_markdown(table_html, fallback_text=table_text)
+    content_parts = []
+    if heading_path:
+        content_parts.append(f"Section: {' > '.join(heading_path)}")
+    if pre_text:
+        content_parts.append(f"Pre-context:\n{pre_text}")
+    if table_text:
+        content_parts.append(f"Table:\n{table_text}")
+    if post_text:
+        content_parts.append(f"Post-context:\n{post_text}")
+    content = "\n\n".join(content_parts).strip()
+
+    source_element_ids = [str(element.get("element_id", ""))]
+    source_element_ids.extend(str(item.get("element_id", "")) for item in pre_elements)
+    source_element_ids.extend(str(item.get("element_id", "")) for item in post_elements)
+    source_element_ids = [element_id for element_id in source_element_ids if element_id]
+
+    chunk = {
+        "chunk_id": next_chunk_id(),
+        "doc_id": doc_id,
+        "chunk_type": "table",
+        "heading_path": heading_path[:] if heading_path else ["Document"],
+        "content": content,
+        "source_element_ids": source_element_ids,
+        "page_number": page_number,
+        "parent_chunk_id": parent_chunk_id,
+        "table_html": table_html,
+        "table_text": table_text,
+        "table_text_markdown": table_text_markdown,
+        "pre_text": pre_text,
+        "post_text": post_text,
+    }
+    update_section_context(heading_path, pre_text or table_text, source_element_ids)
+    return chunk
+
+
+def _collect_neighbor_text(
+    elements: list[dict[str, Any]],
+    start: int,
+    step: int,
+) -> list[dict[str, Any]]:
+    """Collect nearby text elements for table context."""
+    collected: list[dict[str, Any]] = []
+    index = start
+    while 0 <= index < len(elements) and len(collected) < 2:
+        element = elements[index]
+        element_type = str(element.get("type") or "")
+        text = _normalize_whitespace(element.get("text") or "")
+        if element_type in {"Title", "Header", "Table"}:
+            break
+        if element_type in _TEXT_TYPES and text:
+            collected.append(element)
+            index += step
+            continue
+        if element_type in _NON_CONTENT_TYPES:
+            index += step
+            continue
+        break
+    return collected
+
+
+def _heading_depth(element: dict[str, Any]) -> int:
+    """Return normalized zero-based heading depth."""
+    metadata = element.get("metadata") or {}
+    depth = metadata.get("category_depth")
+    if isinstance(depth, int) and depth >= 0:
+        return depth
+    return 0
+
+
+def _page_number(element: dict[str, Any]) -> int | None:
+    """Return the page number when present."""
+    page_number = (element.get("metadata") or {}).get("page_number")
+    return page_number if isinstance(page_number, int) else None
+
+
+def _first_page_number(elements: list[dict[str, Any]]) -> int | None:
+    """Return the first available page number across a list of elements."""
+    for element in elements:
+        page_number = _page_number(element)
+        if page_number is not None:
+            return page_number
+    return None
+
+
+def _normalize_whitespace(value: str) -> str:
+    """Collapse repeated whitespace while preserving line breaks."""
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()

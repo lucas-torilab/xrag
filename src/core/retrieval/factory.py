@@ -1,0 +1,27 @@
+from __future__ import annotations
+
+from src.config.models import ProviderConfig
+from src.core.embedding.base import BaseEmbedding
+from src.core.retrieval.base import BaseRetriever
+from src.core.retrieval.simple import SimpleRetriever
+from src.core.vector_store.base import BaseVectorStore
+
+
+def build_retriever(
+    config: ProviderConfig,
+    embedding: BaseEmbedding,
+    vector_store: BaseVectorStore,
+) -> BaseRetriever:
+    """Build the configured retriever implementation.
+
+    Args:
+        config: Retrieval provider config.
+        embedding: Pre-built embedding instance for query encoding.
+        vector_store: Pre-built vector store instance for search.
+
+    Returns:
+        Concrete retriever implementation.
+    """
+    if config.provider == "simple":
+        return SimpleRetriever(embedding=embedding, vector_store=vector_store)
+    raise ValueError(f"unsupported retrieval provider: {config.provider}")

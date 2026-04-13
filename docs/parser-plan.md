@@ -11,11 +11,13 @@ This plan covers:
 - artifact outputs
 - parser artifact review output
 - parser artifact preprocessing
+- chunk preparation from normalized parser elements
 - validation and tests
 
 Related docs:
 
 - `docs/sub-plans/parser-preprocess-plan.md` contains the detailed preprocessing design for normalized parser artifacts
+- `docs/sub-plans/chunking-plan.md` contains the detailed chunking design for structured text and table retrieval units
 
 ## Scope
 
@@ -36,6 +38,13 @@ The parser preprocess workflow is responsible for:
 - reading saved `parsed/unstructured_elements.json`
 - normalizing extracted elements for downstream review and indexing
 - writing additive normalized artifacts without modifying raw parser output
+
+The chunk preparation workflow is responsible for:
+
+- reading saved `normalized/elements.json`
+- producing parent-child chunk artifacts for retrieval
+- preserving table structure and nearby context in chunk metadata
+- supporting multiple chunker strategies through `src/core/chunker/`
 
 It does not build vector or sparse indexes. That belongs to indexing.
 
@@ -120,6 +129,7 @@ CLI override:
 - `rag-cli parser review --input <path> --output-format html` renders saved parser output into an HTML review file
 - if page metadata is missing in saved elements, parser review falls back to non-paged HTML so content is not dropped
 - `rag-cli parser preprocess --input <path> [--config <yaml>] [--output-dir <dir>]` writes normalized parser artifacts for downstream review and indexing
+- `rag-cli chunk prepare --input <path> [--output-dir <dir>]` writes structured chunk artifacts from normalized parser elements
 
 ## Artifact Outputs
 

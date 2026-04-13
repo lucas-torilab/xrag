@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from src.cli import app
+from src.config.models import ProviderConfig
+from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
+
+
+def test_run_chunk_prepare_pipeline_builds_section_text_and_table_chunks(tmp_path: Path) -> None:
+    """Build section, text, and table chunks from normalized elements."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "avatar_comments_doc": [
+                    {
+                        "type": "Title",
+                        "text": "CONSOLIDATED BALANCE SHEETS",
+                        "element_id": "title-1",
+                        "metadata": {"category_depth": 0, "page_number": 3},
+                    },
+                    {
+                        "type": "NarrativeText",
+                        "text": "The balance sheets present the financial position.",
+                        "element_id": "text-1",
+                        "metadata": {"page_number": 3},
+                    },
+                    {
+                        "type": "Table",
+                        "text": "Cash | $4,431,280 | $7,351,900",
+                        "element_id": "table-1",
+                        "metadata": {
+                            "page_number": 3,
+                            "text_as_html": (
+                                "<table><tr><td>Cash</td><td>$4,431,280</td>"
+                                "<td>$7,351,900</td></tr></table>"
+                            ),
+                        },
+                    },
+                    {
+                        "type": "NarrativeText",
+                        "text": "Cash increased year over year.",
+                        "element_id": "text-2",
+                        "metadata": {"page_number": 3},
+                    },
+                ]
+            }
+        )
+    )
+
+    result = run_chunk_prepare_pipeline(input_path=input_path)
+
+    payload = json.loads(Path(result.chunks_path).read_text())
+    chunks = payload["avatar_comments_doc"]
+    section_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "section")
+    text_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "text")
+    table_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "table")
+
+    assert result.document_count == 1
+    assert result.chunk_count == 4
+    assert section_chunk["heading_path"] == ["CONSOLIDATED BALANCE SHEETS"]
+    assert "The balance sheets present the financial position." in section_chunk["content"]
+    assert text_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
+    assert table_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
+    assert table_chunk["table_html"].startswith("<table>")
+    assert table_chunk["table_text"] == "Cash | $4,431,280 | $7,351,900"
+    assert table_chunk["table_text_markdown"] == (
+        "| Cash | $4,431,280 | $7,351,900 |\n| --- | --- | --- |"
+    )
+    assert "The balance sheets present the financial position." in table_chunk["pre_text"]
+    assert "Cash increased year over year." in table_chunk["post_text"]
+    trailing_text_chunk = next(
+        chunk
+        for chunk in chunks
+        if chunk["chunk_type"] == "text" and "Cash increased year over year." in chunk["content"]
+    )
+    assert trailing_text_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
+
+
+def test_chunk_prepare_command_writes_chunks(tmp_path: Path) -> None:
+    """Run the chunk prepare CLI and write chunk artifacts."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "NarrativeText",
+                    "text": "Standalone document text.",
+                    "element_id": "text-1",
+                    "metadata": {"page_number": 1},
+                }
+            ]
+        )
+    )
+
+    runner = CliRunner()
+    command_result = runner.invoke(
+        app,
+        [
+            "chunk",
+            "prepare",
+            "--input",
+            str(input_path),
+        ],
+    )
+
+    assert command_result.exit_code == 0
+    payload = json.loads(command_result.stdout)
+    assert Path(payload["chunks_path"]).exists()
+    chunks_payload = json.loads(Path(payload["chunks_path"]).read_text())
+    assert len(chunks_payload) == 2
+
+
+def test_run_chunk_prepare_pipeline_supports_ragflow_strategy(tmp_path: Path) -> None:
+    """Build chunks using the RAGFlow-inspired chunker strategy."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "avatar_comments_doc": [
+                    {
+                        "type": "Title",
+                        "text": "CONSOLIDATED BALANCE SHEETS",
+                        "element_id": "title-1",
+                        "metadata": {"category_depth": 0, "page_number": 3},
+                    },
+                    {
+                        "type": "NarrativeText",
+                        "text": "This section introduces the statements.",
+                        "element_id": "text-1",
+                        "metadata": {"page_number": 3},
+                    },
+                    {
+                        "type": "Table",
+                        "text": "Cash | $4,431,280 | $7,351,900",
+                        "element_id": "table-1",
+                        "metadata": {
+                            "page_number": 3,
+                            "text_as_html": (
+                                "<table><tr><td>Cash</td><td>$4,431,280</td>"
+                                "<td>$7,351,900</td></tr></table>"
+                            ),
+                        },
+                    },
+                    {
+                        "type": "NarrativeText",
+                        "text": "Cash increased year over year. Liquidity improved as a result.",
+                        "element_id": "text-2",
+                        "metadata": {"page_number": 3},
+                    },
+                ]
+            }
+        )
+    )
+
+    result = run_chunk_prepare_pipeline(
+        input_path=input_path,
+        config=ProviderConfig(
+            provider="ragflow",
+            options={
+                "chunk_token_size": 8,
+                "children_delimiters": ["\n\n"],
+                "use_parent_child": True,
+                "table_context_size": 10,
+            },
+        ),
+    )
+
+    payload = json.loads(Path(result.chunks_path).read_text())
+    chunks = payload["avatar_comments_doc"]
+    assert result.chunker_provider == "ragflow"
+    section_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "section")
+    table_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "table")
+    assert section_chunk["chunk_strategy"] == "ragflow"
+    assert table_chunk["chunk_strategy"] == "ragflow"
+    assert table_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
+    assert table_chunk["table_text_markdown"].startswith("| Cash | $4,431,280 | $7,351,900 |")
+    assert table_chunk["pre_text"]
+    assert table_chunk["post_text"]
+
+
+def test_chunk_prepare_command_accepts_chunker_config(tmp_path: Path) -> None:
+    """Run the chunk prepare CLI with a chunker YAML config."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "NarrativeText",
+                    "text": "Standalone document text.",
+                    "element_id": "text-1",
+                    "metadata": {"page_number": 1},
+                }
+            ]
+        )
+    )
+    config_path = tmp_path / "chunker.yml"
+    config_path.write_text(
+        """
+provider: ragflow
+options:
+  chunk_token_size: 16
+""".strip()
+    )
+
+    runner = CliRunner()
+    command_result = runner.invoke(
+        app,
+        [
+            "chunk",
+            "prepare",
+            "--input",
+            str(input_path),
+            "--config",
+            str(config_path),
+        ],
+    )
+
+    assert command_result.exit_code == 0
+    payload = json.loads(command_result.stdout)
+    assert payload["chunker_provider"] == "ragflow"

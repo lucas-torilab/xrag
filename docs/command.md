@@ -13,9 +13,13 @@ uv run python -m src.cli --help
 Current commands:
 
 - `convert`
+- `chunk prepare`
 - `parser`
 - `dataset peek`
 - `indexing`
+- `query`
+- `eval create-dataset`
+- `eval run`
 
 Implemented parser subcommands:
 
@@ -188,6 +192,80 @@ Typical use:
 - prepare parser output for human review
 - prepare cleaner artifacts for later indexing work
 
+## `chunk prepare`
+
+Build structured retrieval chunks from normalized parser elements.
+
+Help:
+
+```bash
+uv run python -m src.cli chunk prepare --help
+```
+
+Example:
+
+```bash
+uv run python -m src.cli chunk prepare \
+  --input data/artifacts/smoke-test/normalized/elements.json
+```
+
+Use the default current chunker from YAML:
+
+```bash
+uv run python -m src.cli chunk prepare \
+  --input data/artifacts/smoke-test/normalized/elements.json \
+  --config configs/chunker.yml
+```
+
+Use the RAGFlow-inspired chunker:
+
+```bash
+uv run python -m src.cli chunk prepare \
+  --input data/artifacts/smoke-test/normalized/elements.json \
+  --config configs/chunker-ragflow.yml
+```
+
+Explicit output directory:
+
+```bash
+uv run python -m src.cli chunk prepare \
+  --input data/artifacts/smoke-test/normalized/elements.json \
+  --output-dir data/artifacts/smoke-test/chunked
+```
+
+Outputs:
+
+- `chunked/chunks.json`
+
+Behavior:
+
+- reads normalized parser elements
+- supports pluggable chunker strategies through `core/chunker`
+- default `current` strategy writes section parent chunks plus child text and table chunks
+- `ragflow` strategy builds token-sized child chunks with RAGFlow-style table context windows and optional parent-child splitting
+- preserves table structure in `table_html`, `table_text`, and `table_text_markdown`
+- attaches nearby narrative context to table chunks through `pre_text` and `post_text`
+- emits provenance fields such as `doc_id`, `heading_path`, `source_element_ids`, and `page_number`
+
+Chunker config examples:
+
+```yaml
+chunker:
+  provider: current
+  options: {}
+```
+
+```yaml
+chunker:
+  provider: ragflow
+  options:
+    chunk_token_size: 128
+    children_delimiters:
+      - "\n\n"
+    use_parent_child: true
+    table_context_size: 64
+```
+
 ## `dataset peek`
 
 Inspect local benchmark datasets and print a compact JSON summary.
@@ -216,7 +294,7 @@ Supported dataset selectors:
 
 ## `indexing`
 
-Reserved for the indexing pipeline.
+Embed and index chunks into a vector store.
 
 Help:
 
@@ -224,7 +302,79 @@ Help:
 uv run python -m src.cli indexing --help
 ```
 
-Current status:
+Example:
 
-- placeholder only
-- not implemented yet
+```bash
+uv run python -m src.cli indexing \
+  --input data/artifacts/smoke-test/chunked/chunks.json \
+  --config configs/rag-baseline.yml \
+  --pretty
+```
+
+Behavior:
+
+- reads chunks.json, embeds all chunk content, stores in vector DB
+- requires `embedding` and `vector_store` sections in the YAML config
+- current providers: OpenAI embeddings + ChromaDB
+
+## `query`
+
+Run a RAG query: retrieve context and generate an answer.
+
+Help:
+
+```bash
+uv run python -m src.cli query --help
+```
+
+Single question:
+
+```bash
+uv run python -m src.cli query \
+  --question "What was AMD total revenue in FY2022?" \
+  --config configs/rag-baseline.yml \
+  --pretty
+```
+
+Batch mode (JSONL input):
+
+```bash
+uv run python -m src.cli query \
+  --input questions.jsonl \
+  --config configs/rag-baseline.yml \
+  --output results.jsonl
+```
+
+Behavior:
+
+- single mode: retrieves top-k chunks, generates answer, prints JSON result
+- batch mode: processes each row in JSONL, writes results to output JSONL
+- requires `embedding`, `vector_store`, `retrieval`, and `generation` config sections
+
+## `eval run`
+
+Run end-to-end RAG evaluation against a benchmark dataset.
+
+Help:
+
+```bash
+uv run python -m src.cli eval run --help
+```
+
+Example:
+
+```bash
+uv run python -m src.cli eval run \
+  --dataset financebench \
+  --filter-doc AMD_2022_10K \
+  --config configs/rag-baseline.yml \
+  --pretty
+```
+
+Behavior:
+
+- loads benchmark questions (FinanceBench supported)
+- optionally filters to a specific document via `--filter-doc`
+- for each question: retrieves context, generates answer, collects results
+- scores results using RAGAS (faithfulness, answer relevancy, context precision)
+- writes `per_question.jsonl` and `eval_results.json` to output directory

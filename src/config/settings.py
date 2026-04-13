@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     unstructured_api_key: str | None = None
     unstructured_api_url: str | None = None
+    openai_api_key: str | None = None
 
 
 @lru_cache(maxsize=1)

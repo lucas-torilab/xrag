@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from src.config.models import ProviderConfig
+from src.core.embedding.factory import build_embedding
+
+
+def test_build_embedding_raises_on_unsupported_provider() -> None:
+    """Reject unknown embedding provider names."""
+    with pytest.raises(ValueError, match="unsupported embedding provider"):
+        build_embedding(ProviderConfig(provider="unknown", options={}))
+
+
+@patch("src.core.embedding.openai.OpenAIEmbeddings")
+def test_build_embedding_openai(mock_cls: MagicMock) -> None:
+    """Build OpenAI embedding provider from config."""
+    mock_cls.return_value = MagicMock()
+    embedding = build_embedding(
+        ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"})
+    )
+    assert embedding is not None
+    mock_cls.assert_called_once_with(model="text-embedding-3-small")
+
+
+@patch("src.core.embedding.openai.OpenAIEmbeddings")
+def test_openai_embedding_embed_texts(mock_cls: MagicMock) -> None:
+    """Embed texts delegates to langchain embed_documents."""
+    mock_instance = MagicMock()
+    mock_instance.embed_documents.return_value = [[0.1, 0.2], [0.3, 0.4]]
+    mock_cls.return_value = mock_instance
+
+    embedding = build_embedding(ProviderConfig(provider="openai", options={}))
+    result = embedding.embed_texts(["hello", "world"], {})
+
+    assert result == [[0.1, 0.2], [0.3, 0.4]]
+    mock_instance.embed_documents.assert_called_once_with(["hello", "world"])
+
+
+@patch("src.core.embedding.openai.OpenAIEmbeddings")
+def test_openai_embedding_embed_query(mock_cls: MagicMock) -> None:
+    """Embed query delegates to langchain embed_query."""
+    mock_instance = MagicMock()
+    mock_instance.embed_query.return_value = [0.5, 0.6]
+    mock_cls.return_value = mock_instance
+
+    embedding = build_embedding(ProviderConfig(provider="openai", options={}))
+    result = embedding.embed_query("test query", {})
+
+    assert result == [0.5, 0.6]
+    mock_instance.embed_query.assert_called_once_with("test query")

@@ -1,0 +1,46 @@
+pipeline:
+  name: rag-baseline
+  mode: full
+  artifact_dir: data/artifacts
+
+sources:
+  - path: "data/raw/AMD_2022_10K.pdf"
+    doc_id: AMD_2022_10K
+
+parser:
+  provider: unstructured
+  options:
+    mode: on_demand_job
+    template_id: hi_res_and_enrichment
+    poll_interval_seconds: 5
+    save_raw_output: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: current
+  options: {}
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: chroma
+  options:
+    collection_name: rag_baseline
+    persist_directory: data/chroma_db
+
+retrieval:
+  provider: simple
+  options:
+    top_k: 5
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-mini
+    temperature: 0.1

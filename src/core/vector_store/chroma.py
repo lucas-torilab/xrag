@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import chromadb
+
+from src.core.vector_store.base import BaseVectorStore
+
+
+class ChromaVectorStore(BaseVectorStore):
+    """ChromaDB vector store provider."""
+
+    def __init__(
+        self,
+        collection_name: str = "default",
+        persist_directory: str | None = None,
+    ) -> None:
+        if persist_directory:
+            self._client = chromadb.PersistentClient(path=persist_directory)
+        else:
+            self._client = chromadb.EphemeralClient()
+        self._collection = self._client.get_or_create_collection(
+            name=collection_name,
+            metadata={"hnsw:space": "cosine"},
+        )
+
+    def add_chunks(
+        self,
+        chunks: list[dict[str, Any]],
+        embeddings: list[list[float]],
+        options: dict[str, Any],
+    ) -> int:
+        """Store chunks with embeddings in ChromaDB.
+
+        Args:
+            chunks: Chunk records with at least ``chunk_id`` and ``content`` fields.
+            embeddings: Embedding vectors, one per chunk.
+            options: Provider-specific options (unused).
+
+        Returns:
+            The number of chunks stored.
+        """
+        ids = [chunk.get("chunk_id", str(i)) for i, chunk in enumerate(chunks)]
+        documents = [chunk.get("content", "") for chunk in chunks]
+        metadatas_raw = [_extract_metadata(chunk) for chunk in chunks]
+        metadatas = [m if m else None for m in metadatas_raw]
+        has_any_metadata = any(m is not None for m in metadatas)
+
+        self._collection.upsert(
+            ids=ids,
+            embeddings=embeddings,
+            documents=documents,
+            metadatas=metadatas if has_any_metadata else None,
+        )
+        return len(chunks)
+
+    def query(
+        self,
+        query_embedding: list[float],
+        top_k: int,
+        options: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Retrieve top-k chunks by cosine similarity from ChromaDB.
+
+        Args:
+            query_embedding: The query embedding vector.
+            top_k: Maximum number of results.
+            options: Provider-specific options (unused).
+
+        Returns:
+            Chunk dicts with ``score``, ``chunk_id``, ``content``, and metadata fields.
+        """
+        results = self._collection.query(
+            query_embeddings=[query_embedding],
+            n_results=top_k,
+            include=["documents", "metadatas", "distances"],
+        )
+
+        chunks: list[dict[str, Any]] = []
+        for i in range(len(results["ids"][0])):
+            chunk: dict[str, Any] = {
+                "chunk_id": results["ids"][0][i],
+                "content": results["documents"][0][i],
+                "score": 1.0 - results["distances"][0][i],
+            }
+            if results["metadatas"] and results["metadatas"][0][i]:
+                metadata = results["metadatas"][0][i]
+                if "heading_path" in metadata:
+                    metadata["heading_path"] = json.loads(metadata["heading_path"])
+                chunk.update(metadata)
+            chunks.append(chunk)
+        return chunks
+
+
+def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bool]:
+    """Extract Chroma-safe metadata from a chunk record.
+
+    Args:
+        chunk: A chunk record dict.
+
+    Returns:
+        Flat metadata dict with only str/int/float/bool values.
+    """
+    metadata: dict[str, str | int | float | bool] = {}
+    for key in ("doc_id", "chunk_type", "page_number"):
+        if key in chunk and chunk[key] is not None:
+            metadata[key] = chunk[key]
+    if "heading_path" in chunk and chunk["heading_path"] is not None:
+        metadata["heading_path"] = json.dumps(chunk["heading_path"])
+    return metadata
