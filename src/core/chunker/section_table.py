@@ -159,7 +159,9 @@ class SectionTableChunker(BaseChunker):
             section_contexts.values(),
             key=lambda chunk: int(str(chunk["chunk_id"]).rsplit(":", maxsplit=1)[-1]),
         )
-        return ordered_sections + child_chunks
+        all_chunks = ordered_sections + child_chunks
+        _add_ragflow_aliases(all_chunks, doc_id=doc_id)
+        return all_chunks
 
 
 def _build_table_chunk(
@@ -283,3 +285,26 @@ def _normalize_whitespace(value: str) -> str:
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
     return value.strip()
+
+
+def _add_ragflow_aliases(chunks: list[dict[str, Any]], doc_id: str | None) -> None:
+    """Annotate chunks with RAGFlow-compatible alias fields in-place.
+
+    Adds:
+    - ``docnm_kwd``: document identifier (alias of ``doc_id``)
+    - ``tag_kwd``: list with the chunk type, usable for retrieval-side boost
+    - ``doc_type_kwd``: ``"table"`` for table chunks, ``"text"`` otherwise
+    - ``position_int``: list with the page number (RAGFlow uses
+      [page, x0, y0, top, bottom] — we only have page for now)
+
+    Backward-compatible: our own code keeps reading canonical names; these
+    are extras that downstream retrieval/reranker features can key on.
+    """
+    doc_name = doc_id or "document"
+    for chunk in chunks:
+        chunk_type = chunk.get("chunk_type", "text")
+        chunk["docnm_kwd"] = doc_name
+        chunk["tag_kwd"] = [chunk_type]
+        chunk["doc_type_kwd"] = "table" if chunk_type == "table" else "text"
+        page_number = chunk.get("page_number")
+        chunk["position_int"] = [int(page_number)] if isinstance(page_number, int) else []

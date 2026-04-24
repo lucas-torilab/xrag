@@ -127,6 +127,7 @@ class SectionTokenChunker(BaseChunker):
             parent_chunk["child_chunk_ids"].extend(chunk["chunk_id"] for chunk in child_chunks)
             chunks.extend(child_chunks)
 
+        _add_ragflow_aliases(chunks, doc_id=doc_id)
         return chunks
 
 
@@ -465,3 +466,19 @@ def _normalize_whitespace(value: str) -> str:
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
     return value.strip()
+
+
+def _add_ragflow_aliases(chunks: list[dict[str, Any]], doc_id: str | None) -> None:
+    """Annotate chunks with RAGFlow-compatible alias fields in-place.
+
+    Adds ``docnm_kwd``, ``tag_kwd``, ``doc_type_kwd``, ``position_int``.
+    See ``section_table._add_ragflow_aliases`` for the full contract.
+    """
+    doc_name = doc_id or "document"
+    for chunk in chunks:
+        chunk_type = chunk.get("chunk_type", "text")
+        chunk["docnm_kwd"] = doc_name
+        chunk["tag_kwd"] = [chunk_type]
+        chunk["doc_type_kwd"] = "table" if chunk_type == "table" else "text"
+        page_number = chunk.get("page_number")
+        chunk["position_int"] = [int(page_number)] if isinstance(page_number, int) else []
