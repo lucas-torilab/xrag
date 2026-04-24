@@ -33,6 +33,10 @@ class Settings(BaseSettings):
         default=None,
         description="API key for OpenAI services (embeddings, chat, evaluation).",
     )
+    cohere_api_key: str | None = Field(
+        default=None,
+        description="API key for Cohere services (rerank-v3 family).",
+    )
 
     # --- Tracing ---
 

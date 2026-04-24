@@ -34,6 +34,22 @@ class ProviderConfig(BaseModel):
     options: dict[str, Any] = Field(default_factory=dict)
 
 
+class RetrievalConfig(BaseModel):
+    """Retrieval provider config with an optional nested reranker stage.
+
+    When ``reranker`` is set, the query/eval pipeline pulls
+    ``reranker.options.candidates`` chunks from the retriever, then reranks
+    and truncates to the final top_k (``reranker.options.top_k`` if set,
+    otherwise ``options.top_k``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    options: dict[str, Any] = Field(default_factory=dict)
+    reranker: ProviderConfig | None = None
+
+
 class PreprocessStepsConfig(BaseModel):
     """Fine-grained parser preprocess step toggles."""
 
@@ -78,7 +94,7 @@ class AppConfig(BaseModel):
     )
     embedding: ProviderConfig | None = None
     vector_store: ProviderConfig | None = None
-    retrieval: ProviderConfig | None = None
+    retrieval: RetrievalConfig | None = None
     generation: ProviderConfig | None = None
     tracing: ProviderConfig | None = None
 

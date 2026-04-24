@@ -4,7 +4,13 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.config.models import AppConfig, PipelineConfig, ProviderConfig, SourceConfig
+from src.config.models import (
+    AppConfig,
+    PipelineConfig,
+    ProviderConfig,
+    RetrievalConfig,
+    SourceConfig,
+)
 from src.pipelines.rag_baseline import run_baseline_rag
 
 
@@ -15,7 +21,7 @@ def _build_app_config() -> AppConfig:
         sources=[SourceConfig(path=Path("dummy.pdf"), doc_id="test")],
         parser=ProviderConfig(provider="unstructured", options={}),
         embedding=ProviderConfig(provider="openai", options={"model": "embed-test"}),
-        retrieval=ProviderConfig(
+        retrieval=RetrievalConfig(
             provider="simple",
             options={"top_k": 2, "include_chunk_types": ["text", "table"]},
         ),

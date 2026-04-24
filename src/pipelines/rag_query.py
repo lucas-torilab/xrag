@@ -5,13 +5,15 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from src.config.models import AppConfig, ProviderConfig
+from src.config.models import AppConfig, ProviderConfig, RetrievalConfig
 from src.core.embedding.factory import build_embedding
 from src.core.generation.factory import build_generator
+from src.core.reranker.factory import build_reranker
 from src.core.retrieval.factory import build_retriever
 from src.core.tracing.factory import build_tracer
 from src.core.vector_store.factory import build_vector_store
 from src.models.result import RagQueryResult
+from src.pipelines.helpers import run_retrieval
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +36,7 @@ def run_rag_query(
         provider="openai", options={"model": "text-embedding-3-small"}
     )
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
-    retrieval_config = config.retrieval or ProviderConfig(
+    retrieval_config = config.retrieval or RetrievalConfig(
         provider="simple", options={"top_k": 5}
     )
     generation_config = config.generation or ProviderConfig(
@@ -47,9 +49,10 @@ def run_rag_query(
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vs_config)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
+    reranker = build_reranker(retrieval_config.reranker) if retrieval_config.reranker else None
     generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
-    retrieved = retriever.retrieve(query, retrieval_config.options)
+    retrieved = run_retrieval(retriever, reranker, query, retrieval_config)
     logger.info("Retrieved %d chunks for query", len(retrieved))
 
     result = generator.generate(query, retrieved, generation_config.options)
@@ -83,7 +86,7 @@ def run_rag_query_batch(
         provider="openai", options={"model": "text-embedding-3-small"}
     )
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
-    retrieval_config = config.retrieval or ProviderConfig(
+    retrieval_config = config.retrieval or RetrievalConfig(
         provider="simple", options={"top_k": 5}
     )
     generation_config = config.generation or ProviderConfig(
@@ -96,6 +99,7 @@ def run_rag_query_batch(
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vs_config)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
+    reranker = build_reranker(retrieval_config.reranker) if retrieval_config.reranker else None
     generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
     results: list[RagQueryResult] = []
@@ -107,7 +111,7 @@ def run_rag_query_batch(
     with output_path.open("w") as out:
         for row in rows:
             query = row.get("question", row.get("query", ""))
-            retrieved = retriever.retrieve(query, retrieval_config.options)
+            retrieved = run_retrieval(retriever, reranker, query, retrieval_config)
             gen_result = generator.generate(query, retrieved, generation_config.options)
             result = RagQueryResult(
                 query=query,

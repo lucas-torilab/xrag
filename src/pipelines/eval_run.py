@@ -14,16 +14,18 @@ from typing import Any
 
 import yaml
 
-from src.config.models import AppConfig, ProviderConfig
+from src.config.models import AppConfig, ProviderConfig, RetrievalConfig
 from src.core.embedding.factory import build_embedding
 from src.core.eval_dataset.base import EvalQuestion
 from src.core.eval_dataset.factory import build_eval_dataset
 from src.core.evaluation.factory import build_evaluator
 from src.core.generation.factory import build_generator
+from src.core.reranker.factory import build_reranker
 from src.core.retrieval.factory import build_retriever
 from src.core.tracing.factory import build_tracer
 from src.core.vector_store.factory import build_vector_store
 from src.models.result import EvalRunResult
+from src.pipelines.helpers import run_retrieval
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +73,7 @@ def run_eval_pipeline(
         provider="openai", options={"model": "text-embedding-3-small"}
     )
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
-    retrieval_config = config.retrieval or ProviderConfig(
+    retrieval_config = config.retrieval or RetrievalConfig(
         provider="simple", options={"top_k": 5}
     )
     generation_config = config.generation or ProviderConfig(
@@ -79,7 +81,13 @@ def run_eval_pipeline(
     )
 
     top_k = retrieval_config.options.get("top_k", "?")
-    _log(f"Retrieval: {retrieval_config.provider} (top_k={top_k})")
+    retrieval_line = f"Retrieval: {retrieval_config.provider} (top_k={top_k})"
+    if retrieval_config.reranker is not None:
+        rr = retrieval_config.reranker
+        candidates = rr.options.get("candidates", 30)
+        rr_top_k = rr.options.get("top_k", top_k)
+        retrieval_line += f" → rerank: {rr.provider} (candidates={candidates}, top_k={rr_top_k})"
+    _log(retrieval_line)
     _log(f"Generator: {generation_config.options.get('model', '?')}")
     _log("")
 
@@ -89,6 +97,7 @@ def run_eval_pipeline(
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vs_config)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
+    reranker = build_reranker(retrieval_config.reranker) if retrieval_config.reranker else None
     generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
     # Warm up retriever state that would otherwise race on first-query init
@@ -109,7 +118,7 @@ def run_eval_pipeline(
         t_e2e = time.time()
 
         t0 = time.time()
-        retrieved = retriever.retrieve(q.question, retrieval_config.options)
+        retrieved = run_retrieval(retriever, reranker, q.question, retrieval_config)
         t_retrieval = time.time() - t0
 
         t0 = time.time()
@@ -339,6 +348,16 @@ def _build_config_snapshot(
         "vector_store_options": (config.vector_store.options if config.vector_store else {}),
         "retrieval": (config.retrieval.provider if config.retrieval else "simple"),
         "retrieval_options": (config.retrieval.options if config.retrieval else {}),
+        "reranker": (
+            config.retrieval.reranker.provider
+            if config.retrieval and config.retrieval.reranker
+            else None
+        ),
+        "reranker_options": (
+            config.retrieval.reranker.options
+            if config.retrieval and config.retrieval.reranker
+            else {}
+        ),
         "generation": (config.generation.provider if config.generation else "openai"),
         "generation_options": (config.generation.options if config.generation else {}),
         "eval_dataset": eval_dataset_config.provider,

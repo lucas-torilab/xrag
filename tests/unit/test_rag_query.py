@@ -4,7 +4,13 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.config.models import AppConfig, PipelineConfig, ProviderConfig, SourceConfig
+from src.config.models import (
+    AppConfig,
+    PipelineConfig,
+    ProviderConfig,
+    RetrievalConfig,
+    SourceConfig,
+)
 from src.pipelines.rag_query import run_rag_query, run_rag_query_batch
 
 
@@ -16,7 +22,7 @@ def _build_app_config() -> AppConfig:
         parser=ProviderConfig(provider="unstructured", options={}),
         embedding=ProviderConfig(provider="openai", options={}),
         vector_store=ProviderConfig(provider="chroma", options={}),
-        retrieval=ProviderConfig(provider="simple", options={"top_k": 3}),
+        retrieval=RetrievalConfig(provider="simple", options={"top_k": 3}),
         generation=ProviderConfig(provider="openai", options={}),
     )
 

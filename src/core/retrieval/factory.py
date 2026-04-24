@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.config.models import ProviderConfig
+from src.config.models import ProviderConfig, RetrievalConfig
 from src.core.embedding.base import BaseEmbedding
 from src.core.retrieval.base import BaseRetriever
 from src.core.retrieval.hybrid import HybridRetriever
@@ -9,7 +9,7 @@ from src.core.vector_store.base import BaseVectorStore
 
 
 def build_retriever(
-    config: ProviderConfig,
+    config: ProviderConfig | RetrievalConfig,
     embedding: BaseEmbedding,
     vector_store: BaseVectorStore,
 ) -> BaseRetriever:
