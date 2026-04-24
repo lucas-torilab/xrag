@@ -4,8 +4,8 @@ pipeline:
   artifact_dir: data/artifacts
 
 sources:
-  - path: "data/raw/AMD_2022_10K.pdf"
-    doc_id: AMD_2022_10K
+  - path: "data/Pj AVATAR_F page (260205)-with comments.docx"
+    doc_id: avatar_comments_doc
 
 parser:
   provider: unstructured

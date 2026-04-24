@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from src.core.enrichment.base import BaseEnricher
 from src.core.enrichment.common import (
+    emit_progress,
     get_chunk_text,
     load_cache,
     preserve_existing_list,
@@ -28,18 +30,43 @@ class AutoKeywordsEnricher(BaseEnricher):
 
         model = str(options.get("model", "gpt-4.1-mini"))
         temperature = float(options.get("temperature", 0.2))
+        progress_every = max(1, int(options.get("progress_every", 10)))
         client = OpenAIEnrichmentClient(model=model, temperature=temperature)
         cache = load_cache(context, "auto_keywords")
+        started_at = time.perf_counter()
+        cache_hits = 0
+        api_calls = 0
 
-        for chunk in chunks:
-            content = get_chunk_text(chunk).strip()
-            if not content:
-                continue
+        work_items = [
+            (chunk, content)
+            for chunk in chunks
+            if (content := get_chunk_text(chunk).strip())
+        ]
+        total_chunks = len(work_items)
+        if total_chunks == 0:
+            return chunks
+        emit_progress(
+            context,
+            {
+                "event": "step_progress",
+                "step_name": "auto_keywords",
+                "processed_chunks": 0,
+                "total_chunks": total_chunks,
+                "cache_hits": cache_hits,
+                "api_calls": api_calls,
+                "elapsed_seconds": round(time.perf_counter() - started_at, 3),
+            },
+        )
+
+        for processed_chunks, (chunk, content) in enumerate(work_items, start=1):
             cache_key = (model, temperature, topn, content)
             result = cache.get(cache_key)
             if result is None:
                 result = client.keyword_extraction(content, topn)
                 cache[cache_key] = result
+                api_calls += 1
+            else:
+                cache_hits += 1
 
             keywords = [item.strip() for item in result.split(",") if item.strip()]
             preserve_existing_list(chunk, "important_kwd", keywords)
@@ -47,5 +74,23 @@ class AutoKeywordsEnricher(BaseEnricher):
                 chunk["important_tks"] = tokenize_text(" ".join(keywords))
             else:
                 chunk.pop("important_tks", None)
+
+            if (
+                processed_chunks == 1
+                or processed_chunks % progress_every == 0
+                or processed_chunks == total_chunks
+            ):
+                emit_progress(
+                    context,
+                    {
+                        "event": "step_progress",
+                        "step_name": "auto_keywords",
+                        "processed_chunks": processed_chunks,
+                        "total_chunks": total_chunks,
+                        "cache_hits": cache_hits,
+                        "api_calls": api_calls,
+                        "elapsed_seconds": round(time.perf_counter() - started_at, 3),
+                    },
+                )
 
         return chunks

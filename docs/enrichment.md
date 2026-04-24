@@ -71,6 +71,24 @@ uv run python scripts/enrichment/preview.py \
   --config configs/enrichment/table-context.yml
 ```
 
+Or run preview + inspection together:
+
+```bash
+scripts/enrichment/run.sh \
+  configs/enrichment/table-context.yml \
+  data/artifacts/ir_document/chunked/chunks.json \
+  table_context \
+  table \
+  5
+```
+
+`run.sh` now prints:
+
+- selected config, input, and output path
+- the selected inspection filter
+- per-step enrichment progress from `preview.py`
+- total elapsed time for the enrichment pass
+
 Default output path:
 
 - `data/artifacts/<run_id>/enriched/<config-name>.json`
@@ -94,6 +112,14 @@ Supported `show_chunks.py` filters:
 - `--chunk-type table`
 - `--chunk-type text`
 - `--chunk-type all`
+
+`run.sh` positional arguments:
+
+1. config path, default `configs/enrichment/table-context.yml`
+2. input chunks path, default `data/artifacts/ir_document/chunked/chunks.json`
+3. feature, default `all`
+4. chunk type, default `all`
+5. limit, default `5`
 
 ## Current Steps
 

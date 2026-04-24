@@ -69,3 +69,31 @@ def test_run_enrichment_pipeline_applies_ragflow_fields(monkeypatch) -> None:
         "What changed in current assets?",
     ]
     assert table_chunk["question_tks"] == "what was cash what changed in current assets"
+
+
+def test_run_enrichment_pipeline_emits_progress_events(monkeypatch) -> None:
+    """Emit step and chunk progress events through the pipeline callback."""
+    monkeypatch.setattr(
+        "src.core.enrichment.llm.OpenAIEnrichmentClient.keyword_extraction",
+        lambda self, content, topn: "cash, revenue",
+    )
+
+    chunks = [
+        {"chunk_id": "c1", "chunk_type": "text", "content": "Cash increased."},
+        {"chunk_id": "c2", "chunk_type": "text", "content": "Revenue increased."},
+    ]
+    events: list[dict[str, object]] = []
+
+    run_enrichment_pipeline(
+        chunks,
+        EnrichmentConfig(
+            pipeline=["auto_keywords"],
+            options={"auto_keywords": {"topn": 2, "progress_every": 1}},
+        ),
+        progress_callback=events.append,
+    )
+
+    assert events[0]["event"] == "step_start"
+    assert events[0]["step_name"] == "auto_keywords"
+    assert any(event["event"] == "step_progress" for event in events)
+    assert events[-1]["event"] == "step_end"

@@ -94,3 +94,10 @@ def load_cache(context: dict[str, Any], namespace: str) -> dict[Any, Any]:
     """Return a shared per-run cache bucket."""
     caches = context.setdefault("caches", {})
     return caches.setdefault(namespace, {})
+
+
+def emit_progress(context: dict[str, Any], event: dict[str, Any]) -> None:
+    """Emit a progress event through the pipeline callback when present."""
+    callback = context.get("progress_callback")
+    if callable(callback):
+        callback(event)

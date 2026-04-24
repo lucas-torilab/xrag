@@ -389,6 +389,19 @@ uv run python scripts/enrichment/show_chunks.py \
   --limit 5
 ```
 
+Convenience shell wrapper:
+
+```bash
+scripts/enrichment/run.sh \
+  configs/enrichment/table-context.yml \
+  data/artifacts/ir_document/chunked/chunks.json \
+  table_context \
+  table \
+  5
+```
+
+The wrapper enables verbose enrichment progress automatically.
+
 ## `query`
 
 Run a RAG query: retrieve context and generate an answer.
