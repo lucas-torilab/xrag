@@ -19,8 +19,14 @@ _TEXT_TYPES = {
 _NON_CONTENT_TYPES = {"Image", "FigureCaption", "PageBreak", "Footer", "PageFooter", "PageHeader"}
 
 
-class RagflowChunker(BaseChunker):
-    """RAGFlow-inspired token chunker with optional parent-child splitting."""
+class SectionTokenChunker(BaseChunker):
+    """Section-aware chunker with token-budgeted child splits.
+
+    Ported from RAGFlow's naive chunker (``rag/app/naive.py``): one parent
+    section per Title/Header, each body split into token-budgeted children
+    via configurable delimiters, and table elements wrapped with pre/post
+    text context measured in tokens.
+    """
 
     def run(
         self,
@@ -28,7 +34,7 @@ class RagflowChunker(BaseChunker):
         elements: list[dict[str, Any]],
         options: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Build token-sized chunks inspired by RAGFlow's general chunker."""
+        """Build one parent section per Title with token-budgeted children."""
         chunk_token_size = int(options.get("chunk_token_size", 512))
         delimiters = _coerce_delimiters(options.get("delimiters", ["\n"]))
         child_delimiters = _coerce_delimiters(options.get("children_delimiters", []))
@@ -89,7 +95,7 @@ class RagflowChunker(BaseChunker):
                 "chunk_id": parent_chunk_id,
                 "doc_id": doc_id,
                 "chunk_type": "section",
-                "chunk_strategy": "ragflow",
+                "chunk_strategy": "section_token",
                 "heading_path": group["heading_path"],
                 "content": parent_text,
                 "source_element_ids": _element_ids(group["elements"]),
@@ -255,7 +261,7 @@ def _build_child_chunks(
                     "chunk_id": next_chunk_id(),
                     "doc_id": doc_id,
                     "chunk_type": "text",
-                    "chunk_strategy": "ragflow",
+                    "chunk_strategy": "section_token",
                     "heading_path": heading_path,
                     "content": unit["text"],
                     "source_element_ids": _element_ids(elements),
@@ -291,7 +297,7 @@ def _build_child_chunks(
                 "chunk_id": next_chunk_id(),
                 "doc_id": doc_id,
                 "chunk_type": "table",
-                "chunk_strategy": "ragflow",
+                "chunk_strategy": "section_token",
                 "heading_path": heading_path,
                 "content": "\n\n".join(content_parts).strip(),
                 "source_element_ids": [str(table_element.get("element_id", ""))],

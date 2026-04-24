@@ -221,12 +221,20 @@ uv run python -m src.cli chunk prepare \
   --config configs/chunker.yml
 ```
 
-Use the RAGFlow-inspired chunker:
+Use the section-token (RAGFlow-inspired) chunker:
 
 ```bash
 uv run python -m src.cli chunk prepare \
   --input data/artifacts/ir_document/normalized/elements.json \
-  --config configs/chunker-ragflow.yml
+  --config configs/chunkers/section-token.yml
+```
+
+Use the title-hierarchy chunker (multi-level heading tree):
+
+```bash
+uv run python -m src.cli chunk prepare \
+  --input data/artifacts/ir_document/normalized/elements.json \
+  --config configs/chunkers/title-hierarchy.yml
 ```
 
 Explicit output directory:
@@ -246,7 +254,8 @@ Behavior:
 - reads normalized parser elements
 - supports pluggable chunker strategies through `core/chunker`
 - default `section_table` strategy writes section parent chunks plus child text and table chunks
-- `ragflow` strategy builds token-sized child chunks with RAGFlow-style table context windows and optional parent-child splitting
+- `section_token` strategy builds token-sized child chunks with RAGFlow-style table context windows and optional parent-child splitting (accepts legacy `ragflow` provider alias)
+- `title_hierarchy` strategy builds a multi-level section tree from heading-text regexes and emits one chunk per leaf-path with ancestor titles inlined
 - preserves table structure in `table_html`, `table_text`, and `table_text_markdown`
 - attaches nearby narrative context to table chunks through `pre_text` and `post_text`
 - emits `chunk_strategy` plus provenance fields such as `doc_id`, `heading_path`, `source_element_ids`, and `page_number`
@@ -261,13 +270,25 @@ chunker:
 
 ```yaml
 chunker:
-  provider: ragflow
+  provider: section_token
   options:
     chunk_token_size: 128
     children_delimiters:
       - "\n\n"
     use_parent_child: true
     table_context_size: 64
+```
+
+```yaml
+chunker:
+  provider: title_hierarchy
+  options:
+    levels:
+      - - "^\\d+\\.\\s+[A-Z].*"
+        - "^\\([a-z]\\)\\s"
+    hierarchy: null
+    include_heading_content: false
+    root_chunk_as_heading: false
 ```
 
 ## `dataset peek`

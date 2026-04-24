@@ -194,7 +194,8 @@ This layout is preferred over splitting interfaces and adapters into separate to
 - writes chunk artifacts under `chunked/`
 - supports pluggable chunker providers via `core/chunker`
 - section_table provider: section-aware text/table chunking
-- ragflow provider: token-based chunking with table context windows and optional parent-child splitting
+- section_token provider (formerly `ragflow`): token-budgeted parent-child chunking ported from RAGFlow's naive chunker
+- title_hierarchy provider: multi-level title-tree chunker ported from RAGFlow's HierarchyTitleChunker
 - preserves table structure and nearby text context for retrieval
 
 `rag-cli convert --source docx --target pdf --input <path> --output <path>`

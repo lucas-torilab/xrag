@@ -46,13 +46,13 @@ Shared primitives used by multiple parsers. Each parser may delegate here.
 
 ### I.3 Chunking (subsystem: `src/core/chunker/`)
 
-Today: `ragflow.py` (token-based), `section_table.py`. Grow to domain + flow variants.
+Today: `section_token.py` (token-budgeted parent-child, formerly `ragflow.py`), `section_table.py`, `title_hierarchy.py`. Grow to domain + flow variants.
 
 | Technique | Status | Target file |
 |---|---|---|
-| Token chunker w/ overlap + delimiters | ✅ | `chunker/ragflow.py` |
+| Token chunker w/ overlap + delimiters | ✅ | `chunker/section_token.py` |
 | Section / table chunker | ✅ | `chunker/section_table.py` |
-| Hierarchical title chunker | ⬜ | `chunker/title_hierarchy.py` |
+| Hierarchical title chunker | ✅ | `chunker/title_hierarchy.py` |
 | Group-by-title chunker | ⬜ | `chunker/title_group.py` |
 | Naive / book / paper / laws / manual / qa / presentation / email / resume / picture / audio / one / tag | ⬜ | `chunker/domain/<name>.py` (subpackage) |
 

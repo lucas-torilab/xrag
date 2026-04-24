@@ -1,0 +1,9 @@
+chunker:
+  provider: section_table
+  # Section-aware chunker that merges same-heading-path elements into a
+  # single section, splits each section into char-budgeted text children,
+  # and attaches ±N neighbor text elements to every table child.
+  # Budgets live in src/config/settings.py:
+  #   - section_content_max_chars
+  #   - table_neighbor_count
+  options: {}

@@ -218,9 +218,12 @@ Recommended strategy surface:
 - `section_table`
   - section-aware repo chunker
   - preserves explicit text vs table chunks
-- `ragflow`
-  - token-based chunking inspired by RAGFlow's general chunker
+- `section_token` (formerly `ragflow`)
+  - token-budgeted parent-child chunking ported from RAGFlow's naive chunker
   - supports table context windows and optional parent-child child splitting
+- `title_hierarchy`
+  - multi-level title-tree chunker ported from RAGFlow's HierarchyTitleChunker
+  - inlines ancestor titles into every leaf chunk
 
 ## Acceptance Criteria
 

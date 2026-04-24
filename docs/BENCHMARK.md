@@ -35,9 +35,17 @@ Per-run artifacts under `experiments/eval/<config-stem>-YYYYMMDD-HHMM/`.
 Dataset: `data/artifacts/ir_document/eval-llm/testset.jsonl` (40 Qs across 5 categories).
 Embedding: `text-embedding-3-small` for all rows.
 
-| # | Config | Chunker | Retriever | top_k | LLM | Recall@10 | MRR@10 | fa | ar | cp | ret_p95 | e2e_p95 |
+| # | Config | Chunker | Retriever | top_k | LLM | Recall@10 | fa | ar | cp | ret_p95 | e2e_p95 | Artifacts |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| TBD | | | | | | | | | | | | |
+| 01 | rag-ir-baseline | section_table | simple | 5 | gpt-4.1-mini | 0.889 | 0.95 | 0.81 | 0.78 | 4217ms | 5431ms | [20260424-0657](../experiments/eval/rag-ir-baseline-20260424-0657/) |
+| 02 | rag-ir-baseline-ragflow | ragflow | simple | 5 | gpt-4.1-mini | n/a* | 0.87 | 0.81 | **0.81** | 4290ms† | 6019ms† | [20260424-0705](../experiments/eval/rag-ir-baseline-ragflow-20260424-0705/) |
+| 03 | rag-ir | section_table | simple | 20 | gpt-4.1-mini | **1.000** | 0.94 | **0.86** | 0.62 | **431ms** | 3723ms | [20260424-0712](../experiments/eval/rag-ir-20260424-0712/) |
+| 04 | rag-ir-hybrid | section_table | hybrid | 5 | gpt-4.1-mini | 0.889 | 0.91 | 0.79 | 0.76 | 450ms | **2940ms** | [20260424-0724](../experiments/eval/rag-ir-hybrid-20260424-0724/) |
+| 05 | rag-avatar-eval | section_table | hybrid | 10 | gpt-4o | **1.000** | 0.94 | **0.84** | 0.79 | 4849ms | 5835ms | [20260424-0637](../experiments/eval/rag-avatar-eval-20260424-0637/) |
+
+\* ragflow's retrieval_recall is not comparable — the testset's `evidence_chunk_ids` reference section_table chunk IDs. RAGAS scores are the valid comparison metric for chunker variants.
+
+† rows 01 and 02 ran before the `SimpleRetriever.warmup()` patch; their p95 latency includes the ~4s LangChain OpenAIEmbeddings lazy-init cold-start. Subsequent runs (row 03+) show the warmed baseline.
 
 > Columns: **fa** = faithfulness, **ar** = answer_relevancy, **cp** = context_precision
 

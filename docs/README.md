@@ -12,7 +12,7 @@ This directory is split by purpose. Start with the path that matches your curren
 Recommended reading order for a new run:
 
 1. [`command.md`](command.md) for command syntax.
-2. [`chunker.md`](chunker.md) before choosing `section_table` or `ragflow`.
+2. [`chunker.md`](chunker.md) before choosing a chunker (`section_table`, `section_token`, or `title_hierarchy`).
 3. [`rag-baseline.md`](rag-baseline.md) if testing retrieval without a persistent index.
 4. [`dataset-formats.md`](dataset-formats.md) if running evaluation datasets.
 
@@ -39,8 +39,9 @@ These are background references, not command docs:
 
 - [`../configs/baseline.yml`](../configs/baseline.yml): parser and default pipeline config.
 - [`../configs/preprocess.yml`](../configs/preprocess.yml): parser preprocessing toggles.
-- [`../configs/chunker.yml`](../configs/chunker.yml): default `section_table` chunker.
-- [`../configs/chunker-ragflow.yml`](../configs/chunker-ragflow.yml): RAGFlow-inspired chunker.
+- [`../configs/chunkers/section-table.yml`](../configs/chunkers/section-table.yml): default `section_table` chunker.
+- [`../configs/chunkers/section-token.yml`](../configs/chunkers/section-token.yml): RAGFlow-inspired `section_token` chunker (parent + token-sized children).
+- [`../configs/chunkers/title-hierarchy.yml`](../configs/chunkers/title-hierarchy.yml): multi-level `title_hierarchy` chunker.
 - [`../configs/rag-simple-baseline.yml`](../configs/rag-simple-baseline.yml): one-shot in-memory baseline RAG.
 - [`../configs/rag-baseline.yml`](../configs/rag-baseline.yml): persistent indexing, query, and eval config.
 - [`../configs/eval-dataset.yml`](../configs/eval-dataset.yml): eval dataset generation config.
@@ -51,7 +52,7 @@ These are background references, not command docs:
 - Need to inspect parser output as HTML: [`command.md`](command.md#parser-review).
 - Need to clean Unstructured JSON before chunking: [`command.md`](command.md#parser-preprocess) and [`sub-plans/parser-preprocess-plan.md`](sub-plans/parser-preprocess-plan.md).
 - Need to understand table chunks: [`chunker.md`](chunker.md).
-- Need to compare `section_table` vs `ragflow`: [`chunker.md`](chunker.md#strategies) and [`sub-plans/chunking-plan.md`](sub-plans/chunking-plan.md).
+- Need to compare the three chunkers: [`chunker.md`](chunker.md#the-three-chunkers-at-a-glance) and [`sub-plans/chunking-plan.md`](sub-plans/chunking-plan.md).
 - Need a quick RAG baseline: [`rag-baseline.md`](rag-baseline.md).
 - Need benchmark dataset details: [`dataset-formats.md`](dataset-formats.md).
 - Need roadmap or implementation status: [`plans.md`](plans.md).

@@ -125,7 +125,7 @@ we'd need doc-level filtering to scope retrieval to the right document.
                     ─────                              ────────────
 Parse           Built-in (hi_res/agentic_ocr)     Unstructured API (hi_res_partition)
 Preprocess      Built-in (table norm)             Code exists but DISABLED
-Chunk           Type-specific strategies          section_table / ragflow (no size cap)
+Chunk           Type-specific strategies          section_table / section_token / title_hierarchy (no size cap)
 Embed           3072-dim vectors                  1536-dim (text-embedding-3-small)
 Index           Vector + Keyword + Summary        Vector + Keyword (no summary)
 Retrieve        Hybrid + Rerank + Metadata        Hybrid BM25+vec RRF (no rerank)

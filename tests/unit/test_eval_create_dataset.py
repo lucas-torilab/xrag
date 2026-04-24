@@ -194,16 +194,16 @@ def test_template_generator_sets_chunk_strategy_default() -> None:
     assert all(e["chunk_strategy"] == "section_table" for e in examples)
 
 
-def test_template_generator_preserves_ragflow_strategy() -> None:
-    """Preserve chunk_strategy from RAGFlow chunks."""
+def test_template_generator_preserves_section_token_strategy() -> None:
+    """Preserve chunk_strategy from section_token chunks."""
     section = _build_section_chunk()
     table = _build_table_chunk()
-    table["chunk_strategy"] = "ragflow"
+    table["chunk_strategy"] = "section_token"
     generator = TemplateDatasetGenerator()
 
     examples = generator.run(chunks=[section, table], options={})
 
-    assert all(e["chunk_strategy"] == "ragflow" for e in examples)
+    assert all(e["chunk_strategy"] == "section_token" for e in examples)
 
 
 # --- Pipeline tests ---

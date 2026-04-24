@@ -1,0 +1,19 @@
+chunker:
+  provider: title_hierarchy
+  options:
+    # Ordered regex families. The family with the most line-hits is picked
+    # as the title-level taxonomy. Level numbers are 1-based: the first
+    # regex in the chosen family is level 1, the second is level 2, etc.
+    # Element type "Title" / "Header" fills in at the layout-fallback level
+    # (len(chosen_family) + 1) via src/core/chunker/_title_levels.match_layout_level.
+    levels:
+      - - "^\\d+\\.\\s+[A-Z].*"    # level 1: "1. ORGANIZATION"
+        - "^\\([a-z]\\)\\s"         # level 2: "(a) Nature of operations"
+    # 1-based depth cut. null / 0 = cut at deepest observed level.
+    hierarchy: null
+    # When true, each heading with its own body becomes its own chunk; when
+    # false, ancestor bodies propagate down to leaf chunks.
+    include_heading_content: false
+    # When true, the first chunk's text is prepended to every sibling and
+    # the first chunk is dropped (useful for document-title / abstract).
+    root_chunk_as_heading: false

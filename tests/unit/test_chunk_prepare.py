@@ -118,8 +118,8 @@ def test_chunk_prepare_command_writes_chunks(tmp_path: Path) -> None:
     assert len(chunks_payload) == 2
 
 
-def test_run_chunk_prepare_pipeline_supports_ragflow_strategy(tmp_path: Path) -> None:
-    """Build chunks using the RAGFlow-inspired chunker strategy."""
+def test_run_chunk_prepare_pipeline_supports_section_token_strategy(tmp_path: Path) -> None:
+    """Build chunks using the section-token chunker strategy."""
     input_path = tmp_path / "elements.json"
     input_path.write_text(
         json.dumps(
@@ -163,7 +163,7 @@ def test_run_chunk_prepare_pipeline_supports_ragflow_strategy(tmp_path: Path) ->
     result = run_chunk_prepare_pipeline(
         input_path=input_path,
         config=ProviderConfig(
-            provider="ragflow",
+            provider="section_token",
             options={
                 "chunk_token_size": 8,
                 "children_delimiters": ["\n\n"],
@@ -175,11 +175,11 @@ def test_run_chunk_prepare_pipeline_supports_ragflow_strategy(tmp_path: Path) ->
 
     payload = json.loads(Path(result.chunks_path).read_text())
     chunks = payload["avatar_comments_doc"]
-    assert result.chunker_provider == "ragflow"
+    assert result.chunker_provider == "section_token"
     section_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "section")
     table_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "table")
-    assert section_chunk["chunk_strategy"] == "ragflow"
-    assert table_chunk["chunk_strategy"] == "ragflow"
+    assert section_chunk["chunk_strategy"] == "section_token"
+    assert table_chunk["chunk_strategy"] == "section_token"
     assert table_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
     assert table_chunk["table_text_markdown"].startswith("| Cash | $4,431,280 | $7,351,900 |")
     assert table_chunk["pre_text"]
@@ -204,7 +204,7 @@ def test_chunk_prepare_command_accepts_chunker_config(tmp_path: Path) -> None:
     config_path = tmp_path / "chunker.yml"
     config_path.write_text(
         """
-provider: ragflow
+provider: section_token
 options:
   chunk_token_size: 16
 """.strip()
@@ -225,7 +225,7 @@ options:
 
     assert command_result.exit_code == 0
     payload = json.loads(command_result.stdout)
-    assert payload["chunker_provider"] == "ragflow"
+    assert payload["chunker_provider"] == "section_token"
 
 
 def test_chunk_prepare_keeps_current_provider_as_section_table_alias(tmp_path: Path) -> None:
@@ -252,3 +252,29 @@ def test_chunk_prepare_keeps_current_provider_as_section_table_alias(tmp_path: P
     payload = json.loads(Path(result.chunks_path).read_text())
     assert result.chunker_provider == "current"
     assert {chunk["chunk_strategy"] for chunk in payload} == {"section_table"}
+
+
+def test_chunk_prepare_keeps_ragflow_provider_as_section_token_alias(tmp_path: Path) -> None:
+    """Support the legacy ragflow provider name as a section_token alias."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "NarrativeText",
+                    "text": "Standalone document text.",
+                    "element_id": "text-1",
+                    "metadata": {"page_number": 1},
+                }
+            ]
+        )
+    )
+
+    result = run_chunk_prepare_pipeline(
+        input_path=input_path,
+        config=ProviderConfig(provider="ragflow", options={}),
+    )
+
+    payload = json.loads(Path(result.chunks_path).read_text())
+    assert result.chunker_provider == "ragflow"
+    assert {chunk["chunk_strategy"] for chunk in payload} == {"section_token"}

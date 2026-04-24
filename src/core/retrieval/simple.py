@@ -14,6 +14,19 @@ class SimpleRetriever(BaseRetriever):
         self._embedding = embedding
         self._vector_store = vector_store
 
+    def warmup(self) -> None:
+        """Pre-pay embedding + vector-store lazy init costs on the main thread.
+
+        Without this, N concurrent workers each pay ~4s on their first query
+        while LangChain's OpenAIEmbeddings lazy-loads its tokenizer/HTTP client.
+        """
+        try:
+            warm_vec = self._embedding.embed_query("warmup", {})
+            self._vector_store.query(warm_vec, top_k=1, options={})
+        except Exception:
+            # Best-effort warmup; swallow errors without failing the run.
+            pass
+
     def retrieve(self, query: str, options: dict[str, Any]) -> list[dict[str, Any]]:
         """Embed the query and retrieve top-k chunks by cosine similarity.
 

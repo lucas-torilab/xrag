@@ -8,7 +8,7 @@ We need a dataset generation workflow for financial-report RAG evaluation that w
 - mixed narrative text and tables
 - exact numeric answers
 - chunk-level provenance
-- multiple chunking strategies such as `section_table` and `ragflow`
+- multiple chunking strategies such as `section_table`, `section_token`, and `title_hierarchy`
 
 Ragas is a viable option, but it should not be the only path. For this repo, the most practical
 design is a provider-based dataset generation subsystem with multiple strategies:
@@ -48,7 +48,7 @@ Each chunk includes (from `src/core/chunker/base.py`):
 
 - `chunk_id` — format `{doc_id}:chunk:{index}`
 - `doc_id`
-- `chunk_strategy` — chunker strategy such as `"section_table"` or `"ragflow"`
+- `chunk_strategy` — chunker strategy such as `"section_table"`, `"section_token"`, or `"title_hierarchy"`
 - `chunk_type` — `"section"`, `"text"`, or `"table"`
 - `heading_path` — list of heading breadcrumbs
 - `content` — full combined text content
@@ -356,7 +356,8 @@ Behavior:
 Recommended use in this repo:
 
 - run once on `section_table` chunks
-- run once on `ragflow` chunks
+- run once on `section_token` chunks
+- run once on `title_hierarchy` chunks
 - compare resulting question mix and grounding
 
 ### `template`
@@ -621,7 +622,7 @@ Recommended review artifacts:
 
 - implement `ragas` provider
 - support pre-chunked inputs
-- compare `section_table` vs `ragflow`
+- compare `section_table` vs `section_token` vs `title_hierarchy`
 
 ### Phase 3
 
@@ -639,7 +640,7 @@ The reviewed solution should support:
 - table-specific QA generation
 - at least one synthetic provider
 - at least one deterministic provider
-- strategy comparison across `section_table` and `ragflow` chunkers
+- strategy comparison across `section_table`, `section_token`, and `title_hierarchy` chunkers
 
 ## Recommendation
 
