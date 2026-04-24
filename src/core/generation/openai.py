@@ -16,7 +16,11 @@ _SYSTEM_PROMPT = (
     "You are a precise financial analyst assistant. "
     "Answer the question based ONLY on the provided context. "
     "If the context does not contain enough information, say so. "
-    "Be concise and cite specific numbers when available."
+    "Be concise and cite specific numbers and dates verbatim from the context. "
+    "When a calculation is required, show the component values from the "
+    "context first (e.g., 'Revenue 2024 = $45.0M, Revenue 2023 = $23.8M'), "
+    "then state the computed result. Never invent values not present in the "
+    "context."
 )
 
 _USER_TEMPLATE = """Context:
@@ -31,16 +35,36 @@ def _format_docs(docs: list[Document]) -> str:
 
 
 def _chunks_to_documents(chunks: list[dict[str, Any]]) -> list[Document]:
-    """Convert chunk dicts into LangChain Documents for structured tracing."""
+    """Convert chunk dicts into LangChain Documents for structured tracing.
+
+    For table chunks, prefer ``table_text_markdown`` (pre-rendered pipe table)
+    over the default ``content`` so the LLM sees aligned columns — flattened
+    cell text causes the model to misalign numbers with periods. This mirrors
+    RAGFlow's pattern of returning ``content_with_weight`` (raw HTML) to the
+    LLM while BM25/embedding see the stripped version.
+    """
     documents: list[Document] = []
     for chunk in chunks:
         metadata: dict[str, Any] = {}
         for key in ("chunk_id", "doc_id", "chunk_type", "heading_path", "page_number", "score"):
             if key in chunk and chunk[key] is not None:
                 metadata[key] = chunk[key]
-        documents.append(
-            Document(page_content=chunk.get("content", ""), metadata=metadata)
-        )
+
+        if chunk.get("chunk_type") == "table" and chunk.get("table_text_markdown"):
+            page_content = chunk["table_text_markdown"]
+            heading = " > ".join(chunk.get("heading_path") or [])
+            if heading:
+                page_content = f"Section: {heading}\n\n{page_content}"
+            pre = chunk.get("pre_text") or ""
+            post = chunk.get("post_text") or ""
+            if pre:
+                page_content = f"{page_content}\n\nContext before table:\n{pre}"
+            if post:
+                page_content = f"{page_content}\n\nContext after table:\n{post}"
+        else:
+            page_content = chunk.get("content", "")
+
+        documents.append(Document(page_content=page_content, metadata=metadata))
     return documents
 
 
