@@ -123,6 +123,7 @@ def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bo
         Flat metadata dict with only str/int/float/bool values.
     """
     metadata: dict[str, str | int | float | bool] = {}
+    # Scalar fields persisted as-is
     for key in (
         "doc_id",
         "chunk_type",
@@ -131,12 +132,20 @@ def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bo
         "content_with_weight",
         "important_tks",
         "question_tks",
+        # Table + RAGFlow alias fields needed at retrieval / generation time
+        "table_html",
+        "table_text",
+        "table_text_markdown",
+        "pre_text",
+        "post_text",
+        "docnm_kwd",
+        "doc_type_kwd",
+        "parent_chunk_id",
     ):
         if key in chunk and chunk[key] is not None:
             metadata[key] = chunk[key]
-    if "heading_path" in chunk and chunk["heading_path"] is not None:
-        metadata["heading_path"] = json.dumps(chunk["heading_path"])
-    for key in ("important_kwd", "question_kwd"):
+    # List fields: JSON-serialize (Chroma requires scalar values)
+    for key in ("heading_path", "important_kwd", "question_kwd", "tag_kwd", "position_int"):
         if key in chunk and chunk[key]:
             metadata[key] = json.dumps(chunk[key])
     return metadata
@@ -145,7 +154,7 @@ def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bo
 def _deserialize_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     """Decode metadata fields serialized for Chroma compatibility."""
     decoded = dict(metadata)
-    for key in ("heading_path", "important_kwd", "question_kwd"):
+    for key in ("heading_path", "important_kwd", "question_kwd", "tag_kwd", "position_int"):
         if key in decoded:
             decoded[key] = json.loads(decoded[key])
     return decoded
