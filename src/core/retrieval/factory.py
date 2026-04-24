@@ -3,6 +3,7 @@ from __future__ import annotations
 from src.config.models import ProviderConfig
 from src.core.embedding.base import BaseEmbedding
 from src.core.retrieval.base import BaseRetriever
+from src.core.retrieval.hybrid import HybridRetriever
 from src.core.retrieval.simple import SimpleRetriever
 from src.core.vector_store.base import BaseVectorStore
 
@@ -24,4 +25,12 @@ def build_retriever(
     """
     if config.provider == "simple":
         return SimpleRetriever(embedding=embedding, vector_store=vector_store)
+    if config.provider == "hybrid":
+        return HybridRetriever(
+            embedding=embedding,
+            vector_store=vector_store,
+            rrf_k=config.options.get("rrf_k", 60),
+            bm25_candidates=config.options.get("bm25_candidates", 50),
+            vector_candidates=config.options.get("vector_candidates", 50),
+        )
     raise ValueError(f"unsupported retrieval provider: {config.provider}")

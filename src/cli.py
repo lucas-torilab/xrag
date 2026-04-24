@@ -13,7 +13,9 @@ from src.config.loader import (
     load_preprocess_config,
     load_rag_config,
 )
+from src.config.models import ProviderConfig
 from src.config.validator import validate_config
+from src.core.chunker.review import generate_chunk_review_html, load_chunks
 from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 from src.pipelines.convert import run_convert_pipeline
 from src.pipelines.dataset_peek import peek_datasets
@@ -316,6 +318,38 @@ def chunk_prepare_command(
     typer.echo(json.dumps(result.model_dump(mode="json")))
 
 
+@chunk_app.command("review")
+def chunk_review_command(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to chunks.json to visualize.",
+        ),
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            dir_okay=False,
+            help="Output HTML file path. Defaults to <chunks_dir>/review.html.",
+        ),
+    ] = None,
+) -> None:
+    """Generate an interactive HTML browser for a chunks.json file.
+
+    Args:
+        input_path: Path to chunks.json.
+        output: Output HTML file path.
+    """
+    chunks, title = load_chunks(input_path)
+    out_path = output or input_path.parent / "review.html"
+    out_path.write_text(generate_chunk_review_html(chunks, title=title), encoding="utf-8")
+    typer.echo(f"Wrote {len(chunks)} chunks → {out_path}")
+
+
 @eval_app.command("create-dataset")
 def eval_create_dataset_command(
     input_path: Annotated[
@@ -464,8 +498,20 @@ def rag_baseline_command(
 def eval_run_command(
     dataset: Annotated[
         str,
-        typer.Option("--dataset", help="Benchmark dataset to evaluate against."),
+        typer.Option(
+            "--dataset",
+            help="Eval dataset provider: 'financebench' or 'testset'.",
+        ),
     ] = "financebench",
+    input_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to testset JSONL (required when --dataset=testset).",
+        ),
+    ] = None,
     filter_doc: Annotated[
         str | None,
         typer.Option("--filter-doc", help="Filter to questions about a specific document."),
@@ -476,31 +522,59 @@ def eval_run_command(
     ] = ...,
     dataset_root: Annotated[
         Path,
-        typer.Option("--dataset-root", file_okay=False, help="Root directory for datasets."),
+        typer.Option(
+            "--dataset-root",
+            file_okay=False,
+            help="Root directory for benchmark datasets (financebench, etc.).",
+        ),
     ] = Path("data/datasets"),
     output_dir: Annotated[
         Path | None,
         typer.Option("--output-dir", file_okay=False, help="Output directory for eval artifacts."),
     ] = None,
+    workers: Annotated[
+        int,
+        typer.Option(
+            "--workers",
+            help="Concurrency for retrieve+generate phase (default 1 = sequential).",
+        ),
+    ] = 1,
     pretty: Annotated[bool, typer.Option(help="Pretty-print the result JSON.")] = False,
 ) -> None:
-    """Run end-to-end RAG evaluation against a benchmark dataset.
+    """Run end-to-end RAG evaluation against a dataset provider.
 
     Args:
-        dataset: Benchmark dataset name.
-        filter_doc: Optional document name filter.
+        dataset: Eval dataset provider name.
+        input_path: Path to testset JSONL when using the testset provider.
+        filter_doc: Optional document filter (by doc_name or doc_id).
         config: Path to YAML config.
-        dataset_root: Root directory containing datasets.
+        dataset_root: Root directory for benchmark datasets.
         output_dir: Optional output directory.
+        workers: Concurrency for the retrieve+generate phase.
         pretty: Whether to pretty-print the JSON result.
     """
     parsed_config = load_rag_config(config)
+    options: dict[str, object] = {}
+    if dataset == "financebench":
+        options["root"] = str(dataset_root)
+        if filter_doc:
+            options["filter_doc"] = filter_doc
+    elif dataset == "testset":
+        if input_path is None:
+            raise typer.BadParameter("--input is required when --dataset=testset")
+        options["input"] = str(input_path)
+        if filter_doc:
+            options["filter_doc"] = filter_doc
+    else:
+        raise typer.BadParameter(f"unknown --dataset: {dataset}")
+
+    eval_dataset_config = ProviderConfig(provider=dataset, options=options)
     result = run_eval_pipeline(
         config=parsed_config,
-        dataset_root=dataset_root,
-        dataset_name=dataset,
-        filter_doc=filter_doc,
+        eval_dataset_config=eval_dataset_config,
         output_dir=output_dir,
+        config_name=config.stem,
+        max_workers=workers,
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))

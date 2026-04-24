@@ -66,7 +66,7 @@ Parse a document:
 ```bash
 uv run python -m src.cli parser \
   --config configs/baseline.yml \
-  --output-dir data/artifacts/smoke-test \
+  --output-dir data/artifacts/ir_document \
   --pretty
 ```
 
@@ -74,24 +74,24 @@ Preprocess parser output:
 
 ```bash
 uv run python -m src.cli parser preprocess \
-  --input data/artifacts/smoke-test/parsed/unstructured_elements.json \
-  --output-dir data/artifacts/smoke-test/normalized
+  --input data/artifacts/ir_document/parsed/unstructured_elements.json \
+  --output-dir data/artifacts/ir_document/normalized
 ```
 
 Chunk normalized output:
 
 ```bash
 uv run python -m src.cli chunk prepare \
-  --input data/artifacts/smoke-test/normalized/elements.json \
+  --input data/artifacts/ir_document/normalized/elements.json \
   --config configs/chunker.yml \
-  --output-dir data/artifacts/smoke-test/chunked
+  --output-dir data/artifacts/ir_document/chunked
 ```
 
 Run simple baseline RAG:
 
 ```bash
 uv run python -m src.cli rag baseline \
-  --input data/artifacts/smoke-test/chunked/chunks.json \
+  --input data/artifacts/ir_document/chunked/chunks.json \
   --question "What was Cash as of December 31, 2024?" \
   --config configs/rag-simple-baseline.yml \
   --pretty

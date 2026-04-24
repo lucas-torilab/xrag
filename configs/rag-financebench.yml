@@ -11,7 +11,7 @@ parser:
   provider: unstructured
   options:
     mode: on_demand_job
-    template_id: hi_res_and_enrichment
+    template_id: hi_res_partition
     poll_interval_seconds: 5
     save_raw_output: true
 
@@ -37,7 +37,7 @@ vector_store:
 retrieval:
   provider: simple
   options:
-    top_k: 5
+    top_k: 20
 
 generation:
   provider: openai

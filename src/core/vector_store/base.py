@@ -44,3 +44,15 @@ class BaseVectorStore(ABC):
             Chunk dicts augmented with a ``score`` field, sorted by relevance.
         """
         raise NotImplementedError
+
+    @abstractmethod
+    def get_all(self) -> list[dict[str, Any]]:
+        """Return all stored chunks without embeddings.
+
+        Args:
+            None.
+
+        Returns:
+            List of chunk dicts, each with at least ``chunk_id`` and ``content``.
+        """
+        raise NotImplementedError

@@ -2,13 +2,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from ragas import EvaluationDataset, SingleTurnSample, evaluate
-from ragas.metrics.collections import (
-    AnswerRelevancy,
-    ContextPrecisionWithoutReference,
-    Faithfulness,
+from ragas.embeddings import LangchainEmbeddingsWrapper
+from ragas.llms import LangchainLLMWrapper
+from ragas.metrics import (
+    answer_relevancy,
+    context_precision,
+    faithfulness,
 )
 
+from src.config.settings import get_settings
 from src.core.evaluation.base import BaseEvaluator
 
 
@@ -21,7 +25,8 @@ class RagasEvaluator(BaseEvaluator):
         Args:
             results: List of dicts with ``query``, ``answer``, ``contexts``,
                 and ``ground_truth`` keys.
-            options: Provider-specific options (unused).
+            options: Supports ``judge_model`` (default ``gpt-4.1-mini``) and
+                ``embedding_model`` (default ``text-embedding-3-small``).
 
         Returns:
             Dict with ``scores`` (aggregate) and ``per_question`` (per-item).
@@ -38,13 +43,24 @@ class RagasEvaluator(BaseEvaluator):
 
         dataset = EvaluationDataset(samples=samples)
 
-        metrics = [
-            Faithfulness(),
-            AnswerRelevancy(),
-            ContextPrecisionWithoutReference(),
-        ]
+        settings = get_settings()
+        judge_model = options.get("judge_model", "gpt-4o-mini")
+        embedding_model = options.get("embedding_model", "text-embedding-3-small")
 
-        eval_result = evaluate(dataset=dataset, metrics=metrics)
+        llm = LangchainLLMWrapper(
+            ChatOpenAI(model=judge_model, temperature=0, api_key=settings.openai_api_key)
+        )
+        embeddings = LangchainEmbeddingsWrapper(
+            OpenAIEmbeddings(model=embedding_model, api_key=settings.openai_api_key)
+        )
+
+        metrics = [faithfulness, answer_relevancy, context_precision]
+        eval_result = evaluate(
+            dataset=dataset,
+            metrics=metrics,
+            llm=llm,
+            embeddings=embeddings,
+        )
         scores_df = eval_result.to_pandas()
 
         aggregate: dict[str, float] = {}

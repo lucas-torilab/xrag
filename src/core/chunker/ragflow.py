@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 from src.core.chunker.base import BaseChunker
-from src.core.chunker.table_markdown import table_html_to_markdown
+from src.core.common.converter import table_html_to_markdown
 
 _TEXT_TYPES = {
     "NarrativeText",

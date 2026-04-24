@@ -93,6 +93,31 @@ class ChromaVectorStore(BaseVectorStore):
         return chunks
 
 
+    def get_all(self) -> list[dict[str, Any]]:
+        """Return all stored chunks from ChromaDB without embeddings.
+
+        Args:
+            None.
+
+        Returns:
+            List of chunk dicts with ``chunk_id``, ``content``, and metadata fields.
+        """
+        results = self._collection.get(include=["documents", "metadatas"])
+        chunks: list[dict[str, Any]] = []
+        for i, chunk_id in enumerate(results["ids"]):
+            chunk: dict[str, Any] = {
+                "chunk_id": chunk_id,
+                "content": results["documents"][i] if results["documents"] else "",
+            }
+            if results["metadatas"] and results["metadatas"][i]:
+                metadata = dict(results["metadatas"][i])
+                if "heading_path" in metadata:
+                    metadata["heading_path"] = json.loads(metadata["heading_path"])
+                chunk.update(metadata)
+            chunks.append(chunk)
+        return chunks
+
+
 def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bool]:
     """Extract Chroma-safe metadata from a chunk record.
 

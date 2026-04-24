@@ -96,6 +96,11 @@ class EvalCreateDatasetResult(BaseModel):
     example_count: int
     table_chunks_processed: int
     generator_provider: str
+    total_chunks: int = 0
+    elapsed_seconds: float = 0.0
+    category_counts: dict[str, int] = Field(default_factory=dict)
+    difficulty_counts: dict[str, int] = Field(default_factory=dict)
+    validation_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class IndexingResult(BaseModel):
@@ -147,3 +152,6 @@ class EvalRunResult(BaseModel):
     scores: dict[str, float] = Field(default_factory=dict)
     results_path: str
     per_question_path: str
+    experiment_path: str | None = None
+    timestamp: str | None = None
+    config_snapshot: dict[str, Any] = Field(default_factory=dict)

@@ -1,0 +1,14 @@
+dataset_generation:
+  provider: llm
+  options:
+    distribution:
+      direct_lookup: 15
+      semantic_paraphrase: 8
+      table_lookup: 8
+      multi_hop: 6
+      no_answer: 3
+
+llm:
+  provider: openai
+  model: gpt-4o
+  temperature: 0.3

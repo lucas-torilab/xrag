@@ -2,11 +2,22 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import statistics
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from src.config.models import AppConfig, ProviderConfig
 from src.core.embedding.factory import build_embedding
+from src.core.eval_dataset.base import EvalQuestion
+from src.core.eval_dataset.factory import build_eval_dataset
 from src.core.evaluation.factory import build_evaluator
 from src.core.generation.factory import build_generator
 from src.core.retrieval.factory import build_retriever
@@ -17,30 +28,44 @@ from src.models.result import EvalRunResult
 logger = logging.getLogger(__name__)
 
 
+def _log(msg: str) -> None:
+    """Print progress to stderr."""
+    print(msg, file=sys.stderr, flush=True)
+
+
 def run_eval_pipeline(
     config: AppConfig,
-    dataset_root: Path = Path("data/datasets"),
-    dataset_name: str = "financebench",
-    filter_doc: str | None = None,
+    eval_dataset_config: ProviderConfig,
     output_dir: Path | None = None,
+    config_name: str | None = None,
+    max_workers: int = 1,
 ) -> EvalRunResult:
-    """Run end-to-end RAG evaluation against a benchmark dataset.
+    """Run end-to-end RAG evaluation against an eval dataset.
 
     Args:
         config: Application config with embedding, vector_store, retrieval,
             and generation sections populated.
-        dataset_root: Root directory containing benchmark datasets.
-        dataset_name: Dataset to evaluate against.
-        filter_doc: Optional doc_name filter to restrict evaluation scope.
+        eval_dataset_config: Provider config selecting the eval dataset.
         output_dir: Optional output directory for eval artifacts.
+        config_name: Optional config file stem, used for auto-naming the
+            experiment directory (e.g. "rag-avatar-eval" for rag-avatar-eval.yml).
+        max_workers: Concurrency for retrieve+generate phase. Each question is
+            independent (pure I/O) so threads scale well up to the provider's
+            rate limit. Default 1 (sequential).
 
     Returns:
         Structured evaluation result with aggregate scores.
     """
-    questions = _load_benchmark_questions(dataset_root, dataset_name, filter_doc)
-    logger.info(
-        "Loaded %d questions from %s (filter_doc=%s)", len(questions), dataset_name, filter_doc
-    )
+    t_pipeline = time.time()
+
+    dataset = build_eval_dataset(eval_dataset_config)
+    questions = dataset.load(eval_dataset_config.options)
+    filter_doc = eval_dataset_config.options.get("filter_doc")
+
+    _log(f"Dataset:   {eval_dataset_config.provider}")
+    _log(f"Questions: {len(questions)}")
+    if filter_doc:
+        _log(f"Filter:    {filter_doc}")
 
     embedding_config = config.embedding or ProviderConfig(
         provider="openai", options={"model": "text-embedding-3-small"}
@@ -53,6 +78,11 @@ def run_eval_pipeline(
         provider="openai", options={"model": "gpt-4.1-mini"}
     )
 
+    top_k = retrieval_config.options.get("top_k", "?")
+    _log(f"Retrieval: {retrieval_config.provider} (top_k={top_k})")
+    _log(f"Generator: {generation_config.options.get('model', '?')}")
+    _log("")
+
     tracer = build_tracer(config.tracing)
     tracer.setup()
 
@@ -61,80 +91,436 @@ def run_eval_pipeline(
     retriever = build_retriever(retrieval_config, embedding, vector_store)
     generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
-    eval_records: list[dict[str, Any]] = []
+    # Warm up retriever state that would otherwise race on first-query init
+    # (e.g. BM25 corpus build in the hybrid retriever).
+    if hasattr(retriever, "warmup"):
+        t_warm = time.time()
+        retriever.warmup()
+        _log(f"Retriever warmup: {time.time()-t_warm:.1f}s")
 
-    for q in questions:
-        query = q["question"]
-        ground_truth = q["answer"]
+    _log(f"=== Retrieve + Generate (workers={max_workers}) ===")
+    t_phase = time.time()
 
-        retrieved = retriever.retrieve(query, retrieval_config.options)
-        gen_result = generator.generate(query, retrieved, generation_config.options)
+    results_by_idx: dict[int, dict[str, Any]] = {}
+    log_lock = threading.Lock()
+    completed = [0]
+
+    def _process(idx: int, q: EvalQuestion) -> tuple[int, dict[str, Any]]:
+        t_e2e = time.time()
+
+        t0 = time.time()
+        retrieved = retriever.retrieve(q.question, retrieval_config.options)
+        t_retrieval = time.time() - t0
+
+        t0 = time.time()
+        gen_result = generator.generate(
+            q.question, retrieved, generation_config.options
+        )
+        t_generation = time.time() - t0
+
+        t_e2e_total = time.time() - t_e2e
 
         contexts = [chunk.get("content", "") for chunk in retrieved]
+        retrieved_ids = gen_result.get("context_chunk_ids", [])
 
-        eval_records.append({
-            "query": query,
+        record: dict[str, Any] = {
+            "query": q.question,
             "answer": gen_result["answer"],
             "contexts": contexts,
-            "ground_truth": ground_truth,
-            "retrieved_chunk_ids": gen_result.get("context_chunk_ids", []),
-            "benchmark_id": q.get("financebench_id", ""),
-        })
+            "ground_truth": q.ground_truth,
+            "retrieved_chunk_ids": retrieved_ids,
+            "question_id": q.question_id,
+            "doc_id": q.doc_id,
+            "evidence_chunk_ids": q.evidence_chunk_ids,
+            "answer_type": q.answer_type,
+            "latency": {
+                "retrieval_ms": round(t_retrieval * 1000, 1),
+                "generation_ms": round(t_generation * 1000, 1),
+                "e2e_ms": round(t_e2e_total * 1000, 1),
+            },
+        }
+        record["deterministic"] = _compute_deterministic_metrics(
+            q, gen_result["answer"], retrieved_ids
+        )
 
-    resolved_dir = output_dir or Path("data/artifacts/eval")
+        ret_hit = record["deterministic"].get("retrieval_hit")
+        hit_tag = "HIT " if ret_hit == 1.0 else ("MISS" if ret_hit == 0.0 else "    ")
+        with log_lock:
+            completed[0] += 1
+            _log(
+                f"  [{completed[0]:3d}/{len(questions)}] {hit_tag}  "
+                f"ret={t_retrieval*1000:6.0f}ms  "
+                f"gen={t_generation*1000:6.0f}ms  "
+                f"e2e={t_e2e_total*1000:6.0f}ms  "
+                f"{q.question[:50]}"
+            )
+
+        return idx, record
+
+    if max_workers > 1:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = [
+                pool.submit(_process, i, q) for i, q in enumerate(questions)
+            ]
+            for future in as_completed(futures):
+                idx, record = future.result()
+                results_by_idx[idx] = record
+    else:
+        for i, q in enumerate(questions):
+            idx, record = _process(i, q)
+            results_by_idx[idx] = record
+
+    eval_records: list[dict[str, Any]] = [
+        results_by_idx[i] for i in range(len(questions))
+    ]
+    _log(f"Retrieve+Generate phase: {time.time()-t_phase:.1f}s")
+
+    timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    config_snapshot = _build_config_snapshot(config, eval_dataset_config)
+
+    resolved_dir = output_dir or _auto_experiment_dir(config_name)
     resolved_dir.mkdir(parents=True, exist_ok=True)
+    _log(f"Output:    {resolved_dir}")
+    _log("")
 
+    # Save config snapshot as YAML
+    config_path = resolved_dir / "config.yml"
+    config_path.write_text(yaml.dump(config_snapshot, default_flow_style=False))
+
+    # Save per-question results
     per_question_path = resolved_dir / "per_question.jsonl"
     with per_question_path.open("w") as fh:
         for rec in eval_records:
             fh.write(json.dumps(rec) + "\n")
 
+    _log("=== RAGAS Scoring ===")
+    t_ragas = time.time()
     evaluator = build_evaluator(ProviderConfig(provider="ragas", options={}))
     eval_output = evaluator.evaluate(eval_records, {})
+    ragas_elapsed = time.time() - t_ragas
+    _log(f"RAGAS completed in {ragas_elapsed:.1f}s")
 
+    scores: dict[str, float] = dict(eval_output.get("scores", {}))
+    scores.update(_aggregate_deterministic_metrics(eval_records))
+    scores.update(_aggregate_latency_metrics(eval_records))
+    eval_output["scores"] = scores
+
+    # Save aggregate results
     results_path = resolved_dir / "eval_results.json"
     results_path.write_text(json.dumps(eval_output, indent=2))
 
+    # Save summary as human-readable text
+    summary_path = resolved_dir / "summary.txt"
+    summary_path.write_text(_build_summary_text(
+        scores=scores,
+        question_count=len(questions),
+        config_snapshot=config_snapshot,
+        timestamp=timestamp,
+        experiment_dir=str(resolved_dir),
+    ))
+
     tracer.shutdown()
 
-    return EvalRunResult(
-        dataset_name=dataset_name,
+    experiment_log_path = _append_experiment(
+        run_dir=resolved_dir,
+        timestamp=timestamp,
+        dataset_name=eval_dataset_config.provider,
         filter_doc=filter_doc,
         question_count=len(questions),
-        scores=eval_output.get("scores", {}),
+        scores=scores,
+        config_snapshot=config_snapshot,
+        results_path=results_path,
+        per_question_path=per_question_path,
+    )
+
+    pipeline_elapsed = time.time() - t_pipeline
+
+    # Print summary
+    _log("")
+    _log("=== Results ===")
+    _log(f"Questions:        {len(questions)}")
+    for k, v in sorted(scores.items()):
+        if "ms" in k:
+            _log(f"  {k:35s} {v:>10.0f}ms")
+        else:
+            _log(f"  {k:35s} {v:>10.3f}")
+    _log(f"Pipeline time:    {pipeline_elapsed:.1f}s")
+    _log("")
+    _log(f"Experiment:       {resolved_dir}")
+    _log("  config.yml        — full config snapshot")
+    _log("  eval_results.json — aggregate scores + per-question RAGAS")
+    _log("  per_question.jsonl — per-question details with latency")
+    _log("  summary.txt       — human-readable summary")
+
+    return EvalRunResult(
+        dataset_name=eval_dataset_config.provider,
+        filter_doc=filter_doc,
+        question_count=len(questions),
+        scores=scores,
         results_path=str(results_path),
         per_question_path=str(per_question_path),
+        experiment_path=experiment_log_path,
+        timestamp=timestamp,
+        config_snapshot=config_snapshot,
     )
 
 
-def _load_benchmark_questions(
-    dataset_root: Path,
-    dataset_name: str,
-    filter_doc: str | None,
-) -> list[dict[str, Any]]:
-    """Load and filter benchmark questions from a dataset.
+def _auto_experiment_dir(config_name: str | None) -> Path:
+    """Generate an experiment directory name.
+
+    Pattern: experiments/eval/{config-name}-{YYYYMMDD}-{HHMM}/
+    Example: experiments/eval/rag-avatar-eval-20260424-0525/
+    """
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
+    stem = config_name or "eval"
+    return Path("experiments/eval") / f"{stem}-{stamp}"
+
+
+def _build_summary_text(
+    scores: dict[str, float],
+    question_count: int,
+    config_snapshot: dict[str, Any],
+    timestamp: str,
+    experiment_dir: str,
+) -> str:
+    """Build a human-readable summary text file."""
+    lines = [
+        "Eval Run Summary",
+        f"{'=' * 60}",
+        f"Timestamp:    {timestamp}",
+        f"Questions:    {question_count}",
+        f"Dataset:      {config_snapshot.get('eval_dataset', '?')}",
+        f"Retrieval:    {config_snapshot.get('retrieval', '?')}",
+        f"Generation:   {config_snapshot.get('generation', '?')}",
+        f"Experiment:   {experiment_dir}",
+        "",
+        "Scores",
+        f"{'-' * 60}",
+    ]
+    for k, v in sorted(scores.items()):
+        if "ms" in k:
+            lines.append(f"  {k:40s} {v:>10.0f}ms")
+        else:
+            lines.append(f"  {k:40s} {v:>10.3f}")
+
+    lines.extend([
+        "",
+        "Config",
+        f"{'-' * 60}",
+    ])
+    for k, v in sorted(config_snapshot.items()):
+        if k.endswith("_options"):
+            continue
+        lines.append(f"  {k:25s} {v}")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _build_config_snapshot(
+    config: AppConfig, eval_dataset_config: ProviderConfig
+) -> dict[str, Any]:
+    """Extract a compact config snapshot for experiment logging.
 
     Args:
-        dataset_root: Root directory for datasets.
-        dataset_name: Dataset name (e.g., ``financebench``).
-        filter_doc: Optional doc_name to filter by.
+        config: Full application config.
+        eval_dataset_config: Eval dataset provider config.
 
     Returns:
-        List of question dicts from the benchmark.
+        Dict with the key settings that affect eval results.
     """
-    if dataset_name != "financebench":
-        raise ValueError(f"unsupported eval dataset: {dataset_name}")
+    return {
+        "pipeline": config.pipeline.name,
+        "chunker": config.chunker.provider,
+        "chunker_options": config.chunker.options,
+        "embedding": (config.embedding.provider if config.embedding else "openai"),
+        "embedding_options": (config.embedding.options if config.embedding else {}),
+        "vector_store": (config.vector_store.provider if config.vector_store else "chroma"),
+        "vector_store_options": (config.vector_store.options if config.vector_store else {}),
+        "retrieval": (config.retrieval.provider if config.retrieval else "simple"),
+        "retrieval_options": (config.retrieval.options if config.retrieval else {}),
+        "generation": (config.generation.provider if config.generation else "openai"),
+        "generation_options": (config.generation.options if config.generation else {}),
+        "eval_dataset": eval_dataset_config.provider,
+        "eval_dataset_options": eval_dataset_config.options,
+    }
 
-    data_path = dataset_root / "financebench" / "financebench_merged.jsonl"
-    if not data_path.exists():
-        raise FileNotFoundError(f"FinanceBench data not found at {data_path}")
 
-    questions: list[dict[str, Any]] = []
-    with data_path.open() as fh:
-        for line in fh:
-            row = json.loads(line)
-            if filter_doc and row.get("doc_name") != filter_doc:
-                continue
-            questions.append(row)
+def _append_experiment(
+    run_dir: Path,
+    timestamp: str,
+    dataset_name: str,
+    filter_doc: str | None,
+    question_count: int,
+    scores: dict[str, float],
+    config_snapshot: dict[str, Any],
+    results_path: Path,
+    per_question_path: Path,
+) -> str:
+    """Append a single experiment record to the shared experiments log.
 
-    return questions
+    Args:
+        run_dir: The eval output directory for this run.
+        timestamp: ISO-8601 UTC timestamp string.
+        dataset_name: Eval dataset name.
+        filter_doc: Optional doc filter.
+        question_count: Number of questions evaluated.
+        scores: Aggregate scores dict.
+        config_snapshot: Config snapshot dict.
+        results_path: Path to eval_results.json.
+        per_question_path: Path to per_question.jsonl.
+
+    Returns:
+        Path to the experiments log file as a string.
+    """
+    experiments_log = Path("experiments/eval") / "experiments.jsonl"
+    experiments_log.parent.mkdir(parents=True, exist_ok=True)
+    entry: dict[str, Any] = {
+        "timestamp": timestamp,
+        "dataset": dataset_name,
+        "filter_doc": filter_doc,
+        "question_count": question_count,
+        "scores": scores,
+        "config": config_snapshot,
+        "artifacts": {
+            "eval_results": str(results_path),
+            "per_question": str(per_question_path),
+        },
+    }
+    with experiments_log.open("a") as fh:
+        fh.write(json.dumps(entry) + "\n")
+    return str(experiments_log)
+
+
+def _compute_deterministic_metrics(
+    question: EvalQuestion,
+    generated_answer: str,
+    retrieved_chunk_ids: list[str],
+) -> dict[str, Any]:
+    """Compute deterministic metrics when evidence is known.
+
+    Args:
+        question: The gold eval question.
+        generated_answer: The RAG-generated answer.
+        retrieved_chunk_ids: Chunk IDs retrieved for this question.
+
+    Returns:
+        Per-question deterministic metrics dict. Empty when no evidence is
+        available (typical for FinanceBench).
+    """
+    metrics: dict[str, Any] = {}
+    if question.evidence_chunk_ids:
+        retrieved_set = set(retrieved_chunk_ids)
+        evidence_set = set(question.evidence_chunk_ids)
+        hits = evidence_set & retrieved_set
+        metrics["retrieval_hit"] = 1.0 if hits else 0.0
+        metrics["retrieval_recall"] = len(hits) / len(evidence_set)
+
+    normalized_gold = _normalize_answer(question.ground_truth)
+    normalized_pred = _normalize_answer(generated_answer)
+    metrics["exact_match"] = 1.0 if normalized_gold and normalized_gold == normalized_pred else 0.0
+    metrics["substring_match"] = (
+        1.0 if normalized_gold and normalized_gold in normalized_pred else 0.0
+    )
+
+    if question.answer_type == "numeric":
+        metrics["numeric_match"] = _numeric_match(question.ground_truth, generated_answer)
+
+    return metrics
+
+
+def _aggregate_deterministic_metrics(records: list[dict[str, Any]]) -> dict[str, float]:
+    """Average deterministic metrics across records."""
+    if not records:
+        return {}
+    keys: set[str] = set()
+    for record in records:
+        keys.update(record.get("deterministic", {}).keys())
+
+    aggregated: dict[str, float] = {}
+    for key in keys:
+        values = [
+            float(record["deterministic"][key])
+            for record in records
+            if key in record.get("deterministic", {})
+            and record["deterministic"][key] is not None
+        ]
+        if values:
+            aggregated[f"deterministic.{key}"] = sum(values) / len(values)
+    return aggregated
+
+
+def _aggregate_latency_metrics(records: list[dict[str, Any]]) -> dict[str, float]:
+    """Compute latency percentiles from per-question timing data."""
+    if not records:
+        return {}
+
+    latency_agg: dict[str, float] = {}
+    for key in ("retrieval_ms", "generation_ms", "e2e_ms"):
+        values = [
+            r["latency"][key] for r in records
+            if "latency" in r and key in r["latency"]
+        ]
+        if not values:
+            continue
+        prefix = f"latency.{key}"
+        latency_agg[f"{prefix}.mean"] = round(statistics.mean(values), 1)
+        latency_agg[f"{prefix}.p50"] = round(statistics.median(values), 1)
+        latency_agg[f"{prefix}.p95"] = round(
+            _percentile(values, 95), 1
+        )
+
+    return latency_agg
+
+
+def _percentile(data: list[float], pct: float) -> float:
+    """Compute a percentile value from a sorted list."""
+    s = sorted(data)
+    k = (len(s) - 1) * pct / 100.0
+    f = int(k)
+    c = f + 1
+    if c >= len(s):
+        return s[-1]
+    return s[f] + (k - f) * (s[c] - s[f])
+
+
+_NORMALIZE_STRIP = re.compile(r"[\s]+")
+
+
+def _normalize_answer(text: str) -> str:
+    """Lowercase and collapse whitespace for string comparison."""
+    return _NORMALIZE_STRIP.sub(" ", str(text).lower()).strip()
+
+
+def _numeric_match(gold: str, pred: str) -> float:
+    """Return 1.0 if a numeric value from gold appears within pred (normalized)."""
+    gold_num = _extract_number(gold)
+    pred_numbers = _extract_all_numbers(pred)
+    if gold_num is None or not pred_numbers:
+        return 0.0
+    return 1.0 if any(abs(num - gold_num) < 1e-6 for num in pred_numbers) else 0.0
+
+
+_NUMBER_PATTERN = re.compile(r"-?\d[\d,]*\.?\d*")
+
+
+def _extract_number(text: str) -> float | None:
+    """Extract the first numeric value from a text string."""
+    match = _NUMBER_PATTERN.search(str(text))
+    if not match:
+        return None
+    try:
+        return float(match.group(0).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _extract_all_numbers(text: str) -> list[float]:
+    """Extract all numeric values from a text string."""
+    numbers: list[float] = []
+    for match in _NUMBER_PATTERN.finditer(str(text)):
+        try:
+            numbers.append(float(match.group(0).replace(",", "")))
+        except ValueError:
+            continue
+    return numbers

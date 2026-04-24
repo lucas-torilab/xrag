@@ -61,7 +61,21 @@ Each pipeline returns a typed result from `src/models/result.py`.
 
 ### CLI Entry Point
 
-`src/cli.py` defines all commands via Typer. Installed as `rag-cli` script. Commands: `convert`, `parser`, `parser review`, `parser preprocess`, `chunk prepare`, `dataset peek`, `indexing`, `query`, `eval create-dataset`, `eval run`.
+`src/cli.py` defines all commands via Typer. Installed as `rag-cli` script.
+
+| Command | Description |
+|---|---|
+| `convert` | Convert raw files (PDF → images, etc.) |
+| `parser` | Parse a document via Unstructured and write normalized elements |
+| `parser review` | Open parsed elements in a browser-based HTML viewer |
+| `parser preprocess` | Post-process and clean raw parser output |
+| `chunk prepare` | Build structured chunks from normalized elements |
+| `chunk review --input <chunks.json>` | Generate a self-contained HTML chunk browser (type filter, search, detail view with rendered tables) |
+| `dataset peek` | Inspect downloaded benchmark datasets (FinanceBench, etc.) |
+| `indexing --input <chunks.json>` | Embed chunks and upsert into vector store |
+| `query` | One-shot RAG query against an indexed collection |
+| `eval create-dataset --input <chunks.json>` | Generate a QA testset from chunk artifacts (template provider) |
+| `eval run --dataset <financebench\|testset>` | End-to-end RAG eval: retrieve → generate → score (RAGAS + deterministic metrics) |
 
 ## Coding Conventions
 

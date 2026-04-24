@@ -78,7 +78,7 @@ Override the run output directory:
 ```bash
 uv run python -m src.cli parser \
   --config configs/baseline.yml \
-  --output-dir data/artifacts/smoke-test \
+  --output-dir data/artifacts/ir_document \
   --pretty
 ```
 
@@ -106,7 +106,7 @@ Example:
 
 ```bash
 uv run python -m src.cli parser review \
-  --input data/artifacts/smoke-test/parsed/unstructured_elements.json \
+  --input data/artifacts/ir_document/parsed/unstructured_elements.json \
   --output-format html
 ```
 
@@ -114,9 +114,9 @@ Optional explicit output file:
 
 ```bash
 uv run python -m src.cli parser review \
-  --input data/artifacts/smoke-test/parsed/unstructured_elements.json \
+  --input data/artifacts/ir_document/parsed/unstructured_elements.json \
   --output-format html \
-  --output data/artifacts/smoke-test/parsed/unstructured_elements.html
+  --output data/artifacts/ir_document/parsed/unstructured_elements.html
 ```
 
 Behavior:
@@ -144,14 +144,14 @@ Example:
 
 ```bash
 uv run python -m src.cli parser preprocess \
-  --input data/artifacts/smoke-test/parsed/unstructured_elements.json
+  --input data/artifacts/ir_document/parsed/unstructured_elements.json
 ```
 
 Use a YAML config to control preprocess steps:
 
 ```bash
 uv run python -m src.cli parser preprocess \
-  --input data/artifacts/smoke-test/parsed/unstructured_elements.json \
+  --input data/artifacts/ir_document/parsed/unstructured_elements.json \
   --config configs/preprocess.yml
 ```
 
@@ -159,8 +159,8 @@ Explicit output directory:
 
 ```bash
 uv run python -m src.cli parser preprocess \
-  --input data/artifacts/smoke-test/parsed/unstructured_elements.json \
-  --output-dir data/artifacts/smoke-test/normalized
+  --input data/artifacts/ir_document/parsed/unstructured_elements.json \
+  --output-dir data/artifacts/ir_document/normalized
 ```
 
 Outputs:
@@ -210,14 +210,14 @@ Example:
 
 ```bash
 uv run python -m src.cli chunk prepare \
-  --input data/artifacts/smoke-test/normalized/elements.json
+  --input data/artifacts/ir_document/normalized/elements.json
 ```
 
 Use the default section-table chunker from YAML:
 
 ```bash
 uv run python -m src.cli chunk prepare \
-  --input data/artifacts/smoke-test/normalized/elements.json \
+  --input data/artifacts/ir_document/normalized/elements.json \
   --config configs/chunker.yml
 ```
 
@@ -225,7 +225,7 @@ Use the RAGFlow-inspired chunker:
 
 ```bash
 uv run python -m src.cli chunk prepare \
-  --input data/artifacts/smoke-test/normalized/elements.json \
+  --input data/artifacts/ir_document/normalized/elements.json \
   --config configs/chunker-ragflow.yml
 ```
 
@@ -233,8 +233,8 @@ Explicit output directory:
 
 ```bash
 uv run python -m src.cli chunk prepare \
-  --input data/artifacts/smoke-test/normalized/elements.json \
-  --output-dir data/artifacts/smoke-test/chunked
+  --input data/artifacts/ir_document/normalized/elements.json \
+  --output-dir data/artifacts/ir_document/chunked
 ```
 
 Outputs:
@@ -310,7 +310,7 @@ Example:
 
 ```bash
 uv run python -m src.cli indexing \
-  --input data/artifacts/smoke-test/chunked/chunks.json \
+  --input data/artifacts/ir_document/chunked/chunks.json \
   --config configs/rag-baseline.yml \
   --pretty
 ```
@@ -372,7 +372,7 @@ Example:
 
 ```bash
 uv run python -m src.cli rag baseline \
-  --input data/artifacts/smoke-test/chunked/chunks.json \
+  --input data/artifacts/ir_document/chunked/chunks.json \
   --question "What was Cash as of December 31, 2024?" \
   --config configs/rag-simple-baseline.yml \
   --pretty

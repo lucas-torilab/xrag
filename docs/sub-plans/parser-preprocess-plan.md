@@ -163,6 +163,6 @@ Required tests:
 
 Required live verification:
 
-- run `parser preprocess` against `data/artifacts/smoke-test/parsed/unstructured_elements.json`
+- run `parser preprocess` against `data/artifacts/ir_document/parsed/unstructured_elements.json`
 - confirm `normalized/elements.json` and `normalized/review.html` are written
 - confirm cleaned review HTML no longer renders `$` and amount as separate visible columns in the balance-sheet table
