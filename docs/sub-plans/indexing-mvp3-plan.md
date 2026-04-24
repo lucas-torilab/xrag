@@ -82,24 +82,23 @@ default, not by evidence.
 Running Gap 0–3 ablations on top of a chunker we haven't vetted means
 their deltas conflate chunker issues with the thing under test.
 
-### A1 — Fix the three concrete chunker bugs
+### A1 — Fix the concrete chunker bugs
 
 Full spec in [`retrieval-quality-fixes.md`](retrieval-quality-fixes.md)
-F2, F3, F4. Summary:
+F2, F3, F4. Current status:
 
-- **F2.** `src/core/chunker/section_table.py`: prefer Unstructured
-  `Title`-category elements over italicised captions when assigning
-  `heading_path`. Fallback chain: nearest preceding `Title` → nearest
-  `Header` → `"Document"`.
-- **F3.** Same file: `update_section_context()` and the table-chunk
-  `pre_text` path both append the same paragraph to the section body.
-  Dedup at assembly time by tracking emitted paragraph hashes or skip
-  the second append when the `pre_text` was already captured by
-  `flush_text_group()`.
-- **F4.** Split long financial tables by row-group. When a table has
-  ≥ 15 rows and contains category markers (subtotal rows, blank-row
-  separators — the balance sheet has 4), emit one sub-chunk per group.
-  Keep the full table as a parent for expansion.
+- **F2 ✅ shipped.** `_is_parenthetical_caption` in
+  `src/core/chunker/section_table.py` skips Title/Header elements whose
+  text is entirely wrapped in parentheses (e.g. `(Stated in U.S. Dollars
+  ("US$"))`); the caption body is preserved as text content so the
+  preceding real heading stays in `heading_path`.
+- **F3 ✅ shipped.** `update_section_context` now dedupes incoming text
+  at paragraph granularity, covering both the flush-text and
+  table-pre_text feed paths.
+- **F4 📋 deferred.** Long-table row-group split is meaningful but
+  risks breaking table-chunk tests and the rule for "category marker"
+  detection is non-trivial. Revisit only if A2 shows fixed (F2+F3) still
+  loses on `table_lookup` category.
 
 Re-chunk the IR doc and FinanceBench AMD 10-K into fresh `chunks.json`
 artefacts. Collection: `avatar_comments_doc_mvp3_<chunker>`.
@@ -516,8 +515,8 @@ Justify Gap 3 cost on CP, not Faith.
 
 | Gap | File | Change |
 |---|---|---|
-| A1 | `src/core/chunker/section_table.py` | F2 heading-detection fix, F3 section-body dedup, F4 long-table row-group split |
-| A1 | `tests/unit/test_chunker_section_table.py` | assertions for F2 (heading path correct on caption-adjacent headings), F3 (no duplicate paragraph in parent body), F4 (long tables split) |
+| A1 | `src/core/chunker/section_table.py` | F2 heading-detection fix (shipped), F3 section-body dedup (shipped), F4 long-table row-group split (deferred) |
+| A1 | `tests/unit/test_chunk_prepare.py` | assertions for F2 (heading path correct on caption-adjacent headings — shipped), F3 (no duplicate paragraph in parent body — shipped) |
 | A2 | `configs/rag-ir-mvp3-chunk-{baseline,fixed,token,hierarchy}.yml` (new, 4 files) | Per-chunker ablation configs, identical otherwise |
 | A2 | `scripts/eval/ir_mvp3_chunker_ablation.sh` (new) | Runs all 4 in sequence on 100-Q; emits a single comparison table to stdout |
 | 0a | `configs/rag-ir-mvp2-rerank.yml` (new) | MVP 2 + reranker only (ablation row a); uses Gap A winner chunker |

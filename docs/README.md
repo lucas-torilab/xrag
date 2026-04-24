@@ -28,7 +28,8 @@ Recommended reading order for a new run:
 - [`sub-plans/parser-preprocess-plan.md`](sub-plans/parser-preprocess-plan.md): parser preprocessing design.
 - [`sub-plans/chunking-plan.md`](sub-plans/chunking-plan.md): chunking design and strategy comparison.
 - [`sub-plans/ragflow-port-plan.md`](sub-plans/ragflow-port-plan.md): RAGFlow-aligned enrichment and retrieval roadmap.
-- [`sub-plans/indexing-mvp3-plan.md`](sub-plans/indexing-mvp3-plan.md): MVP 3 — closes the 3-layer gaps MVP 2 leaves open (parent expansion, span metadata, contextual summaries).
+- [`sub-plans/indexing-mvp3-plan.md`](sub-plans/indexing-mvp3-plan.md): MVP 3 — closes the remaining Phase-2 AnsRel gap (Gap 0: enable reranker + existing enrichers; Gap 1: parent expansion; Gap 2: span metadata; Gap 3: contextual summaries).
+- [`sub-plans/indexing-backlog.md`](sub-plans/indexing-backlog.md): trigger-promoted items (ColBERT, late chunking, HyDE, multi-hop, agentic routing, structured domain fields, temporal ranking, embedding-model versioning, auto-merging retrieval). Pulled into an active plan only when their trigger condition fires.
 - [`sub-plans/eval-dataset-generation-plan.md`](sub-plans/eval-dataset-generation-plan.md): synthetic and benchmark dataset generation design.
 - [`eval-create-dataset-plan.md`](eval-create-dataset-plan.md): eval dataset command plan.
 

@@ -1,0 +1,84 @@
+# =============================================================================
+# MVP 2 + Cohere reranker — ablation row a of MVP 3 Gap 0.
+#
+# Same stack as rag-ir-mvp2.yml: section_table chunker (with F2+F3 fixes),
+# hybrid retrieval, gpt-4.1-nano, Qdrant. Only difference: a Cohere
+# rerank-v3.5 stage on top of retrieval. No enrichment yet (row b),
+# no exclude_parents (row c), no dedup_family (row d).
+#
+# Purpose: isolate the reranker's AnsRel + MRR@10 contribution on the
+# 100-Q testset. See docs/sub-plans/indexing-mvp3-plan.md Gap 0.
+# =============================================================================
+
+pipeline:
+  name: rag-ir-mvp2-rerank
+  mode: full
+  artifact_dir: data/artifacts
+
+sources:
+  - path: "data/artifacts/ir_document/raw/Pj AVATAR_F page (260205)-with comments.docx"
+    doc_id: avatar_comments_doc
+
+parser:
+  provider: unstructured
+  options:
+    mode: on_demand_job
+    template_id: hi_res_partition
+    poll_interval_seconds: 5
+    save_raw_output: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: qdrant
+  options:
+    collection_name: avatar_comments_doc_mvp2_rerank
+    path: data/qdrant_db
+    distance: cosine
+
+retrieval:
+  provider: hybrid
+  options:
+    top_k: 10
+    bm25_candidates: 50
+    vector_candidates: 50
+    rrf_k: 60
+  reranker:
+    provider: cohere
+    options:
+      model: rerank-v3.5
+      candidates: 30
+      top_k: 10
+      strict: false
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-nano
+    temperature: 0.1
+
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4.1-mini
+    metrics: [faithfulness, answer_relevancy, context_precision]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3
+
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    session: rag-ir-mvp2-rerank
