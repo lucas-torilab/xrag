@@ -77,7 +77,7 @@ def run_eval_pipeline(
         provider="simple", options={"top_k": 5}
     )
     generation_config = config.generation or ProviderConfig(
-        provider="openai", options={"model": "gpt-4.1-mini"}
+        provider="openai", options={"model": "gpt-4.1-nano"}
     )
 
     top_k = retrieval_config.options.get("top_k", "?")
@@ -218,7 +218,7 @@ def run_eval_pipeline(
         f"samples={len(eval_records)}, "
         f"≈{expected_calls} judge jobs, "
         f"workers={evaluation_options.get('max_workers', 32)}, "
-        f"judge={evaluation_options.get('judge_model', 'gpt-4.1-mini')})"
+        f"judge={evaluation_options.get('judge_model', 'gpt-4o-mini')})"
     )
     _log("  (RAGAS tqdm bar follows — one bar per metric)")
     t_ragas = time.time()

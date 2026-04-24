@@ -56,17 +56,17 @@ retrieval:
 generation:
   provider: openai
   options:
-    model: gpt-4.1-mini
+    model: gpt-4.1-nano
     temperature: 0.1
 
-# RAGAS defaults skip context_precision (per-context LLM call, scales with top_k).
-# Deterministic retrieval_hit/recall cover the same signal for free when evidence
-# chunks are known. Enable it explicitly if needed.
+# context_precision adds one LLM call per retrieved context (~1.5–2× RAGAS
+# phase time at top_k=10). Keep enabled for full quality signal; drop it
+# for faster iteration.
 evaluation:
   provider: ragas
   options:
     judge_model: gpt-4o-mini
-    metrics: [faithfulness, answer_relevancy]
+    metrics: [faithfulness, answer_relevancy, context_precision]
     max_workers: 32
     timeout: 180
     max_retries: 3

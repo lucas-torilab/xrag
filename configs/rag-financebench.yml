@@ -42,14 +42,14 @@ retrieval:
 generation:
   provider: openai
   options:
-    model: gpt-4.1-mini
+    model: gpt-4.1-nano
     temperature: 0.1
 
 evaluation:
   provider: ragas
   options:
     judge_model: gpt-4o-mini
-    metrics: [faithfulness, answer_relevancy]
+    metrics: [faithfulness, answer_relevancy, context_precision]
     max_workers: 32
     timeout: 180
     max_retries: 3

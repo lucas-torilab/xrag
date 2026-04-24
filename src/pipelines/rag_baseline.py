@@ -54,7 +54,7 @@ def run_baseline_rag(
 
     settings = get_settings()
     embedding_model = embedding_options.get("model", "text-embedding-3-small")
-    chat_model = generation_options.get("model", "gpt-4.1-mini")
+    chat_model = generation_options.get("model", "gpt-4.1-nano")
     temperature = float(generation_options.get("temperature", 0.1))
     top_k = int(retrieval_options.get("top_k", 5))
 

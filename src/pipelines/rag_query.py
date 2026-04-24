@@ -40,7 +40,7 @@ def run_rag_query(
         provider="simple", options={"top_k": 5}
     )
     generation_config = config.generation or ProviderConfig(
-        provider="openai", options={"model": "gpt-4.1-mini"}
+        provider="openai", options={"model": "gpt-4.1-nano"}
     )
 
     tracer = build_tracer(config.tracing)
@@ -90,7 +90,7 @@ def run_rag_query_batch(
         provider="simple", options={"top_k": 5}
     )
     generation_config = config.generation or ProviderConfig(
-        provider="openai", options={"model": "gpt-4.1-mini"}
+        provider="openai", options={"model": "gpt-4.1-nano"}
     )
 
     tracer = build_tracer(config.tracing)
