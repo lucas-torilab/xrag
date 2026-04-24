@@ -1,0 +1,223 @@
+# Indexing Design: The 3 Layers
+
+This document is the conceptual map of the indexing / ingestion phase. For each
+chunk written by `chunk prepare`, `rag-cli indexing` has to decide three
+independent questions:
+
+1. **What vector to embed?** — the *semantic representation* of the chunk.
+2. **What metadata to store alongside it?** — the *filter / display / eval surface*.
+3. **What unit gets its own record?** — the *retrieval granularity* (single, parent-child, multi-vector).
+
+These three layers compose. A change to any one of them can move retrieval
+quality independently of the others, and each has a distinct cost profile. This
+doc frames the design space and maps each axis to the code and config actually
+shipping in this repo.
+
+Related docs:
+
+- [`chunker.md`](chunker.md) — how chunks are produced (feeds Layer 3).
+- [`enrichment.md`](enrichment.md) — the current Layer-1 / Layer-2 enrichments.
+- [`BENCHMARK.md`](BENCHMARK.md) — measured impact of the choices below.
+
+---
+
+## Layer 1 — The Vector (what gets embedded)
+
+There are four established approaches, ordered from simplest to most
+sophisticated. They differ in offline cost, online quality, infrastructure
+requirements, and embedding-model compatibility.
+
+### A. Raw chunk text (baseline)
+
+Embed the chunk `content` string as-is. Simple and embedding-model agnostic,
+but loses **document-level context** — a chunk saying *"Revenue grew 3%
+versus the prior quarter"* has no company, no period, no comparison anchor,
+so its embedding lands in a crowded neighbourhood.
+
+**This repo, today.** `rag-cli indexing` with no `enrichment` pipeline is
+Layer-1-A. It is the intentional Phase-1 floor.
+
+### B. Contextual embeddings (Anthropic-style)
+
+Before embedding, generate a short natural-language description (~50–100
+tokens) that situates the chunk inside its source document, then prepend that
+description to the chunk. The LLM call is a one-time ingestion cost
+(~$1.02/M tokens with prompt caching). Reported top-20 retrieval failure
+reductions: ~35% alone, ~49% with contextual BM25, ~67% combined with
+reranking.
+
+This is the **current production SOTA for most teams** — it is
+embedding-model-agnostic, works with any vector store, and the same
+contextual prefix also lifts BM25.
+
+**This repo's analogue.** Two enrichments in
+[`enrichment.md`](enrichment.md) already live in this family:
+
+- `table_context` — prepends `pre_text` / `post_text` from surrounding
+  paragraphs to a table chunk. A deterministic, document-local version of
+  contextual retrieval (no LLM call).
+- `auto_questions` — *HyQE* (hypothetical-question embedding): embed
+  questions the chunk would answer, not the chunk itself. A variant on the
+  same idea — swap "declarative context" for "query-shaped context."
+
+A true Anthropic-style contextual embedding would be a new enrichment stage
+that calls an LLM with `(full_doc, chunk)` and writes a
+`contextual_summary` field, which `indexing` would then concatenate onto
+`content` before embedding. Not yet implemented.
+
+### C. Late chunking (Jina-style)
+
+Run the full document through the encoder first, then chunk the resulting
+token-level embeddings and mean-pool within chunk boundaries. Each chunk's
+vector naturally carries whole-document context, with no extra LLM call.
+Reported gains: ~10–12% on benchmarks with heavy anaphoric references
+("the company", "this filing", "the above").
+
+Trade-offs:
+
+- Requires **token-level access** to the encoder. Hosted embedding APIs
+  (OpenAI, Cohere, Voyage) expose only pooled chunk vectors — late chunking
+  needs Jina v2/v3, BGE-M3, or a locally-served model.
+- Document length is bounded by the encoder's context window; very long
+  documents need a sliding window or hierarchical merge.
+
+Not in scope for Phase 1; worth revisiting if we move off the OpenAI
+embedding API.
+
+### D. ColBERT / multi-vector late interaction
+
+Instead of one vector per chunk, store **one vector per sub-word token** and
+score at query time with MaxSim (max cosine between each query token and
+every chunk token). Fine-grained token matching improves recall on
+out-of-vocabulary terms and rare entity queries. The cost is a large
+storage footprint (one vector per sub-word, not per chunk) and a
+specialised index (PLAID, `ragatouille`, or Vespa's tensor search).
+
+Reported strong on entity-heavy domains (legal, scientific). Treat as a
+research trade-off, not a default — the storage and retrieval complexity
+are real.
+
+### Decision ladder (Phase 1 → Phase 2)
+
+| Stage | Layer-1 choice | Rationale |
+|---|---|---|
+| Phase 1 floor | A. Raw chunk | Measure the baseline before optimising. |
+| Phase 1 practical | A + `table_context` + `auto_questions` | Already implemented; costs a one-time LLM pass. |
+| Phase 2 default | B. LLM-generated contextual summary | Highest reported single-lever gain, compatible with current stack. |
+| Long-tail / specialised | C or D | Only if B + reranking is still below target. |
+
+---
+
+## Layer 2 — The Metadata (stored alongside the vector)
+
+The metadata surface is where filtering, display, evaluation, and
+explainability live. Two tiers:
+
+### Must-have (every project)
+
+| Field | Purpose | In this repo |
+|---|---|---|
+| `chunk_id` | stable identity | ✅ `{doc_id}:chunk:{n}` |
+| `doc_id` | source document | ✅ |
+| `content` | raw chunk text | ✅ |
+| `chunk_type` | text / table / section | ✅ |
+| `page_number` | original-page navigation | ✅ |
+| `source_element_ids` | traceability back to parsed elements | ✅ |
+| `char_start` / `char_end` | span in source (for eval harness) | ❌ not emitted |
+| `token_count` | prompt-budget accounting | ❌ not emitted |
+
+The two missing fields are the main Layer-2 gap today. `char_start` /
+`char_end` in particular are required for span-grounded evaluation formats
+like LegalBench-RAG.
+
+### Production additions (domain-specific)
+
+| Field | Purpose |
+|---|---|
+| `heading_path` | nearest section title(s) — already emitted |
+| `chunk_strategy` | which chunker produced the chunk — already emitted |
+| `parent_chunk_id` / `child_chunk_ids` | Layer-3 links — already emitted |
+| `contextual_summary` | Layer-1-B prefix (if/when added) |
+| `embedding_model` | tracks the model that produced the vector; critical for migrations |
+| `doc_type`, `effective_date`, `jurisdiction`, `parties` | domain filters (legal) |
+
+Metadata is cheap. Under-providing it quietly caps everything you can do
+downstream (filtered retrieval, re-embedding at migration time, span-level
+eval). Over-providing it costs almost nothing.
+
+---
+
+## Layer 3 — The Chunk Design Pattern (what unit gets its own record)
+
+This is the decision of *what earns a row in the vector store.*
+
+### Single-vector, flat
+
+One record per chunk. Simple, the default for most naive RAG tutorials.
+Works, but forces a hard trade-off: small chunks give precise retrieval but
+insufficient LLM context; large chunks give good LLM context but muddy
+embedding matches.
+
+### Parent-child (small-to-big)
+
+Emit two kinds of records: **small children** (~128–256 tokens) for
+retrieval precision, and **large parents** (~1024+ tokens or section-scoped)
+for generation context. Embed both, index both. When a child matches,
+optionally expand to the parent before handing context to the LLM.
+
+**This repo already does this.** `section_table` and `section_token` both
+emit parent `section` chunks with `child_chunk_ids`, plus child `text` /
+`table` chunks with `parent_chunk_id`. See
+[`chunker.md`](chunker.md#parent-child-chunks).
+
+The follow-up decision is **which records to embed**. The
+`exclude_parents_from_index` setting in `src/config/settings.py` mirrors
+RAGFlow's `available_int=0` pattern: keep parents in `chunks.json` for
+context expansion, but skip them at embed-time so they don't compete with
+children in top-k. Default `False` for our section summaries (parents are
+useful 1500-char summaries), but flip to `True` for chunkers that produce
+oversized, heading-only parents.
+
+### Decoupled search / retrieve (two-stage)
+
+Generalisation of parent-child: retrieve from a *search index* of
+semantically pure small units, then dynamically aggregate adjacent units
+into a context fragment for the LLM (rather than always jumping to a
+pre-defined parent). LlamaIndex calls this "auto-merging retrieval." Not
+implemented here; parent-child covers most of the benefit.
+
+### Multi-vector (ColBERT)
+
+Layer-3 equivalent of Layer-1-D: one record per chunk, but the record
+holds many vectors. Covered above.
+
+---
+
+## How the three layers stack
+
+Anthropic's measured "contextual retrieval + contextual BM25 + rerank"
+result is a concrete example of the three layers composing:
+
+- **Layer 1**: contextual embedding (vector carries doc context).
+- **Layer 2**: BM25 index over the same contextual text (rich keyword match).
+- **Layer 3**: rerank the top-K union with a cross-encoder (resolve ties with
+  query-specific scoring).
+
+Each layer adds an independent lever. Optimising only Layer 1 (better
+embeddings) while Layer 2 is starved (no filter fields, no BM25) hits a
+ceiling fast. Same for the inverse.
+
+---
+
+## Phase progression for this project
+
+| Phase | Layer 1 | Layer 2 | Layer 3 |
+|---|---|---|---|
+| 1 (current) | Raw chunk + `table_context` + `auto_questions` | `doc_id`, `chunk_type`, `heading_path`, parent/child links | `section_table` parent-child, embed both |
+| 2 (proposed) | Add LLM contextual summary (`contextual_summary` enrichment) | Add `char_start`/`char_end`, `token_count`, `embedding_model` | Try `exclude_parents_from_index=True` per-chunker; experiment with auto-merging |
+| 3 (research) | Late chunking or ColBERT for specialised corpora | Domain-specific filters (`doc_type`, dates, parties) | Decoupled search/retrieve |
+
+Work one layer at a time and measure with `eval run` against
+[`BENCHMARK.md`](BENCHMARK.md). A failing gate is almost always traceable
+to one layer being under-invested — the table above is the order to add
+investment.

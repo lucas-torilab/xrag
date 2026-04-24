@@ -7,6 +7,7 @@ This directory is split by purpose. Start with the path that matches your curren
 - [`command.md`](command.md): complete CLI command reference.
 - [`rag-baseline.md`](rag-baseline.md): simple one-shot RAG over local chunks.
 - [`chunker.md`](chunker.md): chunking strategies, table fields, and chunk output schema.
+- [`indexing.md`](indexing.md): conceptual 3-layer map of the indexing phase (vector, metadata, chunk design).
 - [`enrichment.md`](enrichment.md): indexing-time text enrichment and RAGFlow-aligned fields.
 - [`dataset-formats.md`](dataset-formats.md): supported benchmark dataset layouts.
 
@@ -14,9 +15,10 @@ Recommended reading order for a new run:
 
 1. [`command.md`](command.md) for command syntax.
 2. [`chunker.md`](chunker.md) before choosing a chunker (`section_table`, `section_token`, or `title_hierarchy`).
-3. [`enrichment.md`](enrichment.md) if indexing should add retrieval-oriented fields before embedding.
-4. [`rag-baseline.md`](rag-baseline.md) if testing retrieval without a persistent index.
-5. [`dataset-formats.md`](dataset-formats.md) if running evaluation datasets.
+3. [`indexing.md`](indexing.md) for the 3-layer framing (vector / metadata / chunk design) behind the decisions below.
+4. [`enrichment.md`](enrichment.md) if indexing should add retrieval-oriented fields before embedding.
+5. [`rag-baseline.md`](rag-baseline.md) if testing retrieval without a persistent index.
+6. [`dataset-formats.md`](dataset-formats.md) if running evaluation datasets.
 
 ## Understand The System
 
@@ -26,6 +28,7 @@ Recommended reading order for a new run:
 - [`sub-plans/parser-preprocess-plan.md`](sub-plans/parser-preprocess-plan.md): parser preprocessing design.
 - [`sub-plans/chunking-plan.md`](sub-plans/chunking-plan.md): chunking design and strategy comparison.
 - [`sub-plans/ragflow-port-plan.md`](sub-plans/ragflow-port-plan.md): RAGFlow-aligned enrichment and retrieval roadmap.
+- [`sub-plans/indexing-mvp3-plan.md`](sub-plans/indexing-mvp3-plan.md): MVP 3 — closes the 3-layer gaps MVP 2 leaves open (parent expansion, span metadata, contextual summaries).
 - [`sub-plans/eval-dataset-generation-plan.md`](sub-plans/eval-dataset-generation-plan.md): synthetic and benchmark dataset generation design.
 - [`eval-create-dataset-plan.md`](eval-create-dataset-plan.md): eval dataset command plan.
 
