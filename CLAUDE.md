@@ -28,6 +28,35 @@ uv run python -m src.cli parser --config configs/baseline.yml --pretty
 
 **Post-change checklist:** Always run `make lint` and `make unit-test` after changes. Also run a live CLI verification when the change affects CLI behavior or pipeline output.
 
+## Benchmark discipline
+
+The canonical benchmark table lives at [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
+Every RAG eval run that produces a new row MUST end with these steps:
+
+1. Run the eval via a script under `scripts/eval/` (each run auto-writes
+   `experiments/eval/<config-stem>-YYYYMMDD-HHMM/` with `config.yml`,
+   `eval_results.json`, `per_question.jsonl`, `summary.txt`, and appends a
+   line to `experiments/eval/experiments.jsonl`).
+2. Regenerate Markdown rows with
+   `uv run python scripts/eval/compile_benchmark.py --filter <config-prefix>`.
+3. **Append (do not edit existing rows)** the new row to the appropriate
+   table in `docs/BENCHMARK.md`, preserving bold on per-column best values.
+4. Update the **Key findings** section with any new insight this run
+   revealed — each finding is one row citing the specific evidence
+   (run timestamps, deltas vs prior best). If nothing new is learned,
+   say so explicitly rather than omitting the update.
+5. Update the **Phase gate status** table if a target was crossed or
+   a regression occurred.
+6. For an MVP-bump run, also update the **MVP N — best config** section
+   at the top with the verified numbers table (predicted vs actual).
+
+Do not cherry-pick: report full scores (faith / ans_rel / cp / ret_hit /
+recall / MRR@10 / num_match / latency p95). Regressions go in the table
+unchanged — they are the input to the next experiment.
+
+Source of truth: `experiments/eval/experiments.jsonl` (append-only log).
+If the table in `docs/BENCHMARK.md` disagrees with the log, the log wins.
+
 ## Architecture
 
 **Config-driven RAG pipeline CLI** (`rag-cli`) built with Typer, Pydantic, and a provider-based plugin system.
