@@ -71,12 +71,14 @@ Embedding: `text-embedding-3-small` · Judge: `gpt-4o-mini`.
 
 ### Phase gate status
 
+Best result across 40-Q and 100-Q testsets.
+
 | Metric | Target | Best result | Status |
 |---|---|---|---|
-| Recall@10 | >= 0.80 (Ph1) / >= 0.90 (Ph2) | 1.000 | **PASS both** |
-| Faithfulness | >= 0.85 / >= 0.95 | 0.95 (row 01) | **PASS Ph1, tied Ph2** |
-| Answer Relevancy | >= 0.80 / >= 0.90 | 0.86 | **PASS Ph1**, miss Ph2 by 0.04 |
-| Retrieval p95 | < 1000ms | 428ms | **PASS** |
+| Recall@10 | >= 0.80 (Ph1) / >= 0.90 (Ph2) | 1.000 (40Q) / 0.973 (100Q) | **PASS both** |
+| Faithfulness | >= 0.85 / >= 0.95 | **0.956** (mvp1/mvp2 100Q) | **PASS Ph1, PASS Ph2 (+0.006)** |
+| Answer Relevancy | >= 0.80 / >= 0.90 | 0.86 (40Q) / 0.828 (100Q) | **PASS Ph1**, miss Ph2 by 0.04–0.07 |
+| Retrieval p95 | < 1000ms | 428ms / 501ms | **PASS** |
 
 ### Per-category breakdown (row 03: rag-ir · simple k=20, best overall)
 
@@ -92,6 +94,34 @@ Embedding: `text-embedding-3-small` · Judge: `gpt-4o-mini`.
 
 ---
 
+## IR document — 100 LLM-generated questions
+
+Dataset: `data/artifacts/ir_document/eval-llm-100/testset.jsonl` (100 Qs).
+Embedding: `text-embedding-3-small` · Judge: `gpt-4.1-mini` · RAGAS metrics: `faithfulness, answer_relevancy` (context_precision dropped from defaults — see `src/core/evaluation/ragas_eval.py`).
+
+| # | Config | Chunker | Retriever | top_k | LLM | Recall@10 | fa | ar | cp | ret_p95 | e2e_p95 | ragas_s | Artifacts |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 01 | rag-ir-mvp1 | section_table | hybrid | 10 | gpt-4.1-mini | 0.973 | **0.96** | **0.83** | — | 543ms | **6267ms** | 622s | [100q-20260424-1126](../experiments/eval/rag-ir-mvp1-100q-20260424-1126/) |
+| 02 | rag-ir-mvp2 | section_table | hybrid | 10 | gpt-4.1-mini | 0.973 | **0.96** | 0.82 | — | **501ms** | 62791ms§ | 641s | [100q-20260424-1137](../experiments/eval/rag-ir-mvp2-100q-20260424-1137/) |
+
+§ MVP2 `e2e p95=62791ms` is inflated by 5 queries with 60–91s generation times. Spot-check shows correct short answers (e.g. "$22,265,412" in 105 chars) — these are transient `gpt-4.1-mini` API stalls, not prompt-size or retrieval issues. MVP1 (same generator, ran 10 min earlier) saw max gen=9746ms. **Re-run recommended** to confirm MVP2 is not systematically slower.
+
+### MVP1 vs MVP2 on 100 Qs
+
+| Metric | MVP1 | MVP2 | Δ |
+|---|---|---|---|
+| Retrieval recall | 0.973 | 0.973 | 0 |
+| Retrieval hit@10 | 0.989 | 0.989 | 0 |
+| Faithfulness | 0.956 | 0.956 | 0 |
+| Answer relevancy | 0.828 | 0.824 | −0.004 |
+| Numeric match | 0.887 | 0.871 | −0.016 |
+| Retrieval p95 | 543ms | 501ms | −42ms |
+| E2E p95 | 6267ms | 62791ms§ | +56524ms§ |
+
+Quality is a statistical tie. The RAGFlow-style indexing changes in MVP2 (parent exclusion, heading prepend, `table_text_markdown` at gen time, Qdrant) do not regress answer quality on the 100-Q testset.
+
+---
+
 ## Key findings
 
 | Finding | Evidence |
@@ -103,6 +133,9 @@ Embedding: `text-embedding-3-small` · Judge: `gpt-4o-mini`.
 | **Ragflow chunker loses on faithfulness** | Row 02 fa=0.87 vs Row 01 fa=0.95 — section_table + table_html is better-grounded |
 | **MRR@10 stuck around 0.55** | All configs: MRR@10 = 0.5–0.6 despite 100% recall. Evidence chunks retrieved but not top-ranked → reranker is the clear next step |
 | **multi_hop faithfulness is the outlier** | Row 03 multi_hop fa=0.72 vs 1.00 elsewhere — multi-hop answers synthesize across chunks, model sometimes adds unfounded reasoning |
+| **MVP2 indexing changes do not regress quality** (100 Qs) | MVP1 vs MVP2 at 100Q: Δ faith=0, Δ ans_rel=−0.004, Δ recall=0. Parent-exclusion + heading-prepend + `table_text_markdown` safe to ship. |
+| **Faithfulness jumps 0.92 → 0.96 on 100 Qs vs 40 Qs** | Larger testset has a more balanced mix; multi_hop (the 40Q drag, fa=0.72) is proportionally less represented. Not a regression of the smaller testset. |
+| **`gpt-4.1-mini` has sporadic multi-second gen stalls** | MVP2-100q had 5 queries at 60–91s gen (vs MVP1-100q max 9.7s same day). Answers correct and short — provider-side tail, not prompt-size. Inflates e2e p95; mean/median unaffected. |
 
 ---
 
@@ -121,8 +154,13 @@ Historical runs before the IR benchmark was stood up. Kept for reference.
 ## How to run a benchmark
 
 ```bash
-# One config
-scripts/eval/ir_hybrid_k5.sh
+# One config (40 Qs)
+scripts/eval/ir_mvp1.sh
+scripts/eval/ir_mvp2.sh
+
+# 100-Q testset (longer but lower-variance)
+scripts/eval/ir_mvp1_100.sh
+scripts/eval/ir_mvp2_100.sh
 
 # All IR variants (~45 min sequential)
 scripts/eval/run_all.sh
@@ -140,8 +178,10 @@ before dispatching concurrent workers. Per-query latency is then consistent.
 | Phase | p50 | p95 |
 |---|---|---|
 | Retrieval | ~300ms | <500ms |
-| Generation | ~1100ms | <4500ms (varies by LLM) |
+| Generation | ~1100ms | <4500ms (varies by LLM; sporadic 60s+ stalls observed on gpt-4.1-mini) |
 | E2E | ~1500ms | <5000ms |
+
+**RAGAS scoring phase** (recorded as `latency.ragas_s` in scores): ~220s per 40 Qs, ~620s per 100 Qs with the default 2-metric config (faithfulness + answer_relevancy, `gpt-4.1-mini` judge, `max_workers=32`, `timeout=180`). Enable `context_precision` for an extra ~1.5–2× on top.
 
 ## Next experiments
 
@@ -149,3 +189,5 @@ before dispatching concurrent workers. Per-query latency is then consistent.
 - [ ] Dedicated eval testset per chunker so `retrieval_hit` metric works for ragflow comparison
 - [ ] Raise top_k gradually with hybrid (k=10, 20) to see if cp recovers like simple k=20
 - [ ] Try `text-embedding-3-large` on the lowest-scoring category (multi_hop)
+- [ ] Re-run MVP2 100-Q with `generation.options.timeout` enforced to confirm the 62s e2e p95 was transient, not systemic
+- [ ] Close the +0.04–0.07 gap to Ph2 answer-relevancy target (0.90) — likely needs a prompt tweak or reranker
