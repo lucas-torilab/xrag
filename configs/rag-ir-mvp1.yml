@@ -1,0 +1,73 @@
+# =============================================================================
+# MVP 1 — best config from the benchmark
+#
+# Derived from findings in docs/BENCHMARK.md:
+#   - top_k=20 beats k=5 on recall (0.889 → 1.000)
+#   - Hybrid retrieval has better cp than simple at the same recall
+#   - gpt-4o gives no measurable lift over gpt-4.1-mini → use mini (4× cheaper)
+#   - section_table beats ragflow on faithfulness (0.95 vs 0.87)
+#
+# Tuning from rows 03, 04, 05:
+#   - row 03 (simple k=20):  recall=1.000  fa=0.94  ar=0.86  cp=0.62
+#   - row 04 (hybrid k=5):   recall=0.889  fa=0.91  ar=0.79  cp=0.76
+#   - row 05 (hybrid k=10):  recall=1.000  fa=0.94  ar=0.86  cp=0.75  (but gpt-4o)
+#
+# MVP 1 = hybrid k=10 + gpt-4.1-mini: expected to match row 05 on quality
+# while cutting generation cost ~4×.
+# =============================================================================
+
+pipeline:
+  name: rag-ir-mvp1
+  mode: full
+  artifact_dir: data/artifacts
+
+sources:
+  - path: "data/artifacts/ir_document/raw/Pj AVATAR_F page (260205)-with comments.docx"
+    doc_id: avatar_comments_doc
+
+parser:
+  provider: unstructured
+  options:
+    mode: on_demand_job
+    template_id: hi_res_partition
+    poll_interval_seconds: 5
+    save_raw_output: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: chroma
+  options:
+    collection_name: avatar_comments_doc
+    persist_directory: data/chroma_db
+
+retrieval:
+  provider: hybrid
+  options:
+    top_k: 10
+    bm25_candidates: 50
+    vector_candidates: 50
+    rrf_k: 60
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-mini
+    temperature: 0.1
+
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    session: rag-ir-mvp1

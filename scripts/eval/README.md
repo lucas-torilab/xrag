@@ -17,6 +17,7 @@ the AVATAR IR document. Enables an apples-to-apples comparison on the LLM-genera
 
 | Script | Config | Chunker | Retrieval | Collection |
 |---|---|---|---|---|
+| **`ir_mvp1.sh`** | **rag-ir-mvp1.yml** | **section_table** | **hybrid (k=10, rrf_k=60)** | **avatar_comments_doc (MVP 1 best)** |
 | `ir_baseline.sh` | rag-ir-baseline.yml | section_table | simple (k=5) | avatar_comments_doc |
 | `ir_baseline_ragflow.sh` | rag-ir-baseline-ragflow.yml | ragflow | simple (k=5) | avatar_comments_doc_ragflow |
 | `ir_simple_k20.sh` | rag-ir.yml | section_table | simple (k=20) | avatar_comments_doc |
