@@ -7,10 +7,11 @@ from typing import Any
 
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
-from src.config.models import ProviderConfig
+from src.config.models import EnrichmentConfig, ProviderConfig
 from src.config.settings import get_settings
 from src.core.embedding.base import BaseEmbedding
 from src.core.embedding.factory import build_embedding
+from src.core.enrichment.pipeline import run_enrichment_pipeline
 from src.core.vector_store.base import BaseVectorStore
 from src.core.vector_store.factory import build_vector_store
 from src.models.result import IndexingResult
@@ -23,6 +24,7 @@ def run_indexing_pipeline(
     input_path: Path,
     embedding_config: ProviderConfig,
     vector_store_config: ProviderConfig,
+    enrichment_config: EnrichmentConfig | None = None,
 ) -> IndexingResult:
     """Embed and index chunks into a vector store.
 
@@ -30,17 +32,20 @@ def run_indexing_pipeline(
         input_path: Path to chunks.json from a chunk prepare run.
         embedding_config: Embedding provider config.
         vector_store_config: Vector store provider config.
+        enrichment_config: Optional ordered enrichment config.
 
     Returns:
         Structured indexing result.
     """
     payload = json.loads(input_path.read_text())
     chunks = flatten_chunks(payload)
+    if enrichment_config is not None and enrichment_config.pipeline:
+        chunks = run_enrichment_pipeline(chunks, enrichment_config)
 
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vector_store_config)
 
-    texts = [chunk.get("content", "") for chunk in chunks]
+    texts = [chunk.get("content_with_weight", chunk.get("content", "")) for chunk in chunks]
 
     settings = get_settings()
 
@@ -64,6 +69,7 @@ def run_indexing_pipeline(
     return IndexingResult(
         input_path=str(input_path),
         chunk_count=len(chunks),
+        enrichment_steps=list(enrichment_config.pipeline) if enrichment_config is not None else [],
         embedding_provider=embedding_config.provider,
         vector_store_provider=vector_store_config.provider,
         collection_name=collection_name,

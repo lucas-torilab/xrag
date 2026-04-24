@@ -77,6 +77,15 @@ class PreprocessConfig(BaseModel):
     steps: PreprocessStepsConfig = Field(default_factory=PreprocessStepsConfig)
 
 
+class EnrichmentConfig(BaseModel):
+    """Ordered chunk-enrichment configuration applied before embedding."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pipeline: list[str] = Field(default_factory=list)
+    options: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
 class AppConfig(BaseModel):
     """Full runtime application configuration."""
 
@@ -92,6 +101,7 @@ class AppConfig(BaseModel):
     chunker: ProviderConfig = Field(
         default_factory=lambda: ProviderConfig(provider="section_table", options={})
     )
+    enrichment: EnrichmentConfig = Field(default_factory=EnrichmentConfig)
     embedding: ProviderConfig | None = None
     vector_store: ProviderConfig | None = None
     retrieval: RetrievalConfig | None = None

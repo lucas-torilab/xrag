@@ -36,7 +36,7 @@ The config decides whether a run is:
 `convert` prepares source files for parsing when page-preserving PDF conversion is needed.
 `parser` produces raw parser artifacts in the Unstructured output format.
 `chunk prepare` builds structured retrieval units from normalized parser elements.
-`indexing` consumes parser artifacts and builds search indexes.
+`indexing` consumes chunk artifacts, optionally enriches chunk retrieval text, and builds search indexes.
 
 ## Engineering Defaults
 
@@ -118,6 +118,7 @@ ir_v2/
 │   │   ├── convert/
 │   │   ├── parser/
 │   │   ├── chunker/
+│   │   ├── enrichment/
 │   │   ├── dataset_generation/
 │   │   ├── embedding/
 │   │   ├── vector_store/
@@ -208,9 +209,17 @@ This layout is preferred over splitting interfaces and adapters into separate to
 
 - loads config
 - validates indexing sections
-- loads raw parser artifacts from artifact storage
+- loads chunk artifacts from `chunked/chunks.json`
+- optionally runs `enrichment.pipeline` before embedding
 - runs indexing pipeline
 - writes embedding and index metadata plus telemetry
+
+`uv run python scripts/enrichment/preview.py --input <chunks.json> --config <path>`
+
+- loads the same enrichment config used by indexing
+- runs only the enrichment pipeline over `chunks.json`
+- writes inspectable JSON under `enriched/`
+- avoids embedding and vector-store side effects when validating enrichment fields
 
 `rag-cli dataset peek --dataset <name> --root <path>`
 
@@ -255,6 +264,10 @@ parser:
 artifact_store:
   provider: local_fs
   options: {}
+
+enrichment:
+  pipeline: []
+  options: {}
 ```
 
 Rules:
@@ -297,6 +310,7 @@ Details for this phase live in `docs/parser-plan.md`.
 
 ### Phase 3: Indexing baseline — DONE
 
+- implemented enrichment subsystem (`src/core/enrichment/`) for RAGFlow-aligned `table_context`, `auto_keywords`, and `auto_questions`
 - implemented embedding subsystem (`src/core/embedding/`) with OpenAI provider
 - implemented vector store subsystem (`src/core/vector_store/`) with Chroma provider
 - implemented retrieval subsystem (`src/core/retrieval/`) with simple vector similarity

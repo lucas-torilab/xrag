@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.config.models import ProviderConfig
+from src.config.models import EnrichmentConfig, ProviderConfig
 from src.pipelines.indexing import run_indexing_pipeline
 
 
@@ -40,6 +40,7 @@ def test_run_indexing_pipeline(
     )
 
     assert result.chunk_count == 2
+    assert result.enrichment_steps == []
     assert result.embedding_provider == "openai"
     assert result.vector_store_provider == "chroma"
     assert result.collection_name == "test_col"
@@ -81,3 +82,46 @@ def test_run_indexing_pipeline_doc_mapped(
     )
 
     assert result.chunk_count == 2
+
+
+@patch("src.pipelines.indexing.run_enrichment_pipeline")
+@patch("src.pipelines.indexing.build_vector_store")
+@patch("src.pipelines.indexing.build_embedding")
+def test_run_indexing_pipeline_uses_enriched_content(
+    mock_build_embedding: MagicMock,
+    mock_build_vector_store: MagicMock,
+    mock_run_enrichment_pipeline: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """Embed content_with_weight when enrichment is enabled."""
+    chunks = [{"chunk_id": "c1", "content": "raw content"}]
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(chunks))
+
+    mock_run_enrichment_pipeline.return_value = [
+        {
+            "chunk_id": "c1",
+            "content": "raw content",
+            "content_with_weight": "enriched retrieval text",
+        }
+    ]
+
+    mock_embedding = MagicMock()
+    mock_embedding.embed_texts.return_value = [[0.1, 0.2]]
+    mock_build_embedding.return_value = mock_embedding
+
+    mock_vs = MagicMock()
+    mock_build_vector_store.return_value = mock_vs
+
+    result = run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={}),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+        enrichment_config=EnrichmentConfig(
+            pipeline=["table_context"],
+            options={"table_context": {"table_context_size": 64}},
+        ),
+    )
+
+    assert result.enrichment_steps == ["table_context"]
+    mock_embedding.embed_texts.assert_called_once_with(["enriched retrieval text"], {})

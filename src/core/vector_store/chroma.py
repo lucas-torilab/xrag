@@ -85,13 +85,10 @@ class ChromaVectorStore(BaseVectorStore):
                 "score": 1.0 - results["distances"][0][i],
             }
             if results["metadatas"] and results["metadatas"][0][i]:
-                metadata = results["metadatas"][0][i]
-                if "heading_path" in metadata:
-                    metadata["heading_path"] = json.loads(metadata["heading_path"])
+                metadata = _deserialize_metadata(results["metadatas"][0][i])
                 chunk.update(metadata)
             chunks.append(chunk)
         return chunks
-
 
     def get_all(self) -> list[dict[str, Any]]:
         """Return all stored chunks from ChromaDB without embeddings.
@@ -110,9 +107,7 @@ class ChromaVectorStore(BaseVectorStore):
                 "content": results["documents"][i] if results["documents"] else "",
             }
             if results["metadatas"] and results["metadatas"][i]:
-                metadata = dict(results["metadatas"][i])
-                if "heading_path" in metadata:
-                    metadata["heading_path"] = json.loads(metadata["heading_path"])
+                metadata = _deserialize_metadata(results["metadatas"][i])
                 chunk.update(metadata)
             chunks.append(chunk)
         return chunks
@@ -128,9 +123,29 @@ def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bo
         Flat metadata dict with only str/int/float/bool values.
     """
     metadata: dict[str, str | int | float | bool] = {}
-    for key in ("doc_id", "chunk_type", "page_number"):
+    for key in (
+        "doc_id",
+        "chunk_type",
+        "chunk_strategy",
+        "page_number",
+        "content_with_weight",
+        "important_tks",
+        "question_tks",
+    ):
         if key in chunk and chunk[key] is not None:
             metadata[key] = chunk[key]
     if "heading_path" in chunk and chunk["heading_path"] is not None:
         metadata["heading_path"] = json.dumps(chunk["heading_path"])
+    for key in ("important_kwd", "question_kwd"):
+        if key in chunk and chunk[key]:
+            metadata[key] = json.dumps(chunk[key])
     return metadata
+
+
+def _deserialize_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Decode metadata fields serialized for Chroma compatibility."""
+    decoded = dict(metadata)
+    for key in ("heading_path", "important_kwd", "question_kwd"):
+        if key in decoded:
+            decoded[key] = json.loads(decoded[key])
+    return decoded

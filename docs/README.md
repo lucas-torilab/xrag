@@ -7,14 +7,16 @@ This directory is split by purpose. Start with the path that matches your curren
 - [`command.md`](command.md): complete CLI command reference.
 - [`rag-baseline.md`](rag-baseline.md): simple one-shot RAG over local chunks.
 - [`chunker.md`](chunker.md): chunking strategies, table fields, and chunk output schema.
+- [`enrichment.md`](enrichment.md): indexing-time text enrichment and RAGFlow-aligned fields.
 - [`dataset-formats.md`](dataset-formats.md): supported benchmark dataset layouts.
 
 Recommended reading order for a new run:
 
 1. [`command.md`](command.md) for command syntax.
 2. [`chunker.md`](chunker.md) before choosing a chunker (`section_table`, `section_token`, or `title_hierarchy`).
-3. [`rag-baseline.md`](rag-baseline.md) if testing retrieval without a persistent index.
-4. [`dataset-formats.md`](dataset-formats.md) if running evaluation datasets.
+3. [`enrichment.md`](enrichment.md) if indexing should add retrieval-oriented fields before embedding.
+4. [`rag-baseline.md`](rag-baseline.md) if testing retrieval without a persistent index.
+5. [`dataset-formats.md`](dataset-formats.md) if running evaluation datasets.
 
 ## Understand The System
 
@@ -23,6 +25,7 @@ Recommended reading order for a new run:
 - [`sub-plans/parser-plan.md`](sub-plans/parser-plan.md): parser design.
 - [`sub-plans/parser-preprocess-plan.md`](sub-plans/parser-preprocess-plan.md): parser preprocessing design.
 - [`sub-plans/chunking-plan.md`](sub-plans/chunking-plan.md): chunking design and strategy comparison.
+- [`sub-plans/ragflow-port-plan.md`](sub-plans/ragflow-port-plan.md): RAGFlow-aligned enrichment and retrieval roadmap.
 - [`sub-plans/eval-dataset-generation-plan.md`](sub-plans/eval-dataset-generation-plan.md): synthetic and benchmark dataset generation design.
 - [`eval-create-dataset-plan.md`](eval-create-dataset-plan.md): eval dataset command plan.
 
@@ -42,6 +45,7 @@ These are background references, not command docs:
 - [`../configs/chunkers/section-table.yml`](../configs/chunkers/section-table.yml): default `section_table` chunker.
 - [`../configs/chunkers/section-token.yml`](../configs/chunkers/section-token.yml): RAGFlow-inspired `section_token` chunker (parent + token-sized children).
 - [`../configs/chunkers/title-hierarchy.yml`](../configs/chunkers/title-hierarchy.yml): multi-level `title_hierarchy` chunker.
+- [`../configs/enrichment/`](../configs/enrichment): runnable enrichment scenarios for table context, keywords, questions, and all features together.
 - [`../configs/rag-simple-baseline.yml`](../configs/rag-simple-baseline.yml): one-shot in-memory baseline RAG.
 - [`../configs/rag-baseline.yml`](../configs/rag-baseline.yml): persistent indexing, query, and eval config.
 - [`../configs/eval-dataset.yml`](../configs/eval-dataset.yml): eval dataset generation config.
@@ -53,6 +57,7 @@ These are background references, not command docs:
 - Need to clean Unstructured JSON before chunking: [`command.md`](command.md#parser-preprocess) and [`sub-plans/parser-preprocess-plan.md`](sub-plans/parser-preprocess-plan.md).
 - Need to understand table chunks: [`chunker.md`](chunker.md).
 - Need to compare the three chunkers: [`chunker.md`](chunker.md#the-three-chunkers-at-a-glance) and [`sub-plans/chunking-plan.md`](sub-plans/chunking-plan.md).
+- Need to understand indexing-time enrichment: [`enrichment.md`](enrichment.md).
 - Need a quick RAG baseline: [`rag-baseline.md`](rag-baseline.md).
 - Need benchmark dataset details: [`dataset-formats.md`](dataset-formats.md).
 - Need roadmap or implementation status: [`plans.md`](plans.md).

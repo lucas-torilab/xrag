@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+
+from src.config.loader import load_rag_config
+from src.config.models import EnrichmentConfig
+from src.core.enrichment.pipeline import run_enrichment_pipeline
+from src.pipelines.helpers import flatten_chunks
+
+app = typer.Typer(help="Run enrichment over chunks.json and save the enriched output.")
+
+
+def _default_output_path(input_path: Path, config_path: Path) -> Path:
+    """Build a stable default output path for preview artifacts."""
+    return input_path.parent.parent / "enriched" / f"{config_path.stem}.json"
+
+
+def _enrich_payload(payload: Any, pipeline: list[str], options: dict[str, dict[str, Any]]) -> Any:
+    """Apply enrichment while preserving the original payload shape."""
+    if isinstance(payload, list):
+        return run_enrichment_pipeline(
+            flatten_chunks(payload),
+            config=_build_enrichment_config(pipeline, options),
+        )
+    if isinstance(payload, dict):
+        output: dict[str, list[dict[str, Any]]] = {}
+        for doc_id, chunks in payload.items():
+            if not isinstance(chunks, list):
+                raise ValueError("chunks.json mapping values must be lists")
+            output[str(doc_id)] = run_enrichment_pipeline(
+                flatten_chunks(chunks),
+                config=_build_enrichment_config(pipeline, options),
+            )
+        return output
+    raise ValueError("chunks.json must be a list of chunks or a doc_id-to-chunks mapping")
+
+
+def _build_enrichment_config(
+    pipeline: list[str],
+    options: dict[str, dict[str, Any]],
+) -> EnrichmentConfig:
+    """Create the validated enrichment config used by the preview script."""
+    return EnrichmentConfig(pipeline=pipeline, options=options)
+
+
+@app.command()
+def main(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            ...,
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to chunked/chunks.json.",
+        ),
+    ],
+    config_path: Annotated[
+        Path,
+        typer.Option(
+            ...,
+            "--config",
+            exists=True,
+            dir_okay=False,
+            help="Path to a full RAG config with an enrichment section.",
+        ),
+    ],
+    output_path: Annotated[
+        str,
+        typer.Option(
+            "--output",
+            help=(
+                "Optional enriched output path. Defaults to "
+                "data/artifacts/.../enriched/<config>.json."
+            ),
+        ),
+    ] = "",
+) -> None:
+    """Run the configured enrichment pipeline and save enriched chunks as JSON."""
+    config = load_rag_config(config_path)
+    if not config.enrichment.pipeline:
+        raise typer.BadParameter("Config must include a non-empty enrichment.pipeline.")
+
+    payload = json.loads(input_path.read_text())
+    enriched_payload = _enrich_payload(
+        payload,
+        pipeline=list(config.enrichment.pipeline),
+        options=dict(config.enrichment.options),
+    )
+
+    resolved_output = (
+        Path(output_path) if output_path else _default_output_path(input_path, config_path)
+    )
+    resolved_output.parent.mkdir(parents=True, exist_ok=True)
+    resolved_output.write_text(json.dumps(enriched_payload, indent=2))
+
+    chunk_count = len(flatten_chunks(enriched_payload))
+    typer.echo(
+        json.dumps(
+            {
+                "input_path": str(input_path),
+                "output_path": str(resolved_output),
+                "chunk_count": chunk_count,
+                "enrichment_steps": list(config.enrichment.pipeline),
+            }
+        )
+    )
+
+
+if __name__ == "__main__":
+    app()

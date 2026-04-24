@@ -112,7 +112,10 @@ class HybridRetriever(BaseRetriever):
             all_chunks = self._vector_store.get_all()
             if not all_chunks:
                 return
-            tokenized = [_tokenize(chunk.get("content", "")) for chunk in all_chunks]
+            tokenized = [
+                _tokenize(chunk.get("content_with_weight", chunk.get("content", "")))
+                for chunk in all_chunks
+            ]
             self._bm25_chunks = all_chunks
             self._bm25 = BM25Okapi(tokenized)
 

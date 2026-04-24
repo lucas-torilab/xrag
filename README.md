@@ -11,8 +11,9 @@ Recommended path:
 1. Read [`docs/README.md`](docs/README.md) to choose the right doc.
 2. Use [`docs/command.md`](docs/command.md) for exact CLI commands.
 3. Use [`docs/chunker.md`](docs/chunker.md) for chunking strategies and output schema.
-4. Use [`docs/rag-baseline.md`](docs/rag-baseline.md) for the simple baseline RAG flow.
-5. Use [`docs/plans.md`](docs/plans.md) and [`docs/sub-plans/`](docs/sub-plans/) for design status and implementation plans.
+4. Use [`docs/enrichment.md`](docs/enrichment.md) for indexing-time text enrichment.
+5. Use [`docs/rag-baseline.md`](docs/rag-baseline.md) for the simple baseline RAG flow.
+6. Use [`docs/plans.md`](docs/plans.md) and [`docs/sub-plans/`](docs/sub-plans/) for design status and implementation plans.
 
 ## Main Workflow
 
@@ -22,6 +23,7 @@ source document
   -> parser
   -> parser preprocess
   -> chunk prepare
+  -> indexing enrichment (optional)
   -> rag baseline OR indexing + query
   -> eval create-dataset / eval run
 ```
@@ -97,6 +99,20 @@ uv run python -m src.cli rag baseline \
   --pretty
 ```
 
+Preview enrichment output without embedding or vector-store writes:
+
+```bash
+uv run python scripts/enrichment/preview.py \
+  --input data/artifacts/ir_document/chunked/chunks.json \
+  --config configs/enrichment/table-context.yml
+
+uv run python scripts/enrichment/show_chunks.py \
+  --input data/artifacts/ir_document/enriched/table-context.json \
+  --feature table_context \
+  --chunk-type table \
+  --limit 5
+```
+
 ## Key Defaults
 
 - Parser provider: `unstructured`.
@@ -105,12 +121,13 @@ uv run python -m src.cli rag baseline \
 - Alternative chunker: `ragflow` in [`configs/chunker-ragflow.yml`](configs/chunker-ragflow.yml).
 - Simple one-shot RAG config: [`configs/rag-simple-baseline.yml`](configs/rag-simple-baseline.yml).
 - Persistent index/query config: [`configs/rag-baseline.yml`](configs/rag-baseline.yml).
+- Enrichment scenario configs: [`configs/enrichment/`](configs/enrichment).
 
 ## Project Layout
 
 - [`src/cli.py`](src/cli.py): Typer CLI entrypoint.
 - [`src/config/`](src/config/): YAML config and settings.
-- [`src/core/`](src/core/): parser, chunker, dataset, embedding, retrieval, generation, and tracing subsystems.
+- [`src/core/`](src/core/): parser, chunker, enrichment, dataset, embedding, retrieval, generation, and tracing subsystems.
 - [`src/pipelines/`](src/pipelines/): orchestration for CLI workflows.
 - [`configs/`](configs/): runtime YAML configs.
 - [`docs/`](docs/README.md): user docs, plans, surveys, and terminology.

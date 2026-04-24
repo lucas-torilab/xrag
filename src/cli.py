@@ -228,6 +228,7 @@ def indexing_command(
         input_path=input_path,
         embedding_config=parsed_config.embedding,
         vector_store_config=parsed_config.vector_store,
+        enrichment_config=parsed_config.enrichment,
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))

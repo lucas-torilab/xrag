@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_enrichment_preview_and_show_scripts(tmp_path: Path) -> None:
+    """Preview table-context enrichment and inspect the saved output."""
+    chunks = [
+        {
+            "chunk_id": "text-1",
+            "chunk_type": "text",
+            "content": "Revenue increased year over year.",
+            "heading_path": ["Results of Operations"],
+            "page_number": 10,
+        },
+        {
+            "chunk_id": "table-1",
+            "chunk_type": "table",
+            "content": "Net revenue | 100",
+            "table_text": "Net revenue | 100",
+            "heading_path": ["Results of Operations"],
+            "page_number": 10,
+        },
+    ]
+    chunk_dir = tmp_path / "chunked"
+    chunk_dir.mkdir()
+    input_path = chunk_dir / "chunks.json"
+    input_path.write_text(json.dumps(chunks))
+
+    config_path = tmp_path / "enrichment.yml"
+    config_path.write_text(
+        """
+pipeline:
+  name: test-enrichment
+  mode: full
+  artifact_dir: data/artifacts
+
+sources:
+  - path: "data/raw/AMD_2022_10K.pdf"
+    doc_id: AMD_2022_10K
+
+parser:
+  provider: unstructured
+  options: {}
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}
+
+enrichment:
+  pipeline:
+    - table_context
+  options:
+    table_context:
+      table_context_size: 64
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: chroma
+  options:
+    collection_name: test
+    persist_directory: data/chroma_db
+"""
+    )
+
+    preview = subprocess.run(
+        [
+            sys.executable,
+            "scripts/enrichment/preview.py",
+            "--input",
+            str(input_path),
+            "--config",
+            str(config_path),
+        ],
+        cwd=Path.cwd(),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    preview_payload = json.loads(preview.stdout)
+    output_path = Path(preview_payload["output_path"])
+    assert output_path.exists()
+
+    enriched = json.loads(output_path.read_text())
+    table_chunk = next(chunk for chunk in enriched if chunk["chunk_id"] == "table-1")
+    assert table_chunk["pre_text"] == "Revenue increased year over year."
+    assert "content_with_weight" in table_chunk
+
+    show = subprocess.run(
+        [
+            sys.executable,
+            "scripts/enrichment/show_chunks.py",
+            "--input",
+            str(output_path),
+            "--feature",
+            "table_context",
+            "--chunk-type",
+            "table",
+            "--limit",
+            "1",
+        ],
+        cwd=Path.cwd(),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    show_payload = json.loads(show.stdout)
+    assert len(show_payload) == 1
+    assert show_payload[0]["chunk_id"] == "table-1"
+    assert "content_with_weight" in show_payload[0]

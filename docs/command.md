@@ -338,9 +338,56 @@ uv run python -m src.cli indexing \
 
 Behavior:
 
-- reads chunks.json, embeds all chunk content, stores in vector DB
+- reads `chunks.json`, optionally runs an ordered enrichment pipeline, embeds chunk retrieval text, and stores chunks in the vector DB
 - requires `embedding` and `vector_store` sections in the YAML config
+- optional `enrichment` section runs before embedding
 - current providers: OpenAI embeddings + ChromaDB
+
+Supported enrichment steps today:
+
+- `table_context`: RAGFlow-style table context augmentation; writes `content_with_weight` for table chunks using nearby text
+- `auto_keywords`: RAGFlow-style keyword extraction; writes `important_kwd` and `important_tks`
+- `auto_questions`: RAGFlow-style question generation; writes `question_kwd` and `question_tks`
+
+Example:
+
+```yaml
+enrichment:
+  pipeline:
+    - table_context
+    - auto_keywords
+    - auto_questions
+  options:
+    table_context:
+      table_context_size: 64
+    auto_keywords:
+      model: gpt-4.1-mini
+      topn: 3
+    auto_questions:
+      model: gpt-4.1-mini
+      topn: 3
+```
+
+Prebuilt enrichment configs:
+
+- `configs/enrichment/table-context.yml`
+- `configs/enrichment/auto-keywords.yml`
+- `configs/enrichment/auto-questions.yml`
+- `configs/enrichment/all.yml`
+
+To inspect enrichment output without embedding:
+
+```bash
+uv run python scripts/enrichment/preview.py \
+  --input data/artifacts/ir_document/chunked/chunks.json \
+  --config configs/enrichment/table-context.yml
+
+uv run python scripts/enrichment/show_chunks.py \
+  --input data/artifacts/ir_document/enriched/table-context.json \
+  --feature table_context \
+  --chunk-type table \
+  --limit 5
+```
 
 ## `query`
 

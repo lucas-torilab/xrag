@@ -56,8 +56,14 @@ def test_chroma_stores_metadata() -> None:
             "content": "Test content",
             "doc_id": "doc1",
             "chunk_type": "table",
+            "chunk_strategy": "section_table",
             "page_number": 5,
             "heading_path": ["Section A", "Subsection B"],
+            "content_with_weight": "Section A\n\nTable context",
+            "important_kwd": ["cash", "assets"],
+            "important_tks": "cash assets",
+            "question_kwd": ["What was cash?"],
+            "question_tks": "what was cash",
         },
     ]
     embeddings = [[1.0, 0.0]]
@@ -68,8 +74,14 @@ def test_chroma_stores_metadata() -> None:
     assert len(results) == 1
     assert results[0]["doc_id"] == "doc1"
     assert results[0]["chunk_type"] == "table"
+    assert results[0]["chunk_strategy"] == "section_table"
     assert results[0]["page_number"] == 5
     assert results[0]["heading_path"] == ["Section A", "Subsection B"]
+    assert results[0]["content_with_weight"] == "Section A\n\nTable context"
+    assert results[0]["important_kwd"] == ["cash", "assets"]
+    assert results[0]["important_tks"] == "cash assets"
+    assert results[0]["question_kwd"] == ["What was cash?"]
+    assert results[0]["question_tks"] == "what was cash"
 
 
 def test_chroma_upsert_deduplicates() -> None:

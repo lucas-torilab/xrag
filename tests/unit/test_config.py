@@ -19,6 +19,47 @@ def test_load_config_parses_baseline_config() -> None:
     assert config.sources[0].doc_id == "avatar_comments_doc"
     assert config.preprocess.steps.merge_table_columns is False
     assert config.chunker.provider == "section_table"
+    assert config.enrichment.pipeline == []
+
+
+def test_load_config_parses_enrichment_config(tmp_path: Path) -> None:
+    """Load app config with enrichment settings."""
+    config_path = tmp_path / "rag.yml"
+    config_path.write_text(
+        """
+pipeline:
+  name: rag
+  mode: full
+  artifact_dir: data/artifacts
+sources:
+  - path: data/raw/example.pdf
+    doc_id: example
+parser:
+  provider: unstructured
+  options: {}
+enrichment:
+  pipeline:
+    - table_context
+    - auto_keywords
+  options:
+    table_context:
+      table_context_size: 64
+    auto_keywords:
+      topn: 5
+embedding:
+  provider: openai
+  options: {}
+vector_store:
+  provider: chroma
+  options: {}
+""".strip()
+    )
+
+    config = load_config(config_path)
+
+    assert config.enrichment.pipeline == ["table_context", "auto_keywords"]
+    assert config.enrichment.options["table_context"]["table_context_size"] == 64
+    assert config.enrichment.options["auto_keywords"]["topn"] == 5
 
 
 def test_load_preprocess_config_supports_standalone_yaml(tmp_path: Path) -> None:
@@ -59,6 +100,7 @@ options:
 
 def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail validation when Unstructured is configured without an API key."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
     monkeypatch.setattr(
         "src.config.validator.get_settings",
         lambda: SimpleNamespace(unstructured_api_key=None),
@@ -72,6 +114,7 @@ def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.Monke
 
 def test_validate_config_accepts_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pass validation when the Unstructured API key is present."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
     monkeypatch.setattr(
         "src.config.validator.get_settings",
         lambda: SimpleNamespace(unstructured_api_key="test-key"),

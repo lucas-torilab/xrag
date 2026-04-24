@@ -23,6 +23,10 @@ chunker:
   provider: section_table
   options: {}
 
+enrichment:
+  pipeline: []
+  options: {}
+
 embedding:
   provider: openai
   options:

@@ -67,15 +67,24 @@ Runs **after** chunking, **before** embedding. Each enricher returns enriched ch
 | RAG tokenizer (EN + ZH + fine-grained) | ⬜ | `enrichment/tokenizer.py` |
 | Term weighting (IDF) | ⬜ | `enrichment/term_weight.py` |
 | Synonym expansion | ⬜ | `enrichment/synonym.py` (shared with query-side) |
-| Auto-keyword extraction (LLM) | ⬜ | `enrichment/auto_keywords.py` |
-| Auto-question generation (LLM) | ⬜ | `enrichment/auto_questions.py` |
+| Auto-keyword extraction (LLM) | ✅ | `enrichment/auto_keywords.py` |
+| Auto-question generation (LLM) | ✅ | `enrichment/auto_questions.py` |
 | Arabic / RTL normalization | ⬜ | `enrichment/normalize.py` |
 | Metadata extraction | ⬜ | `enrichment/metadata.py` |
 | Tag / label extraction | ⬜ | `enrichment/tag.py` |
-| Table-context augmentation | ✅ (partial in `section_table.py`) | consolidate into `enrichment/table_context.py` |
+| Table-context augmentation | ✅ | `enrichment/table_context.py` |
 | Image-context augmentation | ⬜ | `enrichment/image_context.py` |
 
 Expose as an ordered pipeline via config (`enrichment.pipeline: [normalize, tokenizer, term_weight, auto_keywords, ...]`).
+
+Current repo status:
+
+- `src/core/enrichment/` exists and is wired into `indexing`.
+- Implemented steps follow local RAGFlow sources for `table_context`, `auto_keywords`, and `auto_questions`.
+- The repo preserves RAGFlow-compatible enrichment fields: `content_with_weight`, `important_kwd`, `important_tks`, `question_kwd`, and `question_tks`.
+- Runnable scenario configs live under `configs/enrichment/`.
+- `scripts/enrichment/preview.py` and `scripts/enrichment/show_chunks.py` provide artifact-first inspection of enrichment output without requiring embedding or vector-store writes.
+- Query-side fulltext weighting for these fields is not ported yet; current retrieval uses enriched `content_with_weight` where available.
 
 ### I.5 Embedding Providers (subsystem: `src/core/embedding/`)
 
