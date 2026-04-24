@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from src.config.models import ProviderConfig
+from src.config.settings import get_settings
 from src.core.vector_store.base import BaseVectorStore
 from src.core.vector_store.chroma import ChromaVectorStore
+from src.core.vector_store.qdrant import QdrantVectorStore
 
 
 def build_vector_store(config: ProviderConfig) -> BaseVectorStore:
@@ -18,5 +20,15 @@ def build_vector_store(config: ProviderConfig) -> BaseVectorStore:
         return ChromaVectorStore(
             collection_name=config.options.get("collection_name", "default"),
             persist_directory=config.options.get("persist_directory"),
+        )
+    if config.provider == "qdrant":
+        settings = get_settings()
+        return QdrantVectorStore(
+            collection_name=config.options.get("collection_name", "default"),
+            url=settings.qdrant_url,
+            api_key=settings.qdrant_api_key,
+            path=config.options.get("path"),
+            prefer_grpc=config.options.get("prefer_grpc", False),
+            distance=config.options.get("distance", "cosine"),
         )
     raise ValueError(f"unsupported vector store provider: {config.provider}")

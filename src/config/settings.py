@@ -37,6 +37,18 @@ class Settings(BaseSettings):
         default=None,
         description="API key for Cohere services (rerank-v3 family).",
     )
+    qdrant_url: str | None = Field(
+        default=None,
+        description=(
+            "URL for a remote Qdrant instance (e.g. http://localhost:6333 "
+            "or https://xyz.cloud.qdrant.io:6333). Used when the vector store "
+            "provider is qdrant and no url is given in config options."
+        ),
+    )
+    qdrant_api_key: str | None = Field(
+        default=None,
+        description="API key for Qdrant Cloud (paired with qdrant_url).",
+    )
 
     # --- Tracing ---
 

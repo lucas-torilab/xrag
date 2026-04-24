@@ -5,6 +5,7 @@ import pytest
 from src.config.models import ProviderConfig
 from src.core.vector_store.chroma import ChromaVectorStore
 from src.core.vector_store.factory import build_vector_store
+from src.core.vector_store.qdrant import QdrantVectorStore
 
 
 def test_build_vector_store_raises_on_unsupported_provider() -> None:
@@ -97,3 +98,117 @@ def test_chroma_upsert_deduplicates() -> None:
     results = vs.query([1.0, 0.0], top_k=10, options={})
     assert len(results) == 1
     assert results[0]["content"] == "updated"
+
+
+def test_build_vector_store_qdrant_in_memory() -> None:
+    """Build Qdrant vector store in in-memory mode."""
+    vs = build_vector_store(
+        ProviderConfig(
+            provider="qdrant",
+            options={"collection_name": "test_qdrant_factory", "path": ":memory:"},
+        )
+    )
+    assert isinstance(vs, QdrantVectorStore)
+
+
+def test_qdrant_add_and_query() -> None:
+    """Store chunks and retrieve by vector similarity from Qdrant."""
+    vs = QdrantVectorStore(collection_name="test_qdrant_add_query", path=":memory:")
+
+    chunks = [
+        {"chunk_id": "c1", "content": "Revenue was $10M", "doc_id": "doc1", "chunk_type": "text"},
+        {"chunk_id": "c2", "content": "Expenses were $5M", "doc_id": "doc1", "chunk_type": "text"},
+        {"chunk_id": "c3", "content": "Net income $5M", "doc_id": "doc1", "chunk_type": "text"},
+    ]
+    embeddings = [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.5, 0.5, 0.0],
+    ]
+
+    stored = vs.add_chunks(chunks, embeddings, {})
+    assert stored == 3
+
+    results = vs.query([1.0, 0.0, 0.0], top_k=2, options={})
+    assert len(results) == 2
+    assert results[0]["chunk_id"] == "c1"
+    assert "score" in results[0]
+    assert results[0]["score"] >= results[1]["score"]
+
+
+def test_qdrant_stores_metadata() -> None:
+    """Chunk metadata is preserved through Qdrant store and query."""
+    vs = QdrantVectorStore(collection_name="test_qdrant_metadata", path=":memory:")
+
+    chunks = [
+        {
+            "chunk_id": "m1",
+            "content": "Test content",
+            "doc_id": "doc1",
+            "chunk_type": "table",
+            "chunk_strategy": "section_table",
+            "page_number": 5,
+            "heading_path": ["Section A", "Subsection B"],
+            "content_with_weight": "Section A\n\nTable context",
+            "important_kwd": ["cash", "assets"],
+            "important_tks": "cash assets",
+            "question_kwd": ["What was cash?"],
+            "question_tks": "what was cash",
+        },
+    ]
+    embeddings = [[1.0, 0.0]]
+
+    vs.add_chunks(chunks, embeddings, {})
+    results = vs.query([1.0, 0.0], top_k=1, options={})
+
+    assert len(results) == 1
+    assert results[0]["doc_id"] == "doc1"
+    assert results[0]["chunk_type"] == "table"
+    assert results[0]["chunk_strategy"] == "section_table"
+    assert results[0]["page_number"] == 5
+    assert results[0]["heading_path"] == ["Section A", "Subsection B"]
+    assert results[0]["content_with_weight"] == "Section A\n\nTable context"
+    assert results[0]["important_kwd"] == ["cash", "assets"]
+    assert results[0]["important_tks"] == "cash assets"
+    assert results[0]["question_kwd"] == ["What was cash?"]
+    assert results[0]["question_tks"] == "what was cash"
+
+
+def test_qdrant_upsert_deduplicates() -> None:
+    """Upserting the same chunk_id in Qdrant updates rather than duplicates."""
+    vs = QdrantVectorStore(collection_name="test_qdrant_upsert", path=":memory:")
+
+    chunks = [{"chunk_id": "u1", "content": "original"}]
+    vs.add_chunks(chunks, [[1.0, 0.0]], {})
+
+    chunks_updated = [{"chunk_id": "u1", "content": "updated"}]
+    vs.add_chunks(chunks_updated, [[1.0, 0.0]], {})
+
+    results = vs.query([1.0, 0.0], top_k=10, options={})
+    assert len(results) == 1
+    assert results[0]["content"] == "updated"
+
+
+def test_qdrant_get_all() -> None:
+    """Qdrant get_all returns all stored chunks without embeddings."""
+    vs = QdrantVectorStore(collection_name="test_qdrant_get_all", path=":memory:")
+
+    chunks = [
+        {"chunk_id": "g1", "content": "one", "doc_id": "d"},
+        {"chunk_id": "g2", "content": "two", "doc_id": "d"},
+    ]
+    vs.add_chunks(chunks, [[1.0, 0.0], [0.0, 1.0]], {})
+
+    stored = vs.get_all()
+    assert {c["chunk_id"] for c in stored} == {"g1", "g2"}
+    assert all("content" in c for c in stored)
+
+
+def test_qdrant_rejects_unknown_distance() -> None:
+    """Unknown distance metric raises a clear error."""
+    with pytest.raises(ValueError, match="unsupported qdrant distance metric"):
+        QdrantVectorStore(
+            collection_name="test_qdrant_bad_dist",
+            path=":memory:",
+            distance="manhalanobis",
+        )
