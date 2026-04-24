@@ -111,6 +111,13 @@ uv run python scripts/enrichment/show_chunks.py \
   --feature table_context \
   --chunk-type table \
   --limit 5
+
+scripts/enrichment/run.sh \
+  configs/enrichment/table-context.yml \
+  data/artifacts/ir_document/chunked/chunks.json \
+  table_context \
+  table \
+  5
 ```
 
 ## Key Defaults
