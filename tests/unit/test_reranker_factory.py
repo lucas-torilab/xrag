@@ -40,3 +40,42 @@ def test_build_reranker_unknown_provider_raises() -> None:
 
     with pytest.raises(ValueError, match="unsupported reranker provider"):
         build_reranker(ProviderConfig(provider="mystery", options={}))
+
+
+def test_build_reranker_bedrock_cohere_uses_settings_region_as_fallback() -> None:
+    """Factory falls back to AWS_REGION from settings when options omits region."""
+    from src.core.reranker.factory import build_reranker
+
+    with patch("src.core.reranker.factory.get_settings") as mock_get_settings, \
+         patch("boto3.client") as mock_boto3_client:
+        mock_settings = mock_get_settings.return_value
+        mock_settings.aws_region = "ap-northeast-1"
+        mock_settings.aws_access_key_id = None
+        mock_settings.aws_secret_access_key = None
+        mock_settings.aws_session_token = None
+        build_reranker(
+            ProviderConfig(provider="aws_bedrock_cohere", options={})
+        )
+    _, kwargs = mock_boto3_client.call_args
+    assert kwargs["region_name"] == "ap-northeast-1"
+
+
+def test_build_reranker_bedrock_cohere_options_region_overrides_settings() -> None:
+    """options.region wins over AWS_REGION when both are set."""
+    from src.core.reranker.factory import build_reranker
+
+    with patch("src.core.reranker.factory.get_settings") as mock_get_settings, \
+         patch("boto3.client") as mock_boto3_client:
+        mock_settings = mock_get_settings.return_value
+        mock_settings.aws_region = "ap-northeast-1"
+        mock_settings.aws_access_key_id = None
+        mock_settings.aws_secret_access_key = None
+        mock_settings.aws_session_token = None
+        build_reranker(
+            ProviderConfig(
+                provider="aws_bedrock_cohere",
+                options={"region": "us-west-2"},
+            )
+        )
+    _, kwargs = mock_boto3_client.call_args
+    assert kwargs["region_name"] == "us-west-2"

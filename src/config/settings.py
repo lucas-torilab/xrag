@@ -50,6 +50,31 @@ class Settings(BaseSettings):
         description="API key for Qdrant Cloud (paired with qdrant_url).",
     )
 
+    # --- AWS (Bedrock reranker, etc.) ---
+
+    aws_access_key_id: str | None = Field(
+        default=None,
+        description=(
+            "AWS access key ID. Leave unset to defer to the boto3 default credential "
+            "chain (IAM role, shared config, instance metadata)."
+        ),
+    )
+    aws_secret_access_key: str | None = Field(
+        default=None,
+        description="AWS secret access key. Paired with AWS_ACCESS_KEY_ID.",
+    )
+    aws_session_token: str | None = Field(
+        default=None,
+        description="Optional AWS session token for temporary credentials.",
+    )
+    aws_region: str | None = Field(
+        default=None,
+        description=(
+            "AWS region (e.g. us-west-2). Used as the default for Bedrock clients "
+            "when no per-provider region is configured."
+        ),
+    )
+
     # --- Tracing ---
 
     langsmith_api_key: str | None = Field(
