@@ -202,16 +202,27 @@ def run_eval_pipeline(
         for rec in eval_records:
             fh.write(json.dumps(rec) + "\n")
 
+    evaluation_config = config.evaluation or ProviderConfig(provider="ragas", options={})
+    evaluation_options = evaluation_config.options
+
     _log("=== RAGAS Scoring ===")
+    metric_names = evaluation_options.get("metrics") or ["faithfulness", "answer_relevancy"]
+    _log(
+        f"Evaluator: {evaluation_config.provider} "
+        f"(metrics={metric_names}, "
+        f"workers={evaluation_options.get('max_workers', 16)}, "
+        f"judge={evaluation_options.get('judge_model', 'gpt-4o-mini')})"
+    )
     t_ragas = time.time()
-    evaluator = build_evaluator(ProviderConfig(provider="ragas", options={}))
-    eval_output = evaluator.evaluate(eval_records, {})
+    evaluator = build_evaluator(evaluation_config)
+    eval_output = evaluator.evaluate(eval_records, evaluation_options)
     ragas_elapsed = time.time() - t_ragas
     _log(f"RAGAS completed in {ragas_elapsed:.1f}s")
 
     scores: dict[str, float] = dict(eval_output.get("scores", {}))
     scores.update(_aggregate_deterministic_metrics(eval_records))
     scores.update(_aggregate_latency_metrics(eval_records))
+    scores["latency.ragas_s"] = round(ragas_elapsed, 1)
     eval_output["scores"] = scores
 
     # Save aggregate results
@@ -360,6 +371,8 @@ def _build_config_snapshot(
         ),
         "generation": (config.generation.provider if config.generation else "openai"),
         "generation_options": (config.generation.options if config.generation else {}),
+        "evaluation": (config.evaluation.provider if config.evaluation else "ragas"),
+        "evaluation_options": (config.evaluation.options if config.evaluation else {}),
         "eval_dataset": eval_dataset_config.provider,
         "eval_dataset_options": eval_dataset_config.options,
     }

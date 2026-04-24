@@ -43,3 +43,12 @@ generation:
   options:
     model: gpt-4o
     temperature: 0.1
+
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4o-mini
+    metrics: [faithfulness, answer_relevancy]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3

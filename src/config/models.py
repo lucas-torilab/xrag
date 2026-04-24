@@ -106,6 +106,7 @@ class AppConfig(BaseModel):
     vector_store: ProviderConfig | None = None
     retrieval: RetrievalConfig | None = None
     generation: ProviderConfig | None = None
+    evaluation: ProviderConfig | None = None
     tracing: ProviderConfig | None = None
 
 
