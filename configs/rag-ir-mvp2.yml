@@ -1,0 +1,78 @@
+# =============================================================================
+# MVP 2 — MVP 1 + RAGFlow-style indexing infrastructure + Qdrant
+#
+# Same chunker, retriever, and LLM as MVP 1 (section_table + hybrid k=10 + mini).
+# Difference: indexing skips parent chunks, prepends heading for embedding,
+# uses table_text_markdown at generation time, persists rich metadata via Qdrant.
+#
+# See docs/sub-plans/ragflow-indexing-mvp2-plan.md for the full design.
+# =============================================================================
+
+pipeline:
+  name: rag-ir-mvp2
+  mode: full
+  artifact_dir: data/artifacts
+
+sources:
+  - path: "data/artifacts/ir_document/raw/Pj AVATAR_F page (260205)-with comments.docx"
+    doc_id: avatar_comments_doc
+
+parser:
+  provider: unstructured
+  options:
+    mode: on_demand_job
+    template_id: hi_res_partition
+    poll_interval_seconds: 5
+    save_raw_output: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: qdrant
+  options:
+    collection_name: avatar_comments_doc_mvp2
+    path: data/qdrant_db
+    distance: cosine
+
+retrieval:
+  provider: hybrid
+  options:
+    top_k: 10
+    bm25_candidates: 50
+    vector_candidates: 50
+    rrf_k: 60
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-mini
+    temperature: 0.1
+
+# RAGAS defaults skip context_precision (per-context LLM call, scales with top_k).
+# Deterministic retrieval_hit/recall cover the same signal for free when evidence
+# chunks are known. Enable it explicitly if needed.
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4o-mini
+    metrics: [faithfulness, answer_relevancy]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3
+
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    session: rag-ir-mvp2
