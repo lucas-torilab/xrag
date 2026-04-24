@@ -7,9 +7,13 @@ from src.config.models import AppConfig, RetrievalConfig
 from src.core.common.ids import new_run_id
 from src.core.reranker.base import BaseReranker
 from src.core.retrieval.base import BaseRetriever
+from src.core.retrieval.dedup import dedup_by_family
 
 DEFAULT_RERANKER_CANDIDATES = 30
 DEFAULT_TOP_K = 5
+# When dedup_family is on, over-fetch by this factor so dedup has candidates
+# to drop into the final top_k slot without silently shrinking the result.
+DEDUP_OVERFETCH = 2
 
 
 def resolve_output_dir(config: AppConfig, output_dir: Path | None) -> tuple[str, Path]:
@@ -83,7 +87,12 @@ def run_retrieval(
     query: str,
     retrieval_config: RetrievalConfig,
 ) -> list[dict[str, Any]]:
-    """Run retrieve + optional rerank and return the final chunks.
+    """Run retrieve + optional family dedup + optional rerank.
+
+    When ``retrieval.options.dedup_family`` is true, the post-RRF
+    candidate set has parent/child near-duplicates removed before the
+    reranker sees them (or before we return in the no-reranker path).
+    See ``docs/sub-plans/retrieval-quality-fixes.md`` F5.
 
     When ``reranker`` is None this is equivalent to ``retriever.retrieve()``
     with the user's configured options. When a reranker is present the
@@ -91,8 +100,21 @@ def run_retrieval(
     the final ``top_k``.
     """
     retrieve_top_k, final_top_k = resolve_retrieve_top_k(retrieval_config)
+    dedup_family = bool(retrieval_config.options.get("dedup_family", False))
+
     if reranker is None:
-        return retriever.retrieve(query, retrieval_config.options)
+        if not dedup_family:
+            return retriever.retrieve(query, retrieval_config.options)
+        # Over-fetch so dedup does not silently shrink the result set.
+        retrieve_opts = {
+            **retrieval_config.options,
+            "top_k": retrieve_top_k * DEDUP_OVERFETCH,
+        }
+        candidates = retriever.retrieve(query, retrieve_opts)
+        return dedup_by_family(candidates, top_k=retrieve_top_k)
+
     retrieve_opts = {**retrieval_config.options, "top_k": retrieve_top_k}
     chunks = retriever.retrieve(query, retrieve_opts)
+    if dedup_family:
+        chunks = dedup_by_family(chunks, top_k=retrieve_top_k)
     return reranker.rerank(query, chunks, {"top_k": final_top_k})
