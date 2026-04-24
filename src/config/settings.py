@@ -104,6 +104,18 @@ class Settings(BaseSettings):
 
     # --- Indexing pipeline ---
 
+    exclude_parents_from_index: bool = Field(
+        default=False,
+        description=(
+            "Skip parent chunks (those with non-empty child_chunk_ids) when "
+            "embedding and storing to the vector store. Mirrors RAGFlow's "
+            "available_int=0 pattern — parents remain in chunks.json for "
+            "context expansion but do not compete with child chunks in top-k. "
+            "Default False: for our section_table chunker, parents are 1500-char "
+            "content summaries (not just headings) and useful to keep indexed. "
+            "Set True when using chunkers that produce oversized parents."
+        ),
+    )
     embed_batch_size: int = Field(
         default=100,
         description=(

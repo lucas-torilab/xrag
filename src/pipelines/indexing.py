@@ -20,6 +20,37 @@ from src.pipelines.helpers import flatten_chunks
 logger = logging.getLogger(__name__)
 
 
+def _is_parent(chunk: dict[str, Any]) -> bool:
+    """Return True if a chunk has children — i.e. it's a parent section root.
+
+    RAGFlow's upstream skips vectors for parents (`available_int=0`) and serves
+    them only as context expansion for child hits. We mirror that by excluding
+    parents from the embed + vector-store path; the parent metadata remains in
+    the chunks.json artifact for callers that need it.
+    """
+    child_ids = chunk.get("child_chunk_ids")
+    return isinstance(child_ids, list) and len(child_ids) > 0
+
+
+def _build_embed_text(chunk: dict[str, Any]) -> str:
+    """Build the string passed to the embedding model for one chunk.
+
+    Policy (tuned against the IR benchmark — see docs/BENCHMARK.md):
+    - Prefer ``question_kwd`` if present (RAGFlow-exact: auto-generated
+      questions replace content for embedding)
+    - Otherwise use ``content_with_weight`` if set (post-enrichment)
+    - Otherwise use raw ``content`` (includes heading, wrapped table
+      context, etc. — the chunker already prepared a good embedding text)
+
+    Heading prepend was tested and REVERTED: it diluted short chunks and
+    hurt multi_hop faithfulness. The chunker's own ``content`` field
+    already includes heading context where useful.
+    """
+    if chunk.get("question_kwd"):
+        return "\n".join(chunk["question_kwd"])
+    return chunk.get("content_with_weight") or chunk.get("content", "")
+
+
 def run_indexing_pipeline(
     input_path: Path,
     embedding_config: ProviderConfig,
@@ -42,12 +73,25 @@ def run_indexing_pipeline(
     if enrichment_config is not None and enrichment_config.pipeline:
         chunks = run_enrichment_pipeline(chunks, enrichment_config)
 
+    settings = get_settings()
+
+    # Exclude parent chunks from the vector store — RAGFlow's available_int=0
+    # pattern. Parents remain in the chunks.json artifact for context expansion.
+    if settings.exclude_parents_from_index:
+        chunks_for_vector = [c for c in chunks if not _is_parent(c)]
+        skipped = len(chunks) - len(chunks_for_vector)
+        if skipped:
+            logger.info(
+                "Excluding %d parent chunks from index (%d → %d)",
+                skipped, len(chunks), len(chunks_for_vector),
+            )
+    else:
+        chunks_for_vector = chunks
+
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vector_store_config)
 
-    texts = [chunk.get("content_with_weight", chunk.get("content", "")) for chunk in chunks]
-
-    settings = get_settings()
+    texts = [_build_embed_text(chunk) for chunk in chunks_for_vector]
 
     with Progress(
         SpinnerColumn(),
@@ -60,7 +104,7 @@ def run_indexing_pipeline(
             embedding, texts, embedding_config, progress, settings.embed_batch_size
         )
         _store_with_progress(
-            vector_store, chunks, embeddings, vector_store_config, progress,
+            vector_store, chunks_for_vector, embeddings, vector_store_config, progress,
             settings.store_batch_size,
         )
 
@@ -68,7 +112,7 @@ def run_indexing_pipeline(
 
     return IndexingResult(
         input_path=str(input_path),
-        chunk_count=len(chunks),
+        chunk_count=len(chunks_for_vector),
         enrichment_steps=list(enrichment_config.pipeline) if enrichment_config is not None else [],
         embedding_provider=embedding_config.provider,
         vector_store_provider=vector_store_config.provider,
