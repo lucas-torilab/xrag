@@ -170,13 +170,48 @@ emit parent `section` chunks with `child_chunk_ids`, plus child `text` /
 `table` chunks with `parent_chunk_id`. See
 [`chunker.md`](chunker.md#parent-child-chunks).
 
+#### `exclude_parents_from_index`
+
 The follow-up decision is **which records to embed**. The
-`exclude_parents_from_index` setting in `src/config/settings.py` mirrors
-RAGFlow's `available_int=0` pattern: keep parents in `chunks.json` for
-context expansion, but skip them at embed-time so they don't compete with
-children in top-k. Default `False` for our section summaries (parents are
-useful 1500-char summaries), but flip to `True` for chunkers that produce
-oversized, heading-only parents.
+`exclude_parents_from_index` setting (in `src/config/settings.py` → env
+var `EXCLUDE_PARENTS_FROM_INDEX`) mirrors RAGFlow's `available_int=0`
+pattern: when `True`, parents stay in `chunks.json` but are skipped at
+embed-time, so only leaf chunks get vectors and compete in top-k.
+
+**What happens under each setting**
+
+| | `False` (default) | `True` |
+|---|---|---|
+| Embedded | all chunks (parents + children) | leaves only (`child_chunk_ids` empty) |
+| Vector store | every chunk gets a vector row | parents absent from the store |
+| `chunks.json` | unchanged | unchanged |
+| Retrieval_hit when testset evidence points at a parent | 1.0 (parent is findable) | 0.0 (parent missing from store) |
+| Embed API calls | N chunks | N − parent_count chunks |
+
+**Decision matrix by chunker**
+
+| Chunker | Recommendation | Why |
+|---|---|---|
+| `section_table` | **False** | Parent `content` is capped at 1500 chars (`section_content_max_chars`). Parents here are first-class content summaries, not bloat, and often answer section-level questions directly. Benchmark row 06 (MVP 1): `fa=0.915, recall=1.000`. |
+| `section_token` (RAGFlow-port) | **True** | Parents are uncapped and routinely exceed 3000 chars (observed max 4193 on the AVATAR doc; 18 of 74 parents > 1500). Long parents with mixed topics dilute embeddings and pollute top-k. Flipping this is what closes the ragflow `fa=0.87 → 0.92+` gap. |
+| `title_hierarchy` | **depends** | Benchmark first. If your document's title structure produces coherent mid-size parents, leave `False`; if it produces whole-section kitchen-sink parents, set `True`. |
+
+**Decision matrix by scenario**
+
+| Scenario | Recommendation | Why |
+|---|---|---|
+| Evaluating against an existing testset | **Keep `False`** | Our LLM-generated IR testset references parents as evidence in ~22% of questions (verified on `ir_document/eval-llm/testset.jsonl`). Setting `True` drops recall from 1.000 → 0.778 on this testset not because retrieval got worse, but because the target chunks vanished from the store. Regenerate the testset against leaf-only chunks before flipping the flag. |
+| Production retrieval, flat top-k, short queries | **Try `True`** | Removes duplicate parent hits (parent content is already in the concatenated children). Saves ~40–50% of embedding API cost at indexing time. |
+| Section-level queries ("what does chapter 3 cover") | **Keep `False`** | Parents are the natural retrieval unit for these; dropping them forces the retriever to reconstruct the section from children. |
+| Hierarchical / auto-merging retrieval | **Keep `False`, but store parents separately** | Ideal pattern mirrors RAGFlow exactly: store parents with a "hidden" flag and use them only for post-retrieval context expansion. We don't have the expansion step implemented, so `False` + flat retrieval is the pragmatic stance today. |
+| Cost-sensitive reindex of large corpora (SEC 10-Ks, etc.) | **Try `True`** | Halves the bill if your chunker's parents duplicate child content. Measure recall on a representative testset before committing. |
+
+**How to benchmark the flip**
+
+1. Save the current collection (Qdrant: different `collection_name`; Chroma: different `persist_directory`).
+2. Re-index the same `chunks.json` with the flag flipped.
+3. Run the same testset through `scripts/eval/` and compare in `docs/BENCHMARK.md`.
+4. Look specifically at `deterministic.retrieval_recall`, `faithfulness`, and `latency.retrieval_ms.p95` — the first reveals testset compatibility issues, the second reveals whether parent pollution was actually hurting the LLM, and the third reveals corpus-size savings.
 
 ### Decoupled search / retrieve (two-stage)
 

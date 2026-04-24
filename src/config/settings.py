@@ -111,9 +111,17 @@ class Settings(BaseSettings):
             "embedding and storing to the vector store. Mirrors RAGFlow's "
             "available_int=0 pattern — parents remain in chunks.json for "
             "context expansion but do not compete with child chunks in top-k. "
-            "Default False: for our section_table chunker, parents are 1500-char "
-            "content summaries (not just headings) and useful to keep indexed. "
-            "Set True when using chunkers that produce oversized parents."
+            "See docs/indexing.md#exclude_parents_from_index for a full "
+            "decision matrix.\n"
+            "\n"
+            "Defaults to False. Choose True when: (a) your chunker produces "
+            "parents > ~1500 chars or parents whose content is a concatenation "
+            "of their children (e.g. section_token with default options), or "
+            "(b) your testset references only leaf chunks. Choose False when: "
+            "(a) your chunker caps parents (e.g. section_table at 1500 chars), "
+            "(b) your testset may reference parents as evidence, or (c) your "
+            "queries are section-level and parents are the natural retrieval "
+            "unit."
         ),
     )
     embed_batch_size: int = Field(
