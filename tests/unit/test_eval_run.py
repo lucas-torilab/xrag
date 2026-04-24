@@ -11,8 +11,10 @@ from src.core.eval_dataset.factory import build_eval_dataset
 from src.core.eval_dataset.financebench import FinanceBenchDataset
 from src.core.eval_dataset.testset import TestsetDataset
 from src.pipelines.eval_run import (
+    _aggregate_deterministic_metrics,
     _compute_deterministic_metrics,
     _extract_number,
+    _family_key,
     _numeric_match,
 )
 
@@ -244,3 +246,94 @@ def test_numeric_match_accepts_multiple_numbers() -> None:
     """Numeric match finds gold value among multiple numbers in answer."""
     assert _numeric_match("$100", "Revenue was $50 and expenses $100.") == 1.0
     assert _numeric_match("$100", "Revenue was $50.") == 0.0
+
+
+# --- Rank-aware retrieval metrics (M1, M2, M3) ---
+
+
+def test_first_evidence_rank_and_mrr_at_rank_1() -> None:
+    """Evidence at rank 1 gives MRR=1.0 and first_evidence_rank=1."""
+    q = EvalQuestion(
+        question_id="q1",
+        question="Q?",
+        ground_truth="a",
+        evidence_chunk_ids=["c1"],
+    )
+    metrics = _compute_deterministic_metrics(q, "a", ["c1", "c2", "c3"])
+    assert metrics["first_evidence_rank"] == 1
+    assert metrics["mrr_at_10"] == 1.0
+
+
+def test_first_evidence_rank_buried_at_rank_8() -> None:
+    """Trace-2 shape: primary source at rank 8 → MRR=0.125."""
+    q = EvalQuestion(
+        question_id="q1",
+        question="Q?",
+        ground_truth="a",
+        evidence_chunk_ids=["c12"],
+    )
+    retrieved = ["c85", "c84", "c106", "c105", "c108", "c6", "c103", "c12", "c87", "c86"]
+    metrics = _compute_deterministic_metrics(q, "a", retrieved)
+    assert metrics["first_evidence_rank"] == 8
+    assert metrics["mrr_at_10"] == 0.125
+
+
+def test_first_evidence_rank_miss_is_none() -> None:
+    """No evidence retrieved → first_evidence_rank=None, mrr=0."""
+    q = EvalQuestion(
+        question_id="q1",
+        question="Q?",
+        ground_truth="a",
+        evidence_chunk_ids=["c1"],
+    )
+    metrics = _compute_deterministic_metrics(q, "a", ["c99", "c98"])
+    assert metrics["first_evidence_rank"] is None
+    assert metrics["mrr_at_10"] == 0.0
+
+
+def test_top_k_redundancy_parents_and_children() -> None:
+    """Family-keyed dedup: parent + child + orphan = 2 distinct in 3 slots."""
+    q = EvalQuestion(question_id="q1", question="Q?", ground_truth="a", evidence_chunk_ids=[])
+    # families: ["fam-A", "fam-A", "fam-B"] — 2 distinct families of 3 slots → 1 - 2/3
+    metrics = _compute_deterministic_metrics(
+        q, "a", ["c1", "c2", "c3"], retrieved_family_ids=["fam-A", "fam-A", "fam-B"]
+    )
+    assert round(metrics["top_k_redundancy"], 3) == round(1.0 - 2 / 3, 3)
+
+
+def test_top_k_redundancy_all_distinct() -> None:
+    """No duplicates → redundancy 0."""
+    q = EvalQuestion(question_id="q1", question="Q?", ground_truth="a", evidence_chunk_ids=[])
+    metrics = _compute_deterministic_metrics(
+        q, "a", ["c1", "c2"], retrieved_family_ids=["fam-A", "fam-B"]
+    )
+    assert metrics["top_k_redundancy"] == 0.0
+
+
+def test_family_key_uses_parent_id_when_present() -> None:
+    """Child chunks resolve to their parent's ID for family grouping."""
+    child = {"chunk_id": "doc:chunk:108", "parent_chunk_id": "doc:chunk:107"}
+    parent = {"chunk_id": "doc:chunk:107", "parent_chunk_id": None}
+    orphan = {"chunk_id": "doc:chunk:5"}
+    assert _family_key(child) == "doc:chunk:107"
+    assert _family_key(parent) == "doc:chunk:107"
+    assert _family_key(orphan) == "doc:chunk:5"
+
+
+def test_aggregate_rank_metric_reports_percentiles_not_mean() -> None:
+    """first_evidence_rank aggregates as p50/p95/mean, not a single mean."""
+    records = [
+        {"deterministic": {"first_evidence_rank": 1, "retrieval_hit": 1.0}},
+        {"deterministic": {"first_evidence_rank": 2, "retrieval_hit": 1.0}},
+        {"deterministic": {"first_evidence_rank": 8, "retrieval_hit": 1.0}},
+        {"deterministic": {"first_evidence_rank": None, "retrieval_hit": 0.0}},
+    ]
+    aggregated = _aggregate_deterministic_metrics(records)
+    # rank metric → percentile keys, mean key (over non-null ranks)
+    assert aggregated["deterministic.first_evidence_rank.p50"] == 2.0
+    # p95 of [1, 2, 8] with linear interp at idx 1.9 = 2 + 0.9 * 6 = 7.4
+    assert aggregated["deterministic.first_evidence_rank.p95"] == 7.4
+    # retrieval_hit stays as plain mean
+    assert aggregated["deterministic.retrieval_hit"] == 0.75
+    # No plain "first_evidence_rank" key — only the percentile ones
+    assert "deterministic.first_evidence_rank" not in aggregated

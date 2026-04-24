@@ -131,6 +131,7 @@ def run_eval_pipeline(
 
         contexts = [chunk.get("content", "") for chunk in retrieved]
         retrieved_ids = gen_result.get("context_chunk_ids", [])
+        retrieved_family_ids = [_family_key(chunk) for chunk in retrieved]
 
         record: dict[str, Any] = {
             "query": q.question,
@@ -138,6 +139,7 @@ def run_eval_pipeline(
             "contexts": contexts,
             "ground_truth": q.ground_truth,
             "retrieved_chunk_ids": retrieved_ids,
+            "retrieved_family_ids": retrieved_family_ids,
             "question_id": q.question_id,
             "doc_id": q.doc_id,
             "evidence_chunk_ids": q.evidence_chunk_ids,
@@ -149,7 +151,7 @@ def run_eval_pipeline(
             },
         }
         record["deterministic"] = _compute_deterministic_metrics(
-            q, gen_result["answer"], retrieved_ids
+            q, gen_result["answer"], retrieved_ids, retrieved_family_ids
         )
 
         ret_hit = record["deterministic"].get("retrieval_hit")
@@ -483,10 +485,24 @@ def _append_experiment(
     return str(experiments_log)
 
 
+def _family_key(chunk: dict[str, Any]) -> str:
+    """Group key that unifies a parent with its children for redundancy accounting.
+
+    Children map to their parent's chunk_id; standalone/parent chunks map to
+    their own chunk_id. Two retrieved chunks with the same family key are
+    redundant for top-k budget purposes.
+    """
+    parent_id = chunk.get("parent_chunk_id")
+    if parent_id:
+        return str(parent_id)
+    return str(chunk.get("chunk_id", ""))
+
+
 def _compute_deterministic_metrics(
     question: EvalQuestion,
     generated_answer: str,
     retrieved_chunk_ids: list[str],
+    retrieved_family_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Compute deterministic metrics when evidence is known.
 
@@ -494,6 +510,8 @@ def _compute_deterministic_metrics(
         question: The gold eval question.
         generated_answer: The RAG-generated answer.
         retrieved_chunk_ids: Chunk IDs retrieved for this question.
+        retrieved_family_ids: Per-position family group keys (from
+            ``_family_key``). Enables top-k redundancy accounting.
 
     Returns:
         Per-question deterministic metrics dict. Empty when no evidence is
@@ -506,6 +524,18 @@ def _compute_deterministic_metrics(
         hits = evidence_set & retrieved_set
         metrics["retrieval_hit"] = 1.0 if hits else 0.0
         metrics["retrieval_recall"] = len(hits) / len(evidence_set)
+
+        first_rank: int | None = None
+        for rank, chunk_id in enumerate(retrieved_chunk_ids, start=1):
+            if chunk_id in evidence_set:
+                first_rank = rank
+                break
+        metrics["first_evidence_rank"] = first_rank
+        metrics["mrr_at_10"] = (1.0 / first_rank) if first_rank else 0.0
+
+    if retrieved_family_ids:
+        distinct = len({fid for fid in retrieved_family_ids if fid})
+        metrics["top_k_redundancy"] = 1.0 - distinct / len(retrieved_family_ids)
 
     normalized_gold = _normalize_answer(question.ground_truth)
     normalized_pred = _normalize_answer(generated_answer)
@@ -520,8 +550,17 @@ def _compute_deterministic_metrics(
     return metrics
 
 
+_RANK_METRICS = {"first_evidence_rank"}
+
+
 def _aggregate_deterministic_metrics(records: list[dict[str, Any]]) -> dict[str, float]:
-    """Average deterministic metrics across records."""
+    """Average deterministic metrics across records.
+
+    Most metrics are averaged. Rank metrics (``first_evidence_rank``) are
+    reported as p50/p95 because the mean is misleading when tails blow up
+    (rank=10 on a few questions drags the "average" up but misses the
+    per-question shape).
+    """
     if not records:
         return {}
     keys: set[str] = set()
@@ -536,7 +575,13 @@ def _aggregate_deterministic_metrics(records: list[dict[str, Any]]) -> dict[str,
             if key in record.get("deterministic", {})
             and record["deterministic"][key] is not None
         ]
-        if values:
+        if not values:
+            continue
+        if key in _RANK_METRICS:
+            aggregated[f"deterministic.{key}.p50"] = round(statistics.median(values), 2)
+            aggregated[f"deterministic.{key}.p95"] = round(_percentile(values, 95), 2)
+            aggregated[f"deterministic.{key}.mean"] = round(statistics.mean(values), 2)
+        else:
             aggregated[f"deterministic.{key}"] = sum(values) / len(values)
     return aggregated
 
