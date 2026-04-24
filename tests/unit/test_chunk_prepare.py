@@ -278,3 +278,107 @@ def test_chunk_prepare_keeps_ragflow_provider_as_section_token_alias(tmp_path: P
     payload = json.loads(Path(result.chunks_path).read_text())
     assert result.chunker_provider == "ragflow"
     assert {chunk["chunk_strategy"] for chunk in payload} == {"section_token"}
+
+
+def test_section_table_chunker_skips_parenthetical_caption_as_heading(
+    tmp_path: Path,
+) -> None:
+    """F2: parenthetical captions are not promoted to heading_path.
+
+    The real preceding Title stays as the section heading; the caption text
+    becomes body content so it is still searchable but does not displace the
+    heading-level signal on financial statement chunks.
+    """
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "Title",
+                    "text": "CONSOLIDATED BALANCE SHEETS",
+                    "element_id": "title-1",
+                    "metadata": {"category_depth": 0, "page_number": 3},
+                },
+                {
+                    "type": "Title",
+                    "text": '(Stated in U.S. Dollars ("US$"))',
+                    "element_id": "caption-1",
+                    "metadata": {"category_depth": 1, "page_number": 3},
+                },
+                {
+                    "type": "Table",
+                    "text": "Cash | 4,431,280 | 7,351,900",
+                    "element_id": "table-1",
+                    "metadata": {
+                        "page_number": 3,
+                        "text_as_html": (
+                            "<table><tr><td>Cash</td><td>4,431,280</td>"
+                            "<td>7,351,900</td></tr></table>"
+                        ),
+                    },
+                },
+            ]
+        )
+    )
+
+    result = run_chunk_prepare_pipeline(input_path=input_path)
+    payload = json.loads(Path(result.chunks_path).read_text())
+
+    table_chunk = next(chunk for chunk in payload if chunk["chunk_type"] == "table")
+    assert table_chunk["heading_path"] == ["CONSOLIDATED BALANCE SHEETS"]
+
+    # The caption text still lives somewhere — either in the section body or
+    # the table pre_text — so it is not lost, just not a heading.
+    section_chunk = next(chunk for chunk in payload if chunk["chunk_type"] == "section")
+    all_text = section_chunk["content"] + (table_chunk.get("pre_text") or "")
+    assert "Stated in U.S. Dollars" in all_text
+
+
+def test_section_table_chunker_dedupes_section_body_paragraphs(tmp_path: Path) -> None:
+    """F3: section body never contains the same paragraph twice.
+
+    ``flush_text_group`` and ``_build_table_chunk`` both feed
+    ``update_section_context``; without dedup, paragraphs immediately
+    preceding a table are emitted in the section body twice.
+    """
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "Title",
+                    "text": "7. ROU Assets and Lease Liabilities",
+                    "element_id": "title-7",
+                    "metadata": {"category_depth": 0, "page_number": 12},
+                },
+                {
+                    "type": "NarrativeText",
+                    "text": (
+                        "Operating lease commitments — The Company's maturity "
+                        "analysis of operating lease obligations is as follows:"
+                    ),
+                    "element_id": "text-1",
+                    "metadata": {"page_number": 12},
+                },
+                {
+                    "type": "Table",
+                    "text": "Year | Amount\n2024 | 100\n2025 | 200",
+                    "element_id": "table-7",
+                    "metadata": {
+                        "page_number": 12,
+                        "text_as_html": (
+                            "<table><tr><th>Year</th><th>Amount</th></tr>"
+                            "<tr><td>2024</td><td>100</td></tr></table>"
+                        ),
+                    },
+                },
+            ]
+        )
+    )
+
+    result = run_chunk_prepare_pipeline(input_path=input_path)
+    payload = json.loads(Path(result.chunks_path).read_text())
+
+    section_chunk = next(chunk for chunk in payload if chunk["chunk_type"] == "section")
+    duplicate_snippet = "Operating lease commitments"
+    assert section_chunk["content"].count(duplicate_snippet) == 1

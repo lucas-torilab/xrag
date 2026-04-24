@@ -20,6 +20,14 @@ _TEXT_TYPES = {
 _NON_CONTENT_TYPES = {"Image", "FigureCaption", "PageBreak", "Footer", "PageFooter", "PageHeader"}
 _CHUNK_STRATEGY = "section_table"
 
+# Financial docs often style parenthetical captions like
+# ``(Stated in U.S. Dollars ("US$"))`` as Title/Header in Unstructured output.
+# Treating them as headings pollutes heading_path for the balance sheet and
+# income-statement tables that live immediately under such captions. Detect
+# text whose entire content is wrapped in parentheses so we can fall back to
+# the prior heading instead of promoting the caption.
+_PARENTHETICAL_CAPTION_RE = re.compile(r"^\(.*\)\.?$", re.DOTALL)
+
 
 class SectionTableChunker(BaseChunker):
     """Section-aware chunker that preserves text and table structure."""
@@ -72,11 +80,24 @@ class SectionTableChunker(BaseChunker):
                 register_section(path, page_number=None)
             section = section_contexts[key]
             if text:
-                if section["content"] and section["content"] != " > ".join(section["heading_path"]):
-                    candidate = f"{section['content']}\n\n{text}"
-                else:
-                    candidate = f"{' > '.join(section['heading_path'])}\n\n{text}".strip()
-                section["content"] = candidate[:section_max_chars].strip()
+                # Dedup at paragraph granularity: both flush_text_group (body
+                # text) and _build_table_chunk (table pre_text) feed into the
+                # section body, and their ranges overlap. See F3 in
+                # docs/sub-plans/retrieval-quality-fixes.md.
+                existing_content = section["content"]
+                heading_only = " > ".join(section["heading_path"])
+                novel_paragraphs = [
+                    paragraph
+                    for paragraph in (p.strip() for p in text.split("\n\n"))
+                    if paragraph and paragraph not in existing_content
+                ]
+                if novel_paragraphs:
+                    novel_text = "\n\n".join(novel_paragraphs)
+                    if existing_content and existing_content != heading_only:
+                        candidate = f"{existing_content}\n\n{novel_text}"
+                    else:
+                        candidate = f"{heading_only}\n\n{novel_text}".strip()
+                    section["content"] = candidate[:section_max_chars].strip()
             for element_id in element_ids:
                 if element_id and element_id not in section["source_element_ids"]:
                     section["source_element_ids"].append(element_id)
@@ -104,6 +125,7 @@ class SectionTableChunker(BaseChunker):
                 "source_element_ids": element_ids,
                 "page_number": page_number,
                 "parent_chunk_id": parent_chunk_id,
+                "token_count": _estimate_tokens(content),
             }
             child_chunks.append(chunk)
             section_contexts[tuple(current_heading_path)]["child_chunk_ids"].append(
@@ -116,6 +138,12 @@ class SectionTableChunker(BaseChunker):
             element_type = str(element.get("type") or "")
             text = _normalize_whitespace(element.get("text") or "")
             if element_type in {"Title", "Header"}:
+                if _is_parenthetical_caption(text):
+                    # Caption styled as Title in the parser — treat as body text
+                    # so the real preceding heading stays in heading_path.
+                    if text:
+                        active_text_group.append(element)
+                    continue
                 flush_text_group()
                 depth = _heading_depth(element)
                 title_text = text or element_type
@@ -225,6 +253,7 @@ def _build_table_chunk(
         "table_text_markdown": table_text_markdown,
         "pre_text": pre_text,
         "post_text": post_text,
+        "token_count": _estimate_tokens(content),
     }
     update_section_context(heading_path, pre_text or table_text, source_element_ids)
     return chunk
@@ -256,6 +285,20 @@ def _collect_neighbor_text(
     return collected
 
 
+def _is_parenthetical_caption(text: str) -> bool:
+    """Return True if ``text`` is a parenthetical caption styled as a heading.
+
+    Currency / unit captions like ``(Stated in U.S. Dollars ("US$"))`` are
+    routinely classified as ``Title`` by Unstructured on financial statements
+    and push the real section heading (e.g. "Consolidated Balance Sheets")
+    out of ``heading_path`` — see ``docs/sub-plans/retrieval-quality-fixes.md`` F2.
+    """
+    stripped = text.strip()
+    if not stripped or len(stripped) < 2:
+        return False
+    return bool(_PARENTHETICAL_CAPTION_RE.match(stripped))
+
+
 def _heading_depth(element: dict[str, Any]) -> int:
     """Return normalized zero-based heading depth."""
     metadata = element.get("metadata") or {}
@@ -285,6 +328,17 @@ def _normalize_whitespace(value: str) -> str:
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
     return value.strip()
+
+
+def _estimate_tokens(text: str) -> int:
+    """Estimate token count conservatively from whitespace-separated terms.
+
+    Matches the rule used by ``section_token.py`` so ``token_count`` values
+    are comparable across chunkers.
+    """
+    if not text:
+        return 0
+    return max(1, len(re.findall(r"\S+", text)))
 
 
 def _add_ragflow_aliases(chunks: list[dict[str, Any]], doc_id: str | None) -> None:
