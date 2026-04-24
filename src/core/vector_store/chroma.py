@@ -141,6 +141,9 @@ def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bo
         "docnm_kwd",
         "doc_type_kwd",
         "parent_chunk_id",
+        # MVP 3 Gap 2b hygiene: prompt-budget accounting + migration guard.
+        "token_count",
+        "embedding_model",
     ):
         if key in chunk and chunk[key] is not None:
             metadata[key] = chunk[key]

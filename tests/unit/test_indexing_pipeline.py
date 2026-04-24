@@ -316,3 +316,68 @@ def test_run_indexing_pipeline_question_kwd_replaces_content(
 
     embed_args = mock_embedding.embed_texts.call_args[0][0]
     assert embed_args == ["What was Q4 revenue?\nHow much did we earn in Q4?"]
+
+
+@patch("src.pipelines.indexing.build_vector_store")
+@patch("src.pipelines.indexing.build_embedding")
+def test_run_indexing_pipeline_stamps_embedding_model(
+    mock_build_embedding: MagicMock,
+    mock_build_vector_store: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """Gap 2b: every chunk passed to the vector store carries embedding_model."""
+    chunks = [
+        {"chunk_id": "c1", "content": "one"},
+        {"chunk_id": "c2", "content": "two"},
+    ]
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(chunks))
+
+    mock_embedding = MagicMock()
+    mock_embedding.embed_texts.return_value = [[0.1], [0.2]]
+    mock_build_embedding.return_value = mock_embedding
+
+    mock_vs = MagicMock()
+    mock_vs.add_chunks.return_value = 2
+    mock_build_vector_store.return_value = mock_vs
+
+    run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(
+            provider="openai", options={"model": "text-embedding-3-small"}
+        ),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+    )
+
+    stored_chunks = mock_vs.add_chunks.call_args[0][0]
+    assert all(
+        chunk["embedding_model"] == "text-embedding-3-small" for chunk in stored_chunks
+    )
+
+
+@patch("src.pipelines.indexing.build_vector_store")
+@patch("src.pipelines.indexing.build_embedding")
+def test_run_indexing_pipeline_embedding_model_falls_back_to_provider(
+    mock_build_embedding: MagicMock,
+    mock_build_vector_store: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """When ``options.model`` is missing, the provider name is used as the tag."""
+    chunks = [{"chunk_id": "c1", "content": "only"}]
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(chunks))
+
+    mock_embedding = MagicMock()
+    mock_embedding.embed_texts.return_value = [[0.1]]
+    mock_build_embedding.return_value = mock_embedding
+    mock_vs = MagicMock()
+    mock_build_vector_store.return_value = mock_vs
+
+    run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={}),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+    )
+
+    stored_chunks = mock_vs.add_chunks.call_args[0][0]
+    assert stored_chunks[0]["embedding_model"] == "openai"

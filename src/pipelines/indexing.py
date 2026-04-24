@@ -91,6 +91,15 @@ def run_indexing_pipeline(
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vector_store_config)
 
+    # Tag each persisted chunk with the embedding model used, so a later
+    # retrieval run can detect index/query model drift and refuse to serve
+    # stale vectors. See MVP 3 Gap 2b.
+    model_tag = str(
+        embedding_config.options.get("model") or embedding_config.provider
+    )
+    for chunk in chunks_for_vector:
+        chunk["embedding_model"] = model_tag
+
     texts = [_build_embed_text(chunk) for chunk in chunks_for_vector]
 
     with Progress(

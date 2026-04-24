@@ -65,6 +65,8 @@ def test_chroma_stores_metadata() -> None:
             "important_tks": "cash assets",
             "question_kwd": ["What was cash?"],
             "question_tks": "what was cash",
+            "token_count": 128,
+            "embedding_model": "text-embedding-3-small",
         },
     ]
     embeddings = [[1.0, 0.0]]
@@ -83,6 +85,8 @@ def test_chroma_stores_metadata() -> None:
     assert results[0]["important_tks"] == "cash assets"
     assert results[0]["question_kwd"] == ["What was cash?"]
     assert results[0]["question_tks"] == "what was cash"
+    assert results[0]["token_count"] == 128
+    assert results[0]["embedding_model"] == "text-embedding-3-small"
 
 
 def test_chroma_upsert_deduplicates() -> None:
