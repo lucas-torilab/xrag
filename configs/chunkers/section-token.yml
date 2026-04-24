@@ -1,15 +1,27 @@
 chunker:
   provider: section_token
   options:
-    # Target token count per child chunk. Splits are delimiter-first,
-    # token-budget-second (see src/core/chunker/section_token.py).
+    # Target token count (whitespace-words) per child chunk. Splits are
+    # delimiter-first, token-budget-second (see src/core/chunker/section_token.py).
     chunk_token_size: 128
-    # Primary split delimiters (RAGFlow backtick syntax supported, e.g. `\n\n`).
+
+    # IMPORTANT: delimiters must be backtick-wrapped. _compile_delimiter_pattern
+    # at section_token.py:362 only picks up `...` entries. A plain "\n" is
+    # silently ignored, which disables token budgeting entirely and yields one
+    # unbounded chunk per section. See docs/chunker.md.
+
+    # Primary split: paragraph break, then sentence-ish boundaries.
     delimiters:
-      - "\n"
-    # Secondary split inside each child when use_parent_child is true.
+      - "`\n\n`"
+      - "`. `"
+      - "`。`"
+
+    # Secondary split when use_parent_child is true: single newline for finer
+    # child granularity underneath the token-bounded parent text.
     children_delimiters:
-      - "\n\n"
+      - "`\n`"
+
     use_parent_child: true
+
     # Pre/post text context attached to each Table child, measured in tokens.
     table_context_size: 64

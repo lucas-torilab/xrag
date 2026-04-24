@@ -58,7 +58,7 @@ The orchestration pipeline is `src/pipelines/chunk_prepare.py`.
 
 | Dimension | `section_table` | `section_token` | `title_hierarchy` |
 |---|---|---|---|
-| **Lineage** | Repo-native | Port of RAGFlow's `rag/app/naive.py` | Port of RAGFlow's `HierarchyTitleChunker` |
+| **Lineage** | Repo-native | Hybrid of RAGFlow's `naive_merge` (delimiter + token budget) + `HierarchyTitleChunker` (Title-based section grouping) + `TokenChunker` (media context) | Port of RAGFlow's `HierarchyTitleChunker` |
 | **What it optimizes** | Predictable section + table retrieval | Token-budgeted child chunks under each section | Multi-level heading path inlined into each leaf |
 | **Chunk shape** | Parent `section` + child `text` / `table` | Parent `section` + child `text` / `table` | Flat; one chunk per leaf-path (no parent/child) |
 | **Heading source** | `metadata.category_depth` from Unstructured | Same | Regex-family detection from text + layout fallback on element type |
@@ -116,38 +116,42 @@ No per-call options today (`options: {}`).
 
 ### What
 
-Section-aware chunker with **token-budgeted** child splits and RAGFlow-style custom delimiter support. Direct port of `rag/app/naive.py`.
+Section-aware chunker with **token-budgeted** child splits and RAGFlow-style custom delimiter support. It is **not** a straight port of `rag/app/naive.py`: `naive` flattens everything and emits a flat chunk list, while this chunker opens a new parent section on every `Title`/`Header` and emits parent + children. The section-grouping behavior is borrowed from RAGFlow's `rag/flow/chunker/title_chunker/`; the delimiter + token-budget merge is borrowed from `naive_merge`; the sentence-context attachment on tables is modeled after `TokenChunker._attach_context_to_media_chunks`.
 
 ### How
 
 1. Walks elements, opens a new parent `section` on every `Title` / `Header`.
 2. Under each section, collects ordered text units and table units; table units are held aside as their own children.
-3. Text units are merged delimiter-first, then **split when the running token count would exceed `chunk_token_size`**. Tokens are estimated cheaply as whitespace-separated words.
+3. Text units are merged delimiter-first, then **split when the running token count would exceed `chunk_token_size`**. Tokens are estimated as whitespace-separated words (`~1 our-token ≈ 1.3 BPE tokens` — scale up when calibrating against RAGFlow's `chunk_token_num`, which uses tiktoken).
 4. Optional second pass: if `use_parent_child` is set and `children_delimiters` is provided, each text child is split again on that secondary delimiter set.
 5. Each table child attaches **sentence context** (pre and post) up to `table_context_size` tokens drawn from sibling text units.
 
-Custom delimiters use RAGFlow's backtick syntax: `` `\n\n` ``, `` `。` ``, etc. Patterns are matched in descending length order.
+> ⚠ **Delimiters must be backtick-wrapped.** `_compile_delimiter_pattern` (`section_token.py:362`) extracts only ``` `...` ``` entries via `re.finditer`. Plain strings like `"\n"` are **silently ignored** — the split pattern becomes empty, every section collapses into one unbounded text child, and `chunk_token_size` has no effect. Use `` "`\n`" ``, `` "`\n\n`" ``, `` "`. `" `` etc. This is a port gap vs. RAGFlow's `naive_merge`, which also supports plain chars as a char set. See *Current limitations*.
 
 ### Knobs
 
-| Option | Default | Effect |
+| Option | Code default | Effect |
 |---|---|---|
-| `chunk_token_size` | `512` | Target token budget for each text child. |
-| `delimiters` | `["\n"]` | Primary split boundaries. Backtick wrapping supported. |
-| `children_delimiters` | `[]` | Secondary delimiters for parent-child splitting. |
-| `use_parent_child` | `bool(children_delimiters)` | Explicit opt-in to the secondary split. |
+| `chunk_token_size` | `512` | Target token budget (in whitespace-words) for each text child. Only triggers when a backtick delimiter produced more than one segment. |
+| `delimiters` | `["\n"]` *(ignored — no backticks)* | Primary split boundaries. **Must be backtick-wrapped to take effect.** |
+| `children_delimiters` | `[]` | Secondary delimiters for parent-child splitting. Same backtick requirement. |
+| `use_parent_child` | `bool(children_delimiters)` | Explicit opt-in to the secondary split. No-op if `children_delimiters` has no backtick entries. |
 | `table_context_size` | `128` | Pre/post token budget per table child. |
+
+The shipped `configs/chunkers/section-token.yml` overrides these (`chunk_token_size: 128`, `table_context_size: 64`, `children_delimiters: ["`\n\n`"]`) to target smaller, finer-grained chunks. Keep this in mind when citing defaults from the code.
 
 ### When to use
 
-- You want **token-sized children** for embeddings / retrieval with a fixed context window.
-- You want **custom delimiters** (e.g., `\n\n` for paragraph boundaries, or punctuation for CJK splits).
-- You want RAGFlow's proven default chunker with the parent-child pattern.
+- You want **token-sized children** for embeddings / retrieval with a fixed context window — **and** you are supplying backtick-wrapped delimiters. Without them, token budgeting is disabled.
+- You want **custom delimiters** (e.g., `` `\n\n` `` for paragraph boundaries, `` `。` `` for CJK splits).
+- You want RAGFlow's delimiter + token-budget merge with a parent-child section layer on top.
 
 ### When not to use
 
+- You can't or won't use backtick delimiters — `chunk_token_size` will silently not apply; use `section_table` (char-capped, no delimiter config) or `title_hierarchy`.
 - Heading hierarchy matters — same gap as `section_table` (one-level heading path only).
 - Documents already have strong multi-level structure you want to preserve (use `title_hierarchy`).
+- You need sliding-window overlap for prose retrieval — `overlapped_percent` is not ported (see *Current limitations*).
 
 ---
 
@@ -288,6 +292,8 @@ Notes on mixing with the rest of the pipeline:
 
 - Markdown conversion does not preserve rowspan/colspan.
 - `section_table` uses char budgets, not tokens; `section_token` approximates tokens with whitespace count; neither calls a real tokenizer.
+- `section_token` only honors **backtick-wrapped** delimiters. RAGFlow's `naive_merge` also supports plain chars as a char set (`"\n!?。；！？"`) — that mode is not ported, so plain delimiters are silently ignored.
+- `section_token` does not implement RAGFlow's `overlapped_percent` — no sliding-window overlap between consecutive text children. Downstream retrievers that rely on boundary overlap must compensate at query time.
 - `title_hierarchy` leaves can be large (full sub-section body). Use `hierarchy` to cap, or pair with a secondary splitter later.
 - Missing `page_number` on DOCX elements is an upstream extraction limitation and remains `null` on produced chunks.
 - Table semantic repair (currency cells, header-only spacers, etc.) belongs in `parser preprocess`, not here.
