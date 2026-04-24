@@ -207,17 +207,25 @@ def run_eval_pipeline(
 
     _log("=== RAGAS Scoring ===")
     metric_names = evaluation_options.get("metrics") or ["faithfulness", "answer_relevancy"]
+    # Expected LLM-call count so progress can be reasoned about.
+    # Each metric typically issues ~1 judge call per sample; `answer_relevancy`
+    # asks the LLM for N (default 3) generations per sample. `context_precision`
+    # scales with retrieved contexts (top_k per sample).
+    expected_calls = len(eval_records) * len(metric_names)
     _log(
         f"Evaluator: {evaluation_config.provider} "
         f"(metrics={metric_names}, "
-        f"workers={evaluation_options.get('max_workers', 16)}, "
-        f"judge={evaluation_options.get('judge_model', 'gpt-4o-mini')})"
+        f"samples={len(eval_records)}, "
+        f"≈{expected_calls} judge jobs, "
+        f"workers={evaluation_options.get('max_workers', 32)}, "
+        f"judge={evaluation_options.get('judge_model', 'gpt-4.1-mini')})"
     )
+    _log("  (RAGAS tqdm bar follows — one bar per metric)")
     t_ragas = time.time()
     evaluator = build_evaluator(evaluation_config)
     eval_output = evaluator.evaluate(eval_records, evaluation_options)
     ragas_elapsed = time.time() - t_ragas
-    _log(f"RAGAS completed in {ragas_elapsed:.1f}s")
+    _log(f"RAGAS completed in {ragas_elapsed:.1f}s ({ragas_elapsed/len(eval_records):.2f}s/sample)")
 
     scores: dict[str, float] = dict(eval_output.get("scores", {}))
     scores.update(_aggregate_deterministic_metrics(eval_records))
@@ -254,17 +262,24 @@ def run_eval_pipeline(
     )
 
     pipeline_elapsed = time.time() - t_pipeline
+    scores["latency.pipeline_s"] = round(pipeline_elapsed, 1)
 
-    # Print summary
+    # Print summary — quality scores first, then latency breakdown
     _log("")
     _log("=== Results ===")
     _log(f"Questions:        {len(questions)}")
+    _log("")
+    _log("Quality")
+    _log("-" * 60)
     for k, v in sorted(scores.items()):
-        if "ms" in k:
-            _log(f"  {k:35s} {v:>10.0f}ms")
-        else:
-            _log(f"  {k:35s} {v:>10.3f}")
-    _log(f"Pipeline time:    {pipeline_elapsed:.1f}s")
+        if k.startswith("latency."):
+            continue
+        _log(f"  {k:40s} {v:>10.3f}")
+
+    _log("")
+    _log("Latency")
+    _log("-" * 60)
+    _log(_format_latency_block(scores, pipeline_elapsed, ragas_elapsed))
     _log("")
     _log(f"Experiment:       {resolved_dir}")
     _log("  config.yml        — full config snapshot")
@@ -304,6 +319,9 @@ def _build_summary_text(
     experiment_dir: str,
 ) -> str:
     """Build a human-readable summary text file."""
+    pipeline_s = scores.get("latency.pipeline_s", 0.0)
+    ragas_s = scores.get("latency.ragas_s", 0.0)
+
     lines = [
         "Eval Run Summary",
         f"{'=' * 60}",
@@ -314,16 +332,19 @@ def _build_summary_text(
         f"Generation:   {config_snapshot.get('generation', '?')}",
         f"Experiment:   {experiment_dir}",
         "",
-        "Scores",
+        "Quality",
         f"{'-' * 60}",
     ]
     for k, v in sorted(scores.items()):
-        if "ms" in k:
-            lines.append(f"  {k:40s} {v:>10.0f}ms")
-        else:
-            lines.append(f"  {k:40s} {v:>10.3f}")
+        if k.startswith("latency."):
+            continue
+        lines.append(f"  {k:40s} {v:>10.3f}")
 
     lines.extend([
+        "",
+        "Latency",
+        f"{'-' * 60}",
+        _format_latency_block(scores, pipeline_s, ragas_s),
         "",
         "Config",
         f"{'-' * 60}",
@@ -335,6 +356,44 @@ def _build_summary_text(
 
     lines.append("")
     return "\n".join(lines)
+
+
+def _format_latency_block(
+    scores: dict[str, float],
+    pipeline_elapsed: float,
+    ragas_elapsed: float,
+) -> str:
+    """Render the latency breakdown: retrieval / generation / e2e / ragas / total.
+
+    Per-question metrics are aggregated as mean / p50 / p95.
+    Phase totals (ragas, pipeline) are wall-clock seconds.
+    """
+    rows = [
+        f"  {'Phase':<12s} {'Mean':>9s} {'P50':>9s} {'P95':>9s}  (per-question)",
+    ]
+    for label, key in (
+        ("Retrieval",  "latency.retrieval_ms"),
+        ("Generation", "latency.generation_ms"),
+        ("E2E",        "latency.e2e_ms"),
+    ):
+        mean = scores.get(f"{key}.mean")
+        p50 = scores.get(f"{key}.p50")
+        p95 = scores.get(f"{key}.p95")
+        if mean is None:
+            rows.append(f"  {label:<12s}      n/a")
+            continue
+        rows.append(
+            f"  {label:<12s} {mean:>7.0f}ms {p50:>7.0f}ms {p95:>7.0f}ms"
+        )
+    rows.append("")
+    rows.append(
+        f"  {'RAGAS total':<12s} {ragas_elapsed:>7.1f}s   (whole eval-score phase)"
+    )
+    rows.append(
+        f"  {'Pipeline':<12s} {pipeline_elapsed:>7.1f}s   "
+        "(end-to-end: retrieve+generate+ragas+I/O)"
+    )
+    return "\n".join(rows)
 
 
 def _build_config_snapshot(
