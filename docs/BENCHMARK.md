@@ -61,9 +61,11 @@ Embedding: `text-embedding-3-small` · Judge: `gpt-4o-mini`.
 | 01 | rag-ir-baseline | section_table | simple | 5 | gpt-4.1-mini | 0.889 | **0.95** | 0.81 | 0.78 | 4217ms† | 5431ms† | [20260424-0657](../experiments/eval/rag-ir-baseline-20260424-0657/) |
 | 02 | rag-ir-baseline-ragflow | ragflow | simple | 5 | gpt-4.1-mini | n/a* | 0.87 | 0.81 | **0.81** | 4290ms† | 6019ms† | [20260424-0705](../experiments/eval/rag-ir-baseline-ragflow-20260424-0705/) |
 | 03 | rag-ir | section_table | simple | 20 | gpt-4.1-mini | **1.000** | 0.94 | **0.86** | 0.62 | **431ms** | 3723ms | [20260424-0712](../experiments/eval/rag-ir-20260424-0712/) |
-| 04 | rag-ir-hybrid | section_table | hybrid | 5 | gpt-4.1-mini | 0.889 | 0.91 | 0.79 | 0.76 | 450ms | **2940ms** | [20260424-0724](../experiments/eval/rag-ir-hybrid-20260424-0724/) |
+| 04 | rag-ir-hybrid | section_table | hybrid | 5 | gpt-4.1-mini | 0.889 | 0.91 | 0.79 | 0.76 | 450ms | 2940ms | [20260424-0724](../experiments/eval/rag-ir-hybrid-20260424-0724/) |
 | 05 | rag-avatar-eval | section_table | hybrid | 10 | gpt-4o | **1.000** | 0.94 | 0.86 | 0.75 | 428ms | 4782ms | [20260424-0732](../experiments/eval/rag-avatar-eval-20260424-0732/) |
 | **06** | **rag-ir-mvp1** | section_table | hybrid | 10 | gpt-4.1-mini | **1.000** | 0.92 | 0.85 | **0.81** | 1373ms | 3790ms | [20260424-0817](../experiments/eval/rag-ir-mvp1-20260424-0817/) |
+| 07 | rag-ir-mvp2 | section_table | hybrid | 10 | gpt-4.1-mini | **1.000** | 0.93 | 0.78 | **0.81** | 576ms | 5556ms | [20260424-1055](../experiments/eval/rag-ir-mvp2-20260424-1055/) |
+| 08 | rag-ir-mvp2 | section_table | hybrid | 10 | **gpt-4.1-nano** | **1.000** | 0.93 | 0.81 | 0.77 | 696ms | **2243ms** | [20260424-1256](../experiments/eval/rag-ir-mvp2-20260424-1256/) |
 
 \* ragflow's retrieval_recall is not comparable — the testset's `evidence_chunk_ids` reference section_table chunk IDs. RAGAS scores are the valid comparison metric for chunker variants.
 
@@ -136,6 +138,7 @@ Quality is a statistical tie. The RAGFlow-style indexing changes in MVP2 (parent
 | **MVP2 indexing changes do not regress quality** (100 Qs) | MVP1 vs MVP2 at 100Q: Δ faith=0, Δ ans_rel=−0.004, Δ recall=0. Parent-exclusion + heading-prepend + `table_text_markdown` safe to ship. |
 | **Faithfulness jumps 0.92 → 0.96 on 100 Qs vs 40 Qs** | Larger testset has a more balanced mix; multi_hop (the 40Q drag, fa=0.72) is proportionally less represented. Not a regression of the smaller testset. |
 | **`gpt-4.1-mini` has sporadic multi-second gen stalls** | MVP2-100q had 5 queries at 60–91s gen (vs MVP1-100q max 9.7s same day). Answers correct and short — provider-side tail, not prompt-size. Inflates e2e p95; mean/median unaffected. |
+| **`gpt-4.1-nano` matches `gpt-4.1-mini` quality at ~1/3 cost** (40 Qs) | Row 07 (mini, MVP2) fa=0.93 ar=0.78 cp=0.81 vs Row 08 (nano, MVP2) fa=0.93 ar=0.81 cp=0.77 — within noise on all RAGAS metrics. Nano tightens e2e p95 from 5556ms → 2243ms (new best in the table). Re-run at 100 Qs recommended before promoting to MVP 1. |
 
 ---
 
@@ -191,3 +194,5 @@ before dispatching concurrent workers. Per-query latency is then consistent.
 - [ ] Try `text-embedding-3-large` on the lowest-scoring category (multi_hop)
 - [ ] Re-run MVP2 100-Q with `generation.options.timeout` enforced to confirm the 62s e2e p95 was transient, not systemic
 - [ ] Close the +0.04–0.07 gap to Ph2 answer-relevancy target (0.90) — likely needs a prompt tweak or reranker
+- [ ] Confirm `gpt-4.1-nano` generator holds at 100 Qs (Row 08 passed on 39 Qs) before promoting MVP 1 config to nano
+- [ ] Fix `latency.pipeline_s` display bug: `summary.txt` shows "Pipeline 0.0s" because the value is written before the outer timer closes (`eval_run.py`)
