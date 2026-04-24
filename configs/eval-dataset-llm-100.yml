@@ -1,0 +1,17 @@
+dataset_generation:
+  provider: llm
+  options:
+    # Same ratios as eval-dataset-llm.yml (40 total), scaled 2.5x → 100 total.
+    # direct_lookup: 15→38, semantic_paraphrase: 8→20, table_lookup: 8→20,
+    # multi_hop: 6→15, no_answer: 3→7.
+    distribution:
+      direct_lookup: 38
+      semantic_paraphrase: 20
+      table_lookup: 20
+      multi_hop: 15
+      no_answer: 7
+
+llm:
+  provider: openai
+  model: gpt-4o
+  temperature: 0.3
