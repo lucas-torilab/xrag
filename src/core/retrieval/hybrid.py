@@ -26,6 +26,21 @@ def _tokenize(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
 
 
+def _bm25_text(chunk: dict[str, Any]) -> str:
+    """Build the BM25 token source for a chunk.
+
+    Mirrors RAGFlow's pattern of boosting content tokens with
+    ``important_kwd`` — if the auto_keywords enricher populated important
+    keywords, they get appended to the content so BM25 treats them as
+    extra hit signal (higher term frequency).
+    """
+    body = chunk.get("content_with_weight") or chunk.get("content", "")
+    important = chunk.get("important_kwd") or []
+    if important:
+        body = f"{body} {' '.join(important)}"
+    return body
+
+
 def _rrf_fuse(ranked_lists: list[list[str]], k: int) -> dict[str, float]:
     """Reciprocal Rank Fusion over multiple ranked lists of chunk IDs.
 
@@ -112,10 +127,7 @@ class HybridRetriever(BaseRetriever):
             all_chunks = self._vector_store.get_all()
             if not all_chunks:
                 return
-            tokenized = [
-                _tokenize(chunk.get("content_with_weight", chunk.get("content", "")))
-                for chunk in all_chunks
-            ]
+            tokenized = [_tokenize(_bm25_text(chunk)) for chunk in all_chunks]
             self._bm25_chunks = all_chunks
             self._bm25 = BM25Okapi(tokenized)
 
