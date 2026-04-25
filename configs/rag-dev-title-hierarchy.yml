@@ -1,0 +1,52 @@
+# Dev RAG config — title_hierarchy chunker variant under tenant_id=dev.
+#
+# Differs from rag-dev-section-table.yml only in chunker.provider and
+# vector_store.options.collection_name. Used for chunker A/B in
+# docs/BENCHMARK-chunk.md.
+pipeline:
+  name: rag-dev-title-hierarchy
+  mode: full
+  artifact_dir: data/dev/ir_document
+  tenant_id: dev
+
+sources: []
+
+parser:
+  provider: unstructured
+  options: {}
+
+chunker:
+  provider: title_hierarchy
+  options: {}
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: qdrant
+  options:
+    collection_name: ir_dev_title_hierarchy_v1
+    path: data/dev/ir_document/qdrant_db
+    distance: cosine
+
+retrieval:
+  provider: simple
+  options:
+    top_k: 5
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-nano
+    temperature: 0.0
+
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4o-mini
+    metrics: [faithfulness, answer_relevancy, context_precision]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3

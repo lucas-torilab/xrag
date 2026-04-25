@@ -1,0 +1,24 @@
+pipeline:
+  name: parse-f1-doc
+  mode: parser_only
+  # artifact_dir: data/dev/ir_document/parser_outputs # defauloverwrite by --output-dir
+
+sources:
+  - path: "data/raw/ir_document/F1-file.docx"
+    doc_id: f1-doc
+
+parser:
+  provider: unstructured
+  options:
+    mode: on_demand_job
+    template_id: hi_res_partition
+    poll_interval_seconds: 5
+    save_raw_output: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}

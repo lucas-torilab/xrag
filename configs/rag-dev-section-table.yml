@@ -1,0 +1,53 @@
+# Dev RAG config — multi-doc baseline under tenant_id=dev.
+#
+# Paths point at the data/dev/ir_document/ workdir. Used for fast
+# inner-loop iteration. Use `eval run --full-eval` to layer RAGAS on
+# top before promoting a row to BENCHMARK.md.
+pipeline:
+  name: rag-dev
+  mode: full
+  artifact_dir: data/dev/ir_document
+  tenant_id: dev
+
+sources: []
+
+parser:
+  provider: unstructured
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: qdrant
+  options:
+    collection_name: ir_dev_section_table_v1
+    path: data/dev/ir_document/qdrant_db
+    distance: cosine
+
+retrieval:
+  provider: simple
+  options:
+    top_k: 5
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-nano
+    temperature: 0.0
+
+# RAGAS evaluator config — only used when --full-eval is passed.
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4o-mini
+    metrics: [faithfulness, answer_relevancy, context_precision]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3
