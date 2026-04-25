@@ -115,22 +115,30 @@ class SectionTableChunker(BaseChunker):
             page_number = _first_page_number(active_text_group)
             parent_chunk_id = register_section(current_heading_path, page_number=page_number)
             element_ids = [str(element.get("element_id", "")) for element in active_text_group]
-            chunk = {
-                "chunk_id": next_chunk_id(),
-                "doc_id": doc_id,
-                "chunk_strategy": _CHUNK_STRATEGY,
-                "chunk_type": "text",
-                "heading_path": current_heading_path[:] if current_heading_path else ["Document"],
-                "content": content,
-                "source_element_ids": element_ids,
-                "page_number": page_number,
-                "parent_chunk_id": parent_chunk_id,
-                "token_count": _estimate_tokens(content),
-            }
-            child_chunks.append(chunk)
-            section_contexts[tuple(current_heading_path)]["child_chunk_ids"].append(
-                chunk["chunk_id"]
+            heading_path = (
+                current_heading_path[:] if current_heading_path else ["Document"]
             )
+            # Split oversized aggregations using a line → sentence → word
+            # separator hierarchy. Sub-chunks share parent + element provenance;
+            # exact element-to-sub-chunk attribution would need offset tracking.
+            sub_texts = _split_text_to_budget(content, section_max_chars)
+            for sub_text in sub_texts:
+                chunk = {
+                    "chunk_id": next_chunk_id(),
+                    "doc_id": doc_id,
+                    "chunk_strategy": _CHUNK_STRATEGY,
+                    "chunk_type": "text",
+                    "heading_path": heading_path[:],
+                    "content": sub_text,
+                    "source_element_ids": element_ids[:],
+                    "page_number": page_number,
+                    "parent_chunk_id": parent_chunk_id,
+                    "token_count": _estimate_tokens(sub_text),
+                }
+                child_chunks.append(chunk)
+                section_contexts[tuple(current_heading_path)]["child_chunk_ids"].append(
+                    chunk["chunk_id"]
+                )
             update_section_context(current_heading_path, content, element_ids)
             active_text_group.clear()
 
@@ -339,6 +347,78 @@ def _estimate_tokens(text: str) -> int:
     if not text:
         return 0
     return max(1, len(re.findall(r"\S+", text)))
+
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _split_text_to_budget(text: str, cap_chars: int) -> list[str]:
+    """Split text into chunks no larger than ``cap_chars`` using a separator
+    hierarchy: line (``\\n``) → sentence (``. !? ``) → word → hard char cut.
+
+    Greedy merge: keep stuffing units into the active buffer; when the next
+    unit would push it past ``cap_chars``, emit the buffer and start a new one.
+    Mirrors what ``RecursiveCharacterTextSplitter`` does, but inline and
+    char-only (matches the chunker's existing unit).
+
+    Args:
+        text: Joined content for a text group.
+        cap_chars: Maximum characters per emitted chunk.
+
+    Returns:
+        List of one or more sub-texts, each with ``len(s) <= cap_chars`` (the
+        last fallback may emit a chunk equal to the cap when even a single
+        word is over-budget).
+    """
+    if cap_chars <= 0 or len(text) <= cap_chars:
+        return [text] if text else []
+
+    def merge_units(units: list[str], joiner: str) -> tuple[list[str], list[str]]:
+        """Greedy-merge ``units`` joined by ``joiner`` until each chunk fits.
+
+        Returns ``(chunks, leftovers)`` where ``leftovers`` is any unit that
+        was itself larger than ``cap_chars`` and needs further splitting.
+        """
+        chunks: list[str] = []
+        leftovers: list[str] = []
+        buf = ""
+        for u in units:
+            if len(u) > cap_chars:
+                if buf:
+                    chunks.append(buf)
+                    buf = ""
+                leftovers.append(u)
+                continue
+            candidate = (buf + joiner + u) if buf else u
+            if len(candidate) <= cap_chars:
+                buf = candidate
+            else:
+                chunks.append(buf)
+                buf = u
+        if buf:
+            chunks.append(buf)
+        return chunks, leftovers
+
+    # 1. Line split
+    lines = [u for u in text.split("\n") if u.strip()]
+    chunks, oversized = merge_units(lines, "\n")
+
+    # 2. Sentence fallback for any oversized line
+    for line in oversized:
+        sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(line) if s.strip()]
+        sub_chunks, leftover_sents = merge_units(sentences, " ")
+        chunks.extend(sub_chunks)
+        # 3. Word fallback for any oversized sentence
+        for sent in leftover_sents:
+            words = sent.split(" ")
+            sub_word_chunks, leftover_words = merge_units(words, " ")
+            chunks.extend(sub_word_chunks)
+            # 4. Hard char cut for the rare case of a single word > cap
+            for word in leftover_words:
+                for i in range(0, len(word), cap_chars):
+                    chunks.append(word[i : i + cap_chars])
+
+    return [c.strip() for c in chunks if c.strip()]
 
 
 def _add_ragflow_aliases(chunks: list[dict[str, Any]], doc_id: str | None) -> None:
