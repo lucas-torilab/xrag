@@ -226,3 +226,4 @@ build/
 *.egg-info/
 externals/
 experiments/
+.agent/

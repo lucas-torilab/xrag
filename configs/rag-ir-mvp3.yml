@@ -93,7 +93,7 @@ generation:
 evaluation:
   provider: ragas
   options:
-    judge_model: gpt-4.1-mini
+    judge_model: gpt-4o-mini
     metrics: [faithfulness, answer_relevancy, context_precision]
     max_workers: 32
     timeout: 180
