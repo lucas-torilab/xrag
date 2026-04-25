@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from langsmith import traceable
+
 from src.config.models import AppConfig, RetrievalConfig
 from src.core.common.ids import new_run_id
 from src.core.reranker.base import BaseReranker
@@ -73,14 +75,33 @@ def resolve_retrieve_top_k(
         trims to ``reranker.options.top_k`` or ``options.top_k``.
     """
     base_top_k = int(retrieval_config.options.get("top_k", DEFAULT_TOP_K))
-    if retrieval_config.reranker is None:
+    rr_cfg = retrieval_config.effective_reranker
+    if rr_cfg is None:
         return base_top_k, base_top_k
-    rr_opts = retrieval_config.reranker.options
+    rr_opts = rr_cfg.options
     candidates = int(rr_opts.get("candidates", DEFAULT_RERANKER_CANDIDATES))
     final = int(rr_opts.get("top_k", base_top_k))
     return candidates, final
 
 
+@traceable(name="retrieve", run_type="retriever")
+def _traced_retrieve(
+    retriever: BaseRetriever, query: str, options: dict[str, Any]
+) -> list[dict[str, Any]]:
+    return retriever.retrieve(query, options)
+
+
+@traceable(name="rerank")
+def _traced_rerank(
+    reranker: BaseReranker,
+    query: str,
+    chunks: list[dict[str, Any]],
+    options: dict[str, Any],
+) -> list[dict[str, Any]]:
+    return reranker.rerank(query, chunks, options)
+
+
+@traceable(name="retrieval")
 def run_retrieval(
     retriever: BaseRetriever,
     reranker: BaseReranker | None,
@@ -104,17 +125,17 @@ def run_retrieval(
 
     if reranker is None:
         if not dedup_family:
-            return retriever.retrieve(query, retrieval_config.options)
+            return _traced_retrieve(retriever, query, retrieval_config.options)
         # Over-fetch so dedup does not silently shrink the result set.
         retrieve_opts = {
             **retrieval_config.options,
             "top_k": retrieve_top_k * DEDUP_OVERFETCH,
         }
-        candidates = retriever.retrieve(query, retrieve_opts)
+        candidates = _traced_retrieve(retriever, query, retrieve_opts)
         return dedup_by_family(candidates, top_k=retrieve_top_k)
 
     retrieve_opts = {**retrieval_config.options, "top_k": retrieve_top_k}
-    chunks = retriever.retrieve(query, retrieve_opts)
+    chunks = _traced_retrieve(retriever, query, retrieve_opts)
     if dedup_family:
         chunks = dedup_by_family(chunks, top_k=retrieve_top_k)
-    return reranker.rerank(query, chunks, {"top_k": final_top_k})
+    return _traced_rerank(reranker, query, chunks, {"top_k": final_top_k})

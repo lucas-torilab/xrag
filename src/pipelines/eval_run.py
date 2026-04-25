@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import statistics
 import sys
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from langsmith import traceable
 
 from src.config.models import AppConfig, ProviderConfig, RetrievalConfig
 from src.core.embedding.factory import build_embedding
@@ -82,22 +84,43 @@ def run_eval_pipeline(
 
     top_k = retrieval_config.options.get("top_k", "?")
     retrieval_line = f"Retrieval: {retrieval_config.provider} (top_k={top_k})"
-    if retrieval_config.reranker is not None:
-        rr = retrieval_config.reranker
-        candidates = rr.options.get("candidates", 30)
-        rr_top_k = rr.options.get("top_k", top_k)
-        retrieval_line += f" → rerank: {rr.provider} (candidates={candidates}, top_k={rr_top_k})"
+    rr_effective = retrieval_config.effective_reranker
+    if rr_effective is not None:
+        candidates = rr_effective.options.get("candidates", 30)
+        rr_top_k = rr_effective.options.get("top_k", top_k)
+        retrieval_line += (
+            f" → rerank: {rr_effective.provider} "
+            f"(candidates={candidates}, top_k={rr_top_k})"
+        )
+    elif retrieval_config.reranker is not None:
+        retrieval_line += f" → rerank: {retrieval_config.reranker.provider} (disabled)"
     _log(retrieval_line)
     _log(f"Generator: {generation_config.options.get('model', '?')}")
+
+    resolved_dir = output_dir or _auto_experiment_dir(config_name)
+    resolved_dir.mkdir(parents=True, exist_ok=True)
+    _log(f"Output:    {resolved_dir}")
     _log("")
+
+    # Default LangSmith session to the experiment dir when config does not
+    # pin one, so each eval run appears as its own group in the UI.
+    if (
+        config.tracing
+        and config.tracing.provider == "langsmith"
+        and not (config.tracing.options or {}).get("session")
+    ):
+        os.environ["LANGSMITH_SESSION"] = resolved_dir.name
 
     tracer = build_tracer(config.tracing)
     tracer.setup()
+    eval_tags = [resolved_dir.name, eval_dataset_config.provider]
+    if config_name:
+        eval_tags.append(config_name)
 
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vs_config)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
-    reranker = build_reranker(retrieval_config.reranker) if retrieval_config.reranker else None
+    reranker = build_reranker(rr_effective) if rr_effective else None
     generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
     # Warm up retriever state that would otherwise race on first-query init
@@ -114,16 +137,17 @@ def run_eval_pipeline(
     log_lock = threading.Lock()
     completed = [0]
 
-    def _process(idx: int, q: EvalQuestion) -> tuple[int, dict[str, Any]]:
+    @traceable(name="rag_eval_question", run_type="chain")
+    def _traced_process(question: EvalQuestion) -> dict[str, Any]:
         t_e2e = time.time()
 
         t0 = time.time()
-        retrieved = run_retrieval(retriever, reranker, q.question, retrieval_config)
+        retrieved = run_retrieval(retriever, reranker, question.question, retrieval_config)
         t_retrieval = time.time() - t0
 
         t0 = time.time()
         gen_result = generator.generate(
-            q.question, retrieved, generation_config.options
+            question.question, retrieved, generation_config.options
         )
         t_generation = time.time() - t0
 
@@ -134,16 +158,16 @@ def run_eval_pipeline(
         retrieved_family_ids = [_family_key(chunk) for chunk in retrieved]
 
         record: dict[str, Any] = {
-            "query": q.question,
+            "query": question.question,
             "answer": gen_result["answer"],
             "contexts": contexts,
-            "ground_truth": q.ground_truth,
+            "ground_truth": question.ground_truth,
             "retrieved_chunk_ids": retrieved_ids,
             "retrieved_family_ids": retrieved_family_ids,
-            "question_id": q.question_id,
-            "doc_id": q.doc_id,
-            "evidence_chunk_ids": q.evidence_chunk_ids,
-            "answer_type": q.answer_type,
+            "question_id": question.question_id,
+            "doc_id": question.doc_id,
+            "evidence_chunk_ids": question.evidence_chunk_ids,
+            "answer_type": question.answer_type,
             "latency": {
                 "retrieval_ms": round(t_retrieval * 1000, 1),
                 "generation_ms": round(t_generation * 1000, 1),
@@ -151,18 +175,35 @@ def run_eval_pipeline(
             },
         }
         record["deterministic"] = _compute_deterministic_metrics(
-            q, gen_result["answer"], retrieved_ids, retrieved_family_ids
+            question, gen_result["answer"], retrieved_ids, retrieved_family_ids
+        )
+        return record
+
+    def _process(idx: int, q: EvalQuestion) -> tuple[int, dict[str, Any]]:
+        record = _traced_process(
+            q,
+            langsmith_extra={
+                "tags": eval_tags,
+                "metadata": {
+                    "question_id": q.question_id,
+                    "doc_id": q.doc_id,
+                    "evidence_chunk_ids": q.evidence_chunk_ids,
+                    "answer_type": q.answer_type,
+                    "experiment_dir": resolved_dir.name,
+                },
+            },
         )
 
         ret_hit = record["deterministic"].get("retrieval_hit")
         hit_tag = "HIT " if ret_hit == 1.0 else ("MISS" if ret_hit == 0.0 else "    ")
+        lat = record["latency"]
         with log_lock:
             completed[0] += 1
             _log(
                 f"  [{completed[0]:3d}/{len(questions)}] {hit_tag}  "
-                f"ret={t_retrieval*1000:6.0f}ms  "
-                f"gen={t_generation*1000:6.0f}ms  "
-                f"e2e={t_e2e_total*1000:6.0f}ms  "
+                f"ret={lat['retrieval_ms']:6.0f}ms  "
+                f"gen={lat['generation_ms']:6.0f}ms  "
+                f"e2e={lat['e2e_ms']:6.0f}ms  "
                 f"{q.question[:50]}"
             )
 
@@ -188,11 +229,6 @@ def run_eval_pipeline(
 
     timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     config_snapshot = _build_config_snapshot(config, eval_dataset_config)
-
-    resolved_dir = output_dir or _auto_experiment_dir(config_name)
-    resolved_dir.mkdir(parents=True, exist_ok=True)
-    _log(f"Output:    {resolved_dir}")
-    _log("")
 
     # Save config snapshot as YAML
     config_path = resolved_dir / "config.yml"
