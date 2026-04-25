@@ -14,6 +14,8 @@ class PipelineConfig(BaseModel):
     name: str = "default"
     mode: Literal["parser_only", "full"] = "parser_only"
     artifact_dir: Path = Path("data/artifacts")
+    tenant_id: str = "default"
+    doc_ids: list[str] = Field(default_factory=list)
 
 
 class SourceConfig(BaseModel):
@@ -26,21 +28,30 @@ class SourceConfig(BaseModel):
 
 
 class ProviderConfig(BaseModel):
-    """Provider selection and provider-specific options."""
+    """Provider selection and provider-specific options.
+
+    ``enable`` is useful for optional stages (today: the retrieval reranker)
+    so a YAML can keep its full reranker block and turn the stage off with
+    a single flag, without deleting the provider/options for A/B runs.
+    Required stages ignore this flag.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     provider: str
     options: dict[str, Any] = Field(default_factory=dict)
+    enable: bool = True
 
 
 class RetrievalConfig(BaseModel):
     """Retrieval provider config with an optional nested reranker stage.
 
-    When ``reranker`` is set, the query/eval pipeline pulls
-    ``reranker.options.candidates`` chunks from the retriever, then reranks
-    and truncates to the final top_k (``reranker.options.top_k`` if set,
-    otherwise ``options.top_k``).
+    When ``reranker`` is set *and* ``reranker.enable`` is true, the
+    query/eval pipeline pulls ``reranker.options.candidates`` chunks from
+    the retriever, then reranks and truncates to the final top_k
+    (``reranker.options.top_k`` if set, otherwise ``options.top_k``).
+    Use ``effective_reranker`` to access the reranker config with the
+    ``enable`` gate applied.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -48,6 +59,13 @@ class RetrievalConfig(BaseModel):
     provider: str
     options: dict[str, Any] = Field(default_factory=dict)
     reranker: ProviderConfig | None = None
+
+    @property
+    def effective_reranker(self) -> ProviderConfig | None:
+        """Return the reranker config only when it is configured and enabled."""
+        if self.reranker is None or not self.reranker.enable:
+            return None
+        return self.reranker
 
 
 class PreprocessStepsConfig(BaseModel):

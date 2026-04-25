@@ -41,6 +41,7 @@ class TestsetDataset(BaseEvalDataset):
                         ground_truth=str(row.get("answer", "")),
                         doc_id=row.get("doc_id"),
                         evidence_chunk_ids=list(row.get("evidence_chunk_ids", [])),
+                        evidence_element_ids=list(row.get("evidence_element_ids", [])),
                         answer_type=row.get("answer_type"),
                         metadata={
                             "reasoning_type": row.get("reasoning_type"),

@@ -28,6 +28,7 @@ from src.core.tracing.factory import build_tracer
 from src.core.vector_store.factory import build_vector_store
 from src.models.result import EvalRunResult
 from src.pipelines.helpers import run_retrieval
+from src.pipelines.rag_query import _apply_pipeline_filter
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ def run_eval_pipeline(
     output_dir: Path | None = None,
     config_name: str | None = None,
     max_workers: int = 1,
+    full_eval: bool = False,
 ) -> EvalRunResult:
     """Run end-to-end RAG evaluation against an eval dataset.
 
@@ -56,6 +58,11 @@ def run_eval_pipeline(
         max_workers: Concurrency for retrieve+generate phase. Each question is
             independent (pure I/O) so threads scale well up to the provider's
             rate limit. Default 1 (sequential).
+        full_eval: When True, run RAGAS LLM-judge metrics
+            (``faithfulness``, ``answer_relevancy``, ``context_precision``)
+            on top of the deterministic retrieval metrics. Off by default
+            so the inner-loop run is fast and cheap; flip on for
+            promotion-grade rows in BENCHMARK.md.
 
     Returns:
         Structured evaluation result with aggregate scores.
@@ -81,6 +88,7 @@ def run_eval_pipeline(
     generation_config = config.generation or ProviderConfig(
         provider="openai", options={"model": "gpt-4.1-nano"}
     )
+    _apply_pipeline_filter(retrieval_config, config)
 
     top_k = retrieval_config.options.get("top_k", "?")
     retrieval_line = f"Retrieval: {retrieval_config.provider} (top_k={top_k})"
@@ -156,6 +164,15 @@ def run_eval_pipeline(
         contexts = [chunk.get("content", "") for chunk in retrieved]
         retrieved_ids = gen_result.get("context_chunk_ids", [])
         retrieved_family_ids = [_family_key(chunk) for chunk in retrieved]
+        # Per-position list of source-element-ID lists. Enables
+        # chunker-agnostic retrieval metrics — `section_table`,
+        # `section_token`, and `title_hierarchy` produce different
+        # chunk_ids for the same source content, so chunk-id-keyed
+        # hit/recall is unfair across chunkers. Element IDs come from
+        # the parser and are stable across chunkers.
+        retrieved_source_element_ids = [
+            list(chunk.get("source_element_ids") or []) for chunk in retrieved
+        ]
 
         record: dict[str, Any] = {
             "query": question.question,
@@ -175,7 +192,11 @@ def run_eval_pipeline(
             },
         }
         record["deterministic"] = _compute_deterministic_metrics(
-            question, gen_result["answer"], retrieved_ids, retrieved_family_ids
+            question,
+            gen_result["answer"],
+            retrieved_ids,
+            retrieved_family_ids,
+            retrieved_source_element_ids,
         )
         return record
 
@@ -243,32 +264,45 @@ def run_eval_pipeline(
     evaluation_config = config.evaluation or ProviderConfig(provider="ragas", options={})
     evaluation_options = evaluation_config.options
 
-    _log("=== RAGAS Scoring ===")
-    metric_names = evaluation_options.get("metrics") or ["faithfulness", "answer_relevancy"]
-    # Expected LLM-call count so progress can be reasoned about.
-    # Each metric typically issues ~1 judge call per sample; `answer_relevancy`
-    # asks the LLM for N (default 3) generations per sample. `context_precision`
-    # scales with retrieved contexts (top_k per sample).
-    expected_calls = len(eval_records) * len(metric_names)
-    _log(
-        f"Evaluator: {evaluation_config.provider} "
-        f"(metrics={metric_names}, "
-        f"samples={len(eval_records)}, "
-        f"≈{expected_calls} judge jobs, "
-        f"workers={evaluation_options.get('max_workers', 32)}, "
-        f"judge={evaluation_options.get('judge_model', 'gpt-4o-mini')})"
-    )
-    _log("  (RAGAS tqdm bar follows — one bar per metric)")
-    t_ragas = time.time()
-    evaluator = build_evaluator(evaluation_config)
-    eval_output = evaluator.evaluate(eval_records, evaluation_options)
-    ragas_elapsed = time.time() - t_ragas
-    _log(f"RAGAS completed in {ragas_elapsed:.1f}s ({ragas_elapsed/len(eval_records):.2f}s/sample)")
+    eval_output: dict[str, Any] = {"scores": {}, "per_question": []}
+    ragas_elapsed = 0.0
+
+    if full_eval:
+        _log("=== RAGAS Scoring ===")
+        metric_names = evaluation_options.get("metrics") or ["faithfulness", "answer_relevancy"]
+        # Expected LLM-call count so progress can be reasoned about.
+        # Each metric typically issues ~1 judge call per sample; `answer_relevancy`
+        # asks the LLM for N (default 3) generations per sample. `context_precision`
+        # scales with retrieved contexts (top_k per sample).
+        expected_calls = len(eval_records) * len(metric_names)
+        _log(
+            f"Evaluator: {evaluation_config.provider} "
+            f"(metrics={metric_names}, "
+            f"samples={len(eval_records)}, "
+            f"≈{expected_calls} judge jobs, "
+            f"workers={evaluation_options.get('max_workers', 32)}, "
+            f"judge={evaluation_options.get('judge_model', 'gpt-4o-mini')})"
+        )
+        _log("  (RAGAS tqdm bar follows — one bar per metric)")
+        t_ragas = time.time()
+        evaluator = build_evaluator(evaluation_config)
+        eval_output = evaluator.evaluate(eval_records, evaluation_options)
+        ragas_elapsed = time.time() - t_ragas
+        _log(
+            f"RAGAS completed in {ragas_elapsed:.1f}s "
+            f"({ragas_elapsed/len(eval_records):.2f}s/sample)"
+        )
+    else:
+        _log(
+            "=== RAGAS Scoring SKIPPED "
+            "(deterministic-only; rerun with --full-eval to include) ==="
+        )
 
     scores: dict[str, float] = dict(eval_output.get("scores", {}))
     scores.update(_aggregate_deterministic_metrics(eval_records))
     scores.update(_aggregate_latency_metrics(eval_records))
-    scores["latency.ragas_s"] = round(ragas_elapsed, 1)
+    if full_eval:
+        scores["latency.ragas_s"] = round(ragas_elapsed, 1)
     eval_output["scores"] = scores
 
     # Save aggregate results
@@ -424,9 +458,14 @@ def _format_latency_block(
             f"  {label:<12s} {mean:>7.0f}ms {p50:>7.0f}ms {p95:>7.0f}ms"
         )
     rows.append("")
-    rows.append(
-        f"  {'RAGAS total':<12s} {ragas_elapsed:>7.1f}s   (whole eval-score phase)"
-    )
+    if ragas_elapsed > 0:
+        rows.append(
+            f"  {'RAGAS total':<12s} {ragas_elapsed:>7.1f}s   (whole eval-score phase)"
+        )
+    else:
+        rows.append(
+            f"  {'RAGAS total':<12s}    skipped  (rerun with --full-eval to include)"
+        )
     rows.append(
         f"  {'Pipeline':<12s} {pipeline_elapsed:>7.1f}s   "
         "(end-to-end: retrieve+generate+ragas+I/O)"
@@ -539,6 +578,7 @@ def _compute_deterministic_metrics(
     generated_answer: str,
     retrieved_chunk_ids: list[str],
     retrieved_family_ids: list[str] | None = None,
+    retrieved_source_element_ids: list[list[str]] | None = None,
 ) -> dict[str, Any]:
     """Compute deterministic metrics when evidence is known.
 
@@ -548,6 +588,10 @@ def _compute_deterministic_metrics(
         retrieved_chunk_ids: Chunk IDs retrieved for this question.
         retrieved_family_ids: Per-position family group keys (from
             ``_family_key``). Enables top-k redundancy accounting.
+        retrieved_source_element_ids: Per-position list of source
+            element IDs carried on each retrieved chunk. Enables
+            chunker-agnostic ``element_*`` metrics keyed on the parser's
+            element IDs (which are stable across chunkers).
 
     Returns:
         Per-question deterministic metrics dict. Empty when no evidence is
@@ -568,6 +612,25 @@ def _compute_deterministic_metrics(
                 break
         metrics["first_evidence_rank"] = first_rank
         metrics["mrr_at_10"] = (1.0 / first_rank) if first_rank else 0.0
+
+    if question.evidence_element_ids and retrieved_source_element_ids is not None:
+        # Element-level metrics are keyed on the parser's stable element
+        # IDs, so they compare fairly across chunkers (which produce
+        # different chunk_ids for the same source content).
+        evidence_elem_set = set(question.evidence_element_ids)
+        retrieved_elem_set: set[str] = set()
+        first_elem_rank: int | None = None
+        for rank, elem_ids in enumerate(retrieved_source_element_ids, start=1):
+            chunk_elems = set(elem_ids)
+            if first_elem_rank is None and chunk_elems & evidence_elem_set:
+                first_elem_rank = rank
+            retrieved_elem_set.update(chunk_elems)
+        elem_hits = evidence_elem_set & retrieved_elem_set
+        metrics["element_hit"] = 1.0 if elem_hits else 0.0
+        metrics["element_recall"] = len(elem_hits) / len(evidence_elem_set)
+        metrics["element_mrr_at_10"] = (
+            1.0 / first_elem_rank if first_elem_rank else 0.0
+        )
 
     if retrieved_family_ids:
         distinct = len({fid for fid in retrieved_family_ids if fid})

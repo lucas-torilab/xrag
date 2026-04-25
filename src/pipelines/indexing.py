@@ -56,6 +56,7 @@ def run_indexing_pipeline(
     embedding_config: ProviderConfig,
     vector_store_config: ProviderConfig,
     enrichment_config: EnrichmentConfig | None = None,
+    tenant_id: str = "default",
 ) -> IndexingResult:
     """Embed and index chunks into a vector store.
 
@@ -64,6 +65,9 @@ def run_indexing_pipeline(
         embedding_config: Embedding provider config.
         vector_store_config: Vector store provider config.
         enrichment_config: Optional ordered enrichment config.
+        tenant_id: Multi-tenant scope tag stamped on every chunk's
+            payload. Retrieval filters on this; default ``"default"``
+            for single-tenant setups.
 
     Returns:
         Structured indexing result.
@@ -99,6 +103,7 @@ def run_indexing_pipeline(
     )
     for chunk in chunks_for_vector:
         chunk["embedding_model"] = model_tag
+        chunk["tenant_id"] = tenant_id
 
     texts = [_build_embed_text(chunk) for chunk in chunks_for_vector]
 

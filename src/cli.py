@@ -16,6 +16,7 @@ from src.config.loader import (
 from src.config.models import ProviderConfig
 from src.config.validator import validate_config
 from src.core.chunker.review import generate_chunk_review_html, load_chunks
+from src.pipelines.chunk_eda import render_report, run_chunk_eda
 from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 from src.pipelines.convert import run_convert_pipeline
 from src.pipelines.dataset_peek import peek_datasets
@@ -210,6 +211,14 @@ def indexing_command(
         Path,
         typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
     ],
+    tenant_id: Annotated[
+        str | None,
+        typer.Option(
+            "--tenant-id",
+            help="Multi-tenant scope tag stamped on every chunk payload. "
+                 "Overrides pipeline.tenant_id from the YAML config.",
+        ),
+    ] = None,
     pretty: Annotated[bool, typer.Option(help="Pretty-print the pipeline result JSON.")] = False,
 ) -> None:
     """Embed and index chunks into a vector store.
@@ -217,6 +226,7 @@ def indexing_command(
     Args:
         input_path: Path to chunks.json.
         config: Path to YAML config with embedding and vector_store sections.
+        tenant_id: Optional override for pipeline.tenant_id.
         pretty: Whether to pretty-print the JSON result.
     """
     parsed_config = load_rag_config(config)
@@ -224,11 +234,14 @@ def indexing_command(
         raise typer.BadParameter("Config must include an 'embedding' section.")
     if not parsed_config.vector_store:
         raise typer.BadParameter("Config must include a 'vector_store' section.")
+    if tenant_id is not None:
+        parsed_config.pipeline.tenant_id = tenant_id
     result = run_indexing_pipeline(
         input_path=input_path,
         embedding_config=parsed_config.embedding,
         vector_store_config=parsed_config.vector_store,
         enrichment_config=parsed_config.enrichment,
+        tenant_id=parsed_config.pipeline.tenant_id,
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
@@ -351,6 +364,49 @@ def chunk_review_command(
     typer.echo(f"Wrote {len(chunks)} chunks → {out_path}")
 
 
+@chunk_app.command("eda")
+def chunk_eda_command(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            help="Path to a chunks.json file or a directory containing one.",
+        ),
+    ],
+    top: Annotated[
+        int,
+        typer.Option("--top", help="How many largest-by-char chunks to surface."),
+    ] = 5,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json/--text",
+            help="Emit machine-readable JSON instead of the rendered text report.",
+        ),
+    ] = False,
+) -> None:
+    """Run exploratory analysis on a chunks.json artifact.
+
+    Surfaces token/char distributions, per-chunk-type size breakdown,
+    cap-violation counts, top-N largest chunks (with chunk_id), internal
+    separator inventory, sentence/line unit sizes, heading hierarchy depth,
+    table context coverage, parent/child structure, element coverage,
+    content smells, and page-number coverage — each tied to a concrete
+    chunker knob.
+
+    Args:
+        input_path: chunks.json file or its containing directory.
+        top: How many of the largest chunks to surface with chunk_id.
+        json_output: Emit JSON instead of the rendered text report.
+    """
+    report = run_chunk_eda(input_path, top_n_outliers=top)
+    if json_output:
+        typer.echo(json.dumps(report, indent=2))
+    else:
+        typer.echo(render_report(report))
+
+
 @eval_app.command("create-dataset")
 def eval_create_dataset_command(
     input_path: Annotated[
@@ -419,6 +475,20 @@ def query_command(
         Path,
         typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
     ] = ...,
+    tenant_id: Annotated[
+        str | None,
+        typer.Option(
+            "--tenant-id",
+            help="Multi-tenant scope filter for retrieval. Overrides pipeline.tenant_id.",
+        ),
+    ] = None,
+    doc_id: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--doc-id",
+            help="Optional doc_id filter (repeatable for IN-match). Overrides pipeline.doc_ids.",
+        ),
+    ] = None,
     pretty: Annotated[bool, typer.Option(help="Pretty-print the result JSON.")] = False,
 ) -> None:
     """Run a RAG query: retrieve context and generate an answer.
@@ -428,12 +498,18 @@ def query_command(
         input_path: JSONL input for batch mode.
         output_path: Output path for batch results.
         config: Path to YAML config.
+        tenant_id: Optional override for pipeline.tenant_id.
+        doc_id: Optional repeatable doc_id filter.
         pretty: Whether to pretty-print the JSON result.
     """
     if question is None and input_path is None:
         raise typer.BadParameter("Provide either --question or --input for batch mode.")
 
     parsed_config = load_rag_config(config)
+    if tenant_id is not None:
+        parsed_config.pipeline.tenant_id = tenant_id
+    if doc_id:
+        parsed_config.pipeline.doc_ids = list(doc_id)
 
     if question is not None:
         result = run_rag_query(query=question, config=parsed_config)
@@ -540,6 +616,30 @@ def eval_run_command(
             help="Concurrency for retrieve+generate phase (default 1 = sequential).",
         ),
     ] = 1,
+    tenant_id: Annotated[
+        str | None,
+        typer.Option(
+            "--tenant-id",
+            help="Multi-tenant scope filter for retrieval. Overrides pipeline.tenant_id.",
+        ),
+    ] = None,
+    doc_id: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--doc-id",
+            help="Optional doc_id filter (repeatable). Overrides pipeline.doc_ids.",
+        ),
+    ] = None,
+    full_eval: Annotated[
+        bool,
+        typer.Option(
+            "--full-eval",
+            help="Run RAGAS LLM-judge metrics (faithfulness, answer_relevancy, "
+                 "context_precision) on top of the deterministic retrieval "
+                 "metrics. Off by default for the fast inner loop; flip on for "
+                 "promotion-grade rows in BENCHMARK.md.",
+        ),
+    ] = False,
     pretty: Annotated[bool, typer.Option(help="Pretty-print the result JSON.")] = False,
 ) -> None:
     """Run end-to-end RAG evaluation against a dataset provider.
@@ -552,9 +652,16 @@ def eval_run_command(
         dataset_root: Root directory for benchmark datasets.
         output_dir: Optional output directory.
         workers: Concurrency for the retrieve+generate phase.
+        tenant_id: Optional override for pipeline.tenant_id.
+        doc_id: Optional repeatable doc_id filter.
+        full_eval: Include RAGAS LLM-judge metrics in the run.
         pretty: Whether to pretty-print the JSON result.
     """
     parsed_config = load_rag_config(config)
+    if tenant_id is not None:
+        parsed_config.pipeline.tenant_id = tenant_id
+    if doc_id:
+        parsed_config.pipeline.doc_ids = list(doc_id)
     options: dict[str, object] = {}
     if dataset == "financebench":
         options["root"] = str(dataset_root)
@@ -576,6 +683,7 @@ def eval_run_command(
         output_dir=output_dir,
         config_name=config.stem,
         max_workers=workers,
+        full_eval=full_eval,
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))

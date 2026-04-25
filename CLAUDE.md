@@ -50,9 +50,28 @@ Every RAG eval run that produces a new row MUST end with these steps:
 6. For an MVP-bump run, also update the **MVP N — best config** section
    at the top with the verified numbers table (predicted vs actual).
 
-Do not cherry-pick: report full scores (faith / ans_rel / cp / ret_hit /
-recall / MRR@10 / num_match / latency p95). Regressions go in the table
-unchanged — they are the input to the next experiment.
+### Two run modes — fast iteration vs promotion
+
+`eval run` defaults to **deterministic-only** metrics: `ret_hit`,
+`recall`, `MRR@10`, `num_match`, `latency_p95`. RAGAS LLM-judge metrics
+(`faithfulness`, `answer_relevancy`, `context_precision`) are off by
+default and run only when `--full-eval` is passed.
+
+- **Fast iteration runs** (no `--full-eval`): expected for inner-loop
+  experimentation — sub-minute on small testsets, no LLM-judge spend.
+  Rows show `—` in the `fa / ar / cp` columns of `BENCHMARK.md` (the
+  `compile_benchmark.py` script already renders missing metrics that
+  way). These rows are valid history and **must be appended** like any
+  other.
+- **Promotion-grade runs** (`--full-eval`): required for any row that
+  bumps an MVP gate or is cited as "best of" in the Key findings
+  section. Must report the full set: `faith / ans_rel / cp / ret_hit /
+  recall / MRR@10 / num_match / latency_p95`.
+
+In short: deterministic-only is the default and is fully valid for the
+log. Don't cherry-pick which deterministic metrics you report;
+regressions go in unchanged. RAGAS columns are optional for the row
+itself, but mandatory before promoting.
 
 Source of truth: `experiments/eval/experiments.jsonl` (append-only log).
 If the table in `docs/BENCHMARK.md` disagrees with the log, the log wins.

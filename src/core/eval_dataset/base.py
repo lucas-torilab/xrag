@@ -16,6 +16,7 @@ class EvalQuestion(BaseModel):
     ground_truth: str
     doc_id: str | None = None
     evidence_chunk_ids: list[str] = Field(default_factory=list)
+    evidence_element_ids: list[str] = Field(default_factory=list)
     answer_type: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 

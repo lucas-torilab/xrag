@@ -18,6 +18,23 @@ from src.pipelines.helpers import run_retrieval
 logger = logging.getLogger(__name__)
 
 
+def _apply_pipeline_filter(
+    retrieval_config: RetrievalConfig, config: AppConfig
+) -> None:
+    """Merge ``tenant_id`` (always) and ``doc_ids`` (optional) into the
+    retriever's ``options.filter`` dict.
+
+    Caller-supplied filter keys win — this only fills in payload fields
+    the run config asserted, so ad-hoc overrides via YAML still work.
+    """
+    pipeline = config.pipeline
+    existing = dict(retrieval_config.options.get("filter") or {})
+    existing.setdefault("tenant_id", pipeline.tenant_id)
+    if pipeline.doc_ids and "doc_id" not in existing:
+        existing["doc_id"] = list(pipeline.doc_ids)
+    retrieval_config.options["filter"] = existing
+
+
 def run_rag_query(
     query: str,
     config: AppConfig,
@@ -43,13 +60,16 @@ def run_rag_query(
         provider="openai", options={"model": "gpt-4.1-nano"}
     )
 
+    _apply_pipeline_filter(retrieval_config, config)
+
     tracer = build_tracer(config.tracing)
     tracer.setup()
 
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vs_config)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
-    reranker = build_reranker(retrieval_config.reranker) if retrieval_config.reranker else None
+    rr_cfg = retrieval_config.effective_reranker
+    reranker = build_reranker(rr_cfg) if rr_cfg else None
     generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
     retrieved = run_retrieval(retriever, reranker, query, retrieval_config)
@@ -96,10 +116,13 @@ def run_rag_query_batch(
     tracer = build_tracer(config.tracing)
     tracer.setup()
 
+    _apply_pipeline_filter(retrieval_config, config)
+
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vs_config)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
-    reranker = build_reranker(retrieval_config.reranker) if retrieval_config.reranker else None
+    rr_cfg = retrieval_config.effective_reranker
+    reranker = build_reranker(rr_cfg) if rr_cfg else None
     generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
 
     results: list[RagQueryResult] = []

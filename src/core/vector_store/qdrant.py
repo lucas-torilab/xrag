@@ -1,12 +1,33 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    KeywordIndexParams,
+    KeywordIndexType,
+    MatchAny,
+    MatchValue,
+    PayloadSchemaType,
+    PointStruct,
+    VectorParams,
+)
 
 from src.core.vector_store.base import BaseVectorStore
+
+logger = logging.getLogger(__name__)
+
+# Payload fields that get a Qdrant payload index when the collection is
+# created. ``tenant_id`` uses the ``is_tenant=True`` flag so points with
+# the same tenant are physically co-located on disk (Qdrant's
+# multitenancy optimization, ≥ 1.11).
+_TENANT_KEY = "tenant_id"
+_KEYWORD_INDEX_KEYS = ("doc_id", "chunk_strategy", "embedding_model")
 
 _POINT_ID_NAMESPACE = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 
@@ -93,16 +114,22 @@ class QdrantVectorStore(BaseVectorStore):
         Args:
             query_embedding: The query embedding vector.
             top_k: Maximum number of results.
-            options: Provider-specific options (unused).
+            options: Provider-specific options. Recognized keys:
+                ``filter`` — dict mapping payload key → value (scalar
+                for equality, list for IN match). Forwarded to Qdrant
+                as a ``must``-only filter.
 
         Returns:
             Chunk dicts with ``score``, ``chunk_id``, ``content``, and metadata fields.
         """
+        qdrant_filter = _build_qdrant_filter(options.get("filter"))
+
         response = self._client.query_points(
             collection_name=self._collection_name,
             query=query_embedding,
             limit=top_k,
             with_payload=True,
+            query_filter=qdrant_filter,
         )
 
         chunks: list[dict[str, Any]] = []
@@ -138,13 +165,56 @@ class QdrantVectorStore(BaseVectorStore):
         return results
 
     def _ensure_collection(self, vector_size: int) -> None:
-        """Create the target collection if it does not already exist."""
+        """Create the target collection (with payload indexes) if it does not already exist."""
         if self._client.collection_exists(self._collection_name):
+            self._ensure_payload_indexes()
             return
         self._client.create_collection(
             collection_name=self._collection_name,
             vectors_config=VectorParams(size=vector_size, distance=self._distance),
         )
+        self._ensure_payload_indexes()
+
+    def _ensure_payload_indexes(self) -> None:
+        """Create payload indexes for tenant_id (tenant-optimized) + keyword keys.
+
+        Idempotent — Qdrant's ``create_payload_index`` no-ops on a
+        pre-existing index of the same schema. We surface failures as a
+        warning rather than aborting so an older Qdrant server (pre-1.11,
+        no ``is_tenant`` flag) still gets usable indexes.
+        """
+        try:
+            self._client.create_payload_index(
+                collection_name=self._collection_name,
+                field_name=_TENANT_KEY,
+                field_schema=KeywordIndexParams(
+                    type=KeywordIndexType.KEYWORD,
+                    is_tenant=True,
+                ),
+            )
+        except Exception as exc:
+            logger.warning(
+                "tenant payload index on %s failed (%s); falling back to keyword",
+                _TENANT_KEY, exc,
+            )
+            try:
+                self._client.create_payload_index(
+                    collection_name=self._collection_name,
+                    field_name=_TENANT_KEY,
+                    field_schema=PayloadSchemaType.KEYWORD,
+                )
+            except Exception as inner:
+                logger.warning("keyword fallback for %s failed: %s", _TENANT_KEY, inner)
+
+        for key in _KEYWORD_INDEX_KEYS:
+            try:
+                self._client.create_payload_index(
+                    collection_name=self._collection_name,
+                    field_name=key,
+                    field_schema=PayloadSchemaType.KEYWORD,
+                )
+            except Exception as exc:
+                logger.warning("keyword payload index on %s failed: %s", key, exc)
 
 
 def _point_id(chunk_id: str) -> str:
@@ -167,6 +237,36 @@ def _point_id(chunk_id: str) -> str:
 def _build_payload(chunk: dict[str, Any]) -> dict[str, Any]:
     """Build a Qdrant payload from a chunk record, dropping null values."""
     return {key: value for key, value in chunk.items() if value is not None}
+
+
+def _build_qdrant_filter(filter_dict: dict[str, Any] | None) -> Filter | None:
+    """Translate a payload-key→value dict into a Qdrant ``must`` filter.
+
+    Scalar values become ``MatchValue`` equality conditions; lists become
+    ``MatchAny`` IN conditions. ``None`` or empty values for a key are
+    skipped (so callers can pass an unscoped doc_id without matching).
+
+    Args:
+        filter_dict: Optional payload filter dict.
+
+    Returns:
+        ``Filter`` with ``must`` conditions, or ``None`` if no conditions.
+    """
+    if not filter_dict:
+        return None
+    conditions: list[FieldCondition] = []
+    for key, value in filter_dict.items():
+        if value is None:
+            continue
+        if isinstance(value, list):
+            if not value:
+                continue
+            conditions.append(FieldCondition(key=key, match=MatchAny(any=value)))
+        else:
+            conditions.append(FieldCondition(key=key, match=MatchValue(value=value)))
+    if not conditions:
+        return None
+    return Filter(must=conditions)
 
 
 def _resolve_distance(name: str) -> Distance:
