@@ -3,7 +3,15 @@ chunker:
   # Section-aware chunker that merges same-heading-path elements into a
   # single section, splits each section into char-budgeted text children,
   # and attaches ±N neighbor text elements to every table child.
-  # Budgets live in src/config/settings.py:
-  #   - section_content_max_chars
-  #   - table_neighbor_count
+  #
+  # Options (override the global settings.py defaults; both are optional):
+  #   section_content_max_chars: cap on section-parent summaries AND on
+  #     each text child. Longer text children are split via a
+  #     line → sentence → word → hard-cut hierarchy. Default 1500.
+  #   table_neighbor_count: number of sibling text elements pulled in as
+  #     pre_text / post_text per table chunk. Default 2.
   options: {}
+  # Example A/B variant — uncomment to use 2000-char chunks instead:
+  # options:
+  #   section_content_max_chars: 2000
+  #   table_neighbor_count: 3

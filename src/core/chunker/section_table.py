@@ -38,10 +38,21 @@ class SectionTableChunker(BaseChunker):
         elements: list[dict[str, Any]],
         options: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Build parent-child chunks for one normalized document."""
+        """Build parent-child chunks for one normalized document.
+
+        Per-call options (override the global ``settings``):
+            - ``section_content_max_chars`` (int) — cap on section parent
+              summaries AND text children.
+            - ``table_neighbor_count`` (int) — number of neighbor text
+              elements collected as ``pre_text`` / ``post_text`` per table.
+        """
         settings = get_settings()
-        section_max_chars = settings.section_content_max_chars
-        neighbor_count = settings.table_neighbor_count
+        section_max_chars = int(
+            options.get("section_content_max_chars", settings.section_content_max_chars)
+        )
+        neighbor_count = int(
+            options.get("table_neighbor_count", settings.table_neighbor_count)
+        )
         section_contexts: dict[tuple[str, ...], dict[str, Any]] = {}
         child_chunks: list[dict[str, Any]] = []
         current_heading_path: list[str] = []

@@ -92,12 +92,28 @@ Section-aware chunker. Elements sharing a heading path are merged into a single 
 
 ### Knobs
 
-Global settings (`src/config/settings.py`):
+Both knobs accept a per-call YAML override (`chunker.options.<key>`) and fall back to global settings when omitted:
 
-- `section_content_max_chars` — per text-child character cap.
-- `table_neighbor_count` — number of neighbor text elements to carry on each table chunk.
+| YAML option (preferred) | Settings field | Default | Effect |
+|---|---|---|---|
+| `section_content_max_chars` | `settings.section_content_max_chars` | `1500` | Caps section-parent summaries AND text children. Oversized text children are split via line → sentence → word → hard-cut hierarchy. |
+| `table_neighbor_count` | `settings.table_neighbor_count` | `2` | Number of sibling text elements attached as `pre_text` / `post_text` per table chunk. |
 
-No per-call options today (`options: {}`).
+Override examples:
+
+```yaml
+# Per-config A/B in configs/chunkers/<name>.yml
+chunker:
+  provider: section_table
+  options:
+    section_content_max_chars: 2000
+    table_neighbor_count: 3
+```
+
+```bash
+# Or globally for one CLI run via env var
+SECTION_CONTENT_MAX_CHARS=2000 uv run python -m src.cli chunk prepare ...
+```
 
 ### When to use
 
