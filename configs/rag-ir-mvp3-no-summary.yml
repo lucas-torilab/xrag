@@ -1,0 +1,106 @@
+# MVP 3 — recommended default stack (post-ablation).
+#
+# Originally created as the no-summary control for the
+# `table_summary` ablation. After the ablation showed `table_summary`
+# regressed `num_match` by −0.037 (see
+# docs/indexing/table-summary-ablation.md), this stack is the
+# RECOMMENDED DEFAULT for inner-loop iteration:
+#
+#   enrichment:  [auto_keywords, auto_questions]   (no table_summary)
+#   retrieval:   hybrid + dedup_family             (BM25 + vector + RRF)
+#   reranker:    cohere — DISABLED                  (available, off by default)
+#   embedding:   text-embedding-3-small
+#   generation:  gpt-4.1-nano
+#
+# On the 39-q pj-doc testset: element_mrr_at_10 0.884, num_match
+# 0.963, substring_match 0.795, retrieval p95 450ms — best of the
+# four configs tested.
+#
+# Run:
+#   uv run python -m src.cli indexing \
+#     --input data/dev/ir_document/pj-doc/chunked-section-table/chunks.json \
+#     --config configs/rag-ir-mvp3-no-summary.yml \
+#     --tenant-id dev
+
+pipeline:
+  name: rag-ir-mvp3-no-summary
+  mode: full
+  artifact_dir: data/dev/ir_document
+  tenant_id: dev
+
+sources: []
+
+parser:
+  provider: unstructured_local
+  options:
+    strategy: fast
+    workers: 8
+    infer_table_structure: true
+
+chunker:
+  provider: section_table
+  options: {}
+
+enrichment:
+  pipeline:
+    - auto_keywords
+    - auto_questions
+  options:
+    auto_keywords:
+      model: gpt-4.1-nano
+      temperature: 0.2
+      topn: 3
+    auto_questions:
+      model: gpt-4.1-nano
+      temperature: 0.2
+      topn: 3
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: qdrant
+  options:
+    collection_name: ir_dev_mvp3_no_summary_v1
+    path: data/dev/ir_document/qdrant_db
+    distance: cosine
+
+retrieval:
+  provider: hybrid
+  options:
+    top_k: 10
+    bm25_candidates: 50
+    vector_candidates: 50
+    rrf_k: 60
+    dedup_family: true
+  reranker:
+    enable: false
+    provider: cohere
+    options:
+      model: rerank-v3.5
+      candidates: 30
+      top_k: 10
+      strict: false
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-nano
+    temperature: 0.0
+
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4o-mini
+    metrics: [faithfulness, answer_relevancy, context_precision]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3
+
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    session: rag-ir-mvp3-no-summary

@@ -1,0 +1,116 @@
+# =============================================================================
+# MVP 3 target stack — row d of Gap 0 (all levers on).
+#
+# Builds on rag-ir-mvp2-rerank.yml by enabling:
+#   - full enrichment pipeline (table_context, auto_keywords, auto_questions)
+#   - retrieval-side dedup_family (post-RRF / pre-rerank)
+#
+# The fourth Gap 0 lever — exclude_parents_from_index=true — is controlled
+# by the settings env var because settings is a global Settings instance.
+# Run via scripts/eval/ir_mvp3.sh which exports it before the CLI call.
+# See docs/sub-plans/indexing-mvp3-plan.md Gap 0.
+# =============================================================================
+
+pipeline:
+  name: rag-ir-mvp3-all-docs
+  mode: full
+  artifact_dir: data/artifacts
+  tenant_id: dev
+  # Multi-doc eval: both docs share one Qdrant collection. Retrieval is
+  # scoped to this list at query time (eval_run/_apply_pipeline_filter).
+  doc_ids: [f1-doc, pj-doc]
+
+sources:
+  - path: "data/raw/ir_document/F1-file.docx"
+    doc_id: f1-doc
+  - path: "data/raw/ir_document/Pj_AVATAR_F_page_260205.docx"
+    doc_id: pj-doc
+
+parser:
+  provider: unstructured_local
+  options:
+    strategy: fast            # native python-docx; skips YOLOX + OCR
+    workers: 8                # process pool across sources
+    infer_table_structure: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}
+
+# Gap 0b: enable the existing RAGFlow-aligned enrichers.
+# Consumers in the codebase (indexing._build_embed_text and
+# hybrid._bm25_text) already read question_kwd and important_kwd, but
+# nothing produces them in MVP 2's default config.
+enrichment:
+  pipeline:
+    - auto_keywords
+    - auto_questions
+  options:
+    table_context:
+      table_context_size: 64
+    auto_keywords:
+      model: gpt-4.1-nano
+      topn: 3
+    auto_questions:
+      model: gpt-4.1-nano
+      topn: 3
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: qdrant
+  options:
+    collection_name: ir_document_mvp3_all_docs
+    path: data/dev/ir_document/qdrant_db
+    distance: cosine
+
+retrieval:
+  provider: hybrid
+  options:
+    top_k: 10
+    bm25_candidates: 50
+    vector_candidates: 50
+    rrf_k: 60
+    # Gap 0d: drop parent/child family duplicates from top-k.
+    dedup_family: true
+  # Reranker stays defined for A/B runs but is OFF by default — empirically
+  # adds 6.6× retrieval p95 for ~0 quality gain on PJ-doc (BENCHMARK.md row 02
+  # finding: "Reranker is correctly off by default"). Flip enable: true for
+  # promotion-grade runs.
+  reranker:
+    enable: false
+    provider: cohere
+    options:
+      model: rerank-v3.5
+      candidates: 30
+      top_k: 10
+      strict: false
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-nano
+    temperature: 0.1
+
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4o-mini
+    metrics: [faithfulness, answer_relevancy, context_precision]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3
+
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    # session left unset → eval_run defaults it to the experiment dir name,
+    # so each run is its own group in the LangSmith UI.

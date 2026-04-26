@@ -21,12 +21,11 @@ sources:
     doc_id: avatar_comments_doc
 
 parser:
-  provider: unstructured
+  provider: unstructured_local
   options:
-    mode: on_demand_job
-    template_id: hi_res_partition
-    poll_interval_seconds: 5
-    save_raw_output: true
+    strategy: fast            # native python-docx; skips YOLOX + OCR
+    workers: 8                # process pool across sources
+    infer_table_structure: true
 
 artifact_store:
   provider: local_fs
@@ -42,17 +41,16 @@ chunker:
 # nothing produces them in MVP 2's default config.
 enrichment:
   pipeline:
-    - table_context
     - auto_keywords
     - auto_questions
   options:
     table_context:
       table_context_size: 64
     auto_keywords:
-      model: gpt-4.1-mini
+      model: gpt-4.1-nano
       topn: 3
     auto_questions:
-      model: gpt-4.1-mini
+      model: gpt-4.1-nano
       topn: 3
 
 embedding:
@@ -76,7 +74,12 @@ retrieval:
     rrf_k: 60
     # Gap 0d: drop parent/child family duplicates from top-k.
     dedup_family: true
+  # Reranker stays defined for A/B runs but is OFF by default — empirically
+  # adds 6.6× retrieval p95 for ~0 quality gain on PJ-doc (BENCHMARK.md row 02
+  # finding: "Reranker is correctly off by default"). Flip enable: true for
+  # promotion-grade runs.
   reranker:
+    enable: false
     provider: cohere
     options:
       model: rerank-v3.5

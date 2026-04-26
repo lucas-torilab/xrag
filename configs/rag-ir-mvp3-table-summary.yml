@@ -1,0 +1,122 @@
+# MVP 3 + `table_summary` enricher — OPT-IN EXPERIMENT, NOT DEFAULT.
+#
+# The pj-doc ablation in docs/indexing/table-summary-ablation.md showed
+# `table_summary` regressed `num_match` by −0.037 vs the no-summary
+# stack on the 39-q AVATAR testset, likely because the LLM hallucinated
+# numeric magnitudes when reading the noisy table_html (10+ pad
+# columns, split currency cells). For default indexing, use
+# `configs/rag-ir-mvp3-no-summary.yml` instead.
+#
+# Keep this file around for re-evaluating `table_summary` AFTER
+# TODO #13 (improve HTML→markdown converter) lands and the cleaner
+# table representation is fed to the summarizer.
+#
+# Adds `table_summary` to the front of the enrichment pipeline so
+# table chunks get a declarative one-paragraph summary before
+# auto_keywords / auto_questions / embedding. Under the Option-B
+# wiring in `_build_embed_text`, summary_kwd + question_kwd + heading
+# is what gets embedded for table chunks (raw cells stay off the
+# vector). See docs/indexing/3-layers.md §1.2.
+#
+# Run:
+#   uv run python -m src.cli indexing \
+#     --input data/dev/ir_document/pj-doc/chunked-section-table/chunks.json \
+#     --config configs/rag-ir-mvp3-table-summary.yml \
+#     --tenant-id dev
+
+pipeline:
+  name: rag-ir-mvp3-table-summary
+  mode: full
+  artifact_dir: data/dev/ir_document
+  tenant_id: dev
+
+sources: []
+
+parser:
+  provider: unstructured_local
+  options:
+    strategy: fast
+    workers: 8
+    infer_table_structure: true
+
+chunker:
+  provider: section_table
+  options: {}
+
+enrichment:
+  pipeline:
+    - table_summary
+    - auto_keywords
+    - auto_questions
+  options:
+    table_summary:
+      model: gpt-4.1-nano
+      temperature: 0.0
+      target_words: 50-100
+      # prompt_template: see configs/enrichment/table-summary.yml for
+      # the YAML override pattern. Default is in
+      # src.core.enrichment.llm._TABLE_SUMMARY_PROMPT_TEMPLATE.
+    auto_keywords:
+      model: gpt-4.1-nano
+      temperature: 0.2
+      topn: 3
+    auto_questions:
+      model: gpt-4.1-nano
+      temperature: 0.2
+      topn: 3
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: qdrant
+  options:
+    collection_name: ir_dev_mvp3_table_summary_v1
+    path: data/dev/ir_document/qdrant_db
+    distance: cosine
+
+retrieval:
+  provider: hybrid
+  options:
+    top_k: 10
+    bm25_candidates: 50
+    vector_candidates: 50
+    rrf_k: 60
+    dedup_family: true
+  # Reranker is OFF by default for inner-loop iteration on this corpus.
+  # The 39-q testset eval showed rerank added 6.6× retrieval latency
+  # (649ms → 4300ms p95) for ~0 quality gain (element_mrr_at_10 0.889
+  # vs 0.887, substring_match regressed −0.026). Flip to `enable: true`
+  # for promotion-grade runs that need the extra cross-encoder pass —
+  # still correct, just expensive. See BENCHMARK-chunk.md row 04 vs 04b.
+  reranker:
+    enable: false
+    provider: cohere
+    options:
+      model: rerank-v3.5
+      candidates: 30
+      top_k: 10
+      strict: false
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-nano
+    temperature: 0.0
+
+evaluation:
+  provider: ragas
+  options:
+    judge_model: gpt-4o-mini
+    metrics: [faithfulness, answer_relevancy, context_precision]
+    max_workers: 32
+    timeout: 180
+    max_retries: 3
+
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    session: rag-ir-mvp3-table-summary
