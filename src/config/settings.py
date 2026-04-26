@@ -105,7 +105,7 @@ class Settings(BaseSettings):
     # --- Indexing pipeline ---
 
     exclude_parents_from_index: bool = Field(
-        default=False,
+        default=True,
         description=(
             "Skip parent chunks (those with non-empty child_chunk_ids) when "
             "embedding and storing to the vector store. Mirrors RAGFlow's "
@@ -114,14 +114,30 @@ class Settings(BaseSettings):
             "See docs/indexing.md#exclude_parents_from_index for a full "
             "decision matrix.\n"
             "\n"
-            "Defaults to False. Choose True when: (a) your chunker produces "
-            "parents > ~1500 chars or parents whose content is a concatenation "
-            "of their children (e.g. section_token with default options), or "
-            "(b) your testset references only leaf chunks. Choose False when: "
-            "(a) your chunker caps parents (e.g. section_table at 1500 chars), "
-            "(b) your testset may reference parents as evidence, or (c) your "
-            "queries are section-level and parents are the natural retrieval "
-            "unit."
+            "Default is True. The parent-child chunkers we ship "
+            "(`section_table`, `section_token`, `title_hierarchy`) all emit "
+            "parents whose content is roughly a concatenation/summary of "
+            "their children, so indexing the parent makes it compete with "
+            "its own leaves in top-k and wastes a retrieval slot on a "
+            "near-duplicate. Excluding parents at index time keeps Qdrant "
+            "lean and lets the leaves rank on their own merits.\n"
+            "\n"
+            "Flip to False ONLY when one of the following holds:\n"
+            "  (a) Your chunker emits parents that are *content-disjoint* "
+            "      from their children (e.g. heading-only or "
+            "      summary-only parents) — flipping to False then lets "
+            "      section-level queries land directly on the parent.\n"
+            "  (b) Your testset tags parent chunk_ids as gold evidence and "
+            "      you are not regenerating it. With True, parents are "
+            "      unreachable and recall@k drops to 0 on those rows.\n"
+            "  (c) Your application has section-level queries ('summarize "
+            "      the lease policy', 'what does Section 5 cover?') and "
+            "      you have no separate context-expansion path that "
+            "      stitches sibling leaves back into a parent view at "
+            "      query time.\n"
+            "\n"
+            "If none of (a)–(c) apply, leave it True. Override per-process "
+            "via env var EXCLUDE_PARENTS_FROM_INDEX."
         ),
     )
     embed_batch_size: int = Field(

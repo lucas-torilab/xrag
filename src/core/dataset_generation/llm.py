@@ -49,8 +49,15 @@ _ENTITY_PATTERN = re.compile(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b")
 
 
 class GeneratedQA(BaseModel):
-    """A single LLM-generated question-answer pair."""
+    """A single LLM-generated question-answer pair.
 
+    ``verbatim_span`` is the exact text copied from the source chunk — every
+    digit, symbol, and character unchanged. The code uses this as the canonical
+    answer (ignoring the ``answer`` field), so the LLM is forced to identify
+    the span before writing the question rather than paraphrasing after.
+    """
+
+    verbatim_span: str
     question: str
     answer: str
     answer_type: Literal["numeric", "string"]
@@ -109,6 +116,76 @@ class NoAnswerResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Helper
 # ---------------------------------------------------------------------------
+
+
+def _normalize_for_match(text: str) -> str:
+    """Strip whitespace, currency symbols, parens, commas. Lowercase."""
+    return re.sub(r"[\s\$\(\)€£¥,]", "", (text or "").lower())
+
+
+def _extract_numbers(text: str) -> list[float]:
+    """Pull all numbers from a string (handles commas, decimals, magnitudes)."""
+    out: list[float] = []
+    # Find tokens like 12,945,449 or 5.9 (without magnitude)
+    for m in re.finditer(r"-?[\d,]*\d[\d,]*\.?\d*", text or ""):
+        token = m.group()
+        try:
+            out.append(float(token.replace(",", "")))
+        except ValueError:
+            pass
+    return out
+
+
+def _answer_is_grounded(answer: str, chunk_content: str, answer_type: str,
+                        tol: float = 0.005) -> bool:
+    """Strict grounding check: every key token in `answer` must appear in `chunk_content`.
+
+    For numeric answers: every number in the answer must appear in the chunk
+    (within `tol` relative tolerance — default 0.5 % to account for cell
+    formatting differences but reject magnitude rounding like 5.9M vs 5,898,348).
+
+    For string answers: the answer's normalized content must be a substring
+    of the normalized chunk.
+    """
+    if not answer or not chunk_content:
+        return False
+    if answer_type == "numeric":
+        ans_nums = _extract_numbers(answer)
+        chunk_nums = _extract_numbers(chunk_content)
+        if not ans_nums:
+            # Numeric answer with no numbers? Treat as ungrounded.
+            return False
+        if not chunk_nums:
+            return False
+        for a in ans_nums:
+            if not any(
+                abs(a - c) / max(abs(a), 1.0) < tol
+                for c in chunk_nums
+            ):
+                return False
+        return True
+    # String answer — substring after normalization.
+    return _normalize_for_match(answer) in _normalize_for_match(chunk_content)
+
+
+_MAGNITUDE_RE = re.compile(
+    r"\b(million|billion|trillion|thousand|[KMB])\b", re.IGNORECASE
+)
+_UNIT_WORD_RE = re.compile(r"[a-zA-Z]")
+
+
+def _is_leaf(chunk: dict[str, Any]) -> bool:
+    """Return True for chunks that get embedded into the vector store.
+
+    A chunk is a *leaf* when it has no children. Parent chunks (those with
+    non-empty ``child_chunk_ids``) are excluded from the index by default
+    via ``Settings.exclude_parents_from_index=True``, so tagging them as
+    evidence in a generated testset would make those gold chunk_ids
+    unreachable at retrieval time and recall@k = 0 by construction.
+
+    Generators must filter to leaves before assigning ``evidence_chunk_ids``.
+    """
+    return not (chunk.get("child_chunk_ids") or [])
 
 
 def _format_chunk(chunk: dict[str, Any]) -> str:
@@ -201,6 +278,23 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             Validated list of QA example dicts.
         """
         dist = options.get("distribution", _DEFAULT_DISTRIBUTION)
+
+        # Filter to leaf chunks before generation. Parent chunks (those
+        # with child_chunk_ids) are excluded from the vector store under
+        # the default Settings.exclude_parents_from_index=True, so any
+        # evidence_chunk_id pointing at a parent would be unreachable at
+        # retrieval time and silently scored as recall=0. We pass leaves
+        # only as candidate context AND as the universe of valid evidence
+        # ids; the LLM is forced to pick from leaves.
+        all_chunks = chunks
+        chunks = [c for c in chunks if _is_leaf(c)]
+        skipped = len(all_chunks) - len(chunks)
+        if skipped:
+            _log(
+                f"Filtered out {skipped} parent chunks; "
+                f"{len(chunks)} leaves used for QA generation"
+            )
+
         chunk_ids = {c["chunk_id"] for c in chunks if "chunk_id" in c}
         chunk_map = {c["chunk_id"]: c for c in chunks if "chunk_id" in c}
 
@@ -301,25 +395,63 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         prompt = (
             "You are a QA dataset generator for evaluating a financial "
             "document retrieval system.\n\n"
-            f"Generate exactly {count} questions that ask for a specific "
-            "value from the financial tables below. Each question should "
-            "target a single cell value (a number, dollar amount, or "
-            "percentage) from one table.\n\n"
-            "Rules:\n"
-            "- Each question must be answerable from exactly ONE table "
-            "chunk\n"
-            "- The answer must be a specific value directly readable from "
+            f"Generate exactly {count} questions from the financial tables "
+            "below. Each question must target a single cell value.\n\n"
+            "**Span-first workflow — follow this order for every question:**\n"
+            "1. Find a cell in the table. Copy its value EXACTLY into "
+            "`verbatim_span` — every digit, every comma, every dollar sign, "
+            "every parenthesis, exactly as it appears in the source. "
+            "Do NOT edit, round, or rephrase it in any way.\n"
+            "2. Write a question for which `verbatim_span` is the complete "
+            "and correct answer.\n"
+            "3. Copy `verbatim_span` unchanged into `answer`.\n\n"
+            "**Strict formatting rules (violations cause the row to be "
+            "rejected):**\n"
+            "- NO magnitude compression: if the cell shows \"$12,945,449\" "
+            "the verbatim_span must be \"$12,945,449\", NOT \"$13M\" or "
+            "\"about $13 million\".\n"
+            "- NO unit conversion: copy the number at the scale it appears.\n"
+            "- NO paraphrasing percentages: copy \"33.7%\" not \"~34%\".\n"
+            "- Preserve the source's sign convention (parentheses for "
+            "negatives if the table uses them).\n"
+            "- Do NOT append unit words to numbers "
+            "(\"$7,351,900\" not \"$7,351,900 dollars\").\n\n"
+            "**Few-shot examples:**\n\n"
+            "GOOD:\n"
+            "  verbatim_span: \"$4,431,280\"\n"
+            "  question: \"What was the cash balance as of December 31, 2023?\"\n"
+            "  answer: \"$4,431,280\"\n"
+            "  answer_type: numeric\n\n"
+            "GOOD:\n"
+            "  verbatim_span: \"33.7%\"\n"
+            "  question: \"What percentage of revenue came from digital products"
+            " in 2024?\"\n"
+            "  answer: \"33.7%\"\n"
+            "  answer_type: numeric\n\n"
+            "BAD — never do this:\n"
+            "  verbatim_span: \"about $4.4 million\"   ← compressed; not in "
             "the table\n"
-            "- Include the dollar sign and original formatting in the "
-            "answer\n"
-            "- Set answer_type to 'numeric'\n"
-            "- Set evidence_chunk_id to the exact chunk_id containing "
-            f"the answer (must be one of: {chunk_ids_list})\n"
-            "- Vary the tables and rows you pick from — do not repeat "
-            "the same row or table\n"
-            "- Prefer questions that ask about a specific period "
-            "(e.g., 'as of December 31, 2024')\n\n"
-            f"Tables:\n{chunks_text}"
+            "  answer: \"$4.4M\"   ← also wrong\n\n"
+            "Other rules:\n"
+            "- Each question must be answerable from exactly ONE table chunk.\n"
+            "- The question MUST name the exact time period from the column "
+            "header (e.g., 'for the year ended December 31, 2024' or "
+            "'as of September 30, 2023'). A question without a period anchor "
+            "is ambiguous and will be rejected.\n"
+            "- The question MUST reference the financial statement containing "
+            "the answer (e.g., 'as shown in the consolidated balance sheet', "
+            "'per the income statement', 'from the cash flow statement', "
+            "'per the notes to financial statements'). Look at the table "
+            "heading to identify the correct statement.\n"
+            "- If the table header shows a unit scale (e.g., 'in thousands', "
+            "'in USD millions'), state that scale in the question "
+            "(e.g., 'in USD thousands'). If no scale is stated, assume the "
+            "values are exact.\n"
+            "- Set answer_type to 'numeric'.\n"
+            "- Set evidence_chunk_id to the exact chunk_id containing the "
+            f"answer (must be one of: {chunk_ids_list}).\n"
+            "- Vary the tables and rows — do not repeat the same row.\n\n"
+            f"Financial tables:\n{chunks_text}"
         )
 
         try:
@@ -337,11 +469,13 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             chunk = chunk_map.get(qa.evidence_chunk_id)
             if not chunk:
                 continue
+            if not qa.verbatim_span.strip():
+                continue
             doc_id, strategy, elem_ids, pages = _chunk_metadata(chunk)
             examples.append(
                 _build_example(
                     question=qa.question,
-                    answer=qa.answer,
+                    answer=qa.verbatim_span,  # span-first: ignore qa.answer
                     answer_type="numeric",
                     reasoning_type="table_lookup",
                     difficulty=qa.difficulty,
@@ -383,7 +517,12 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
     def _select_factual_chunks(
         self, chunks: list[dict[str, Any]], max_count: int
     ) -> list[dict[str, Any]]:
-        """Select chunks likely to contain extractable facts."""
+        """Select chunks likely to contain extractable facts.
+
+        Caller is expected to have already filtered to leaves (via the
+        ``run()`` entry point), so ``chunks`` here only contains
+        retrievable candidates.
+        """
         scored: list[tuple[float, dict[str, Any]]] = []
         for c in chunks:
             content = c.get("content", "")
@@ -392,8 +531,6 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             score = 0.0
             score += len(_FACT_PATTERN.findall(content)) * 2.0
             score += len(_ENTITY_PATTERN.findall(content)) * 0.5
-            if c.get("chunk_type") == "section":
-                score += 1.0
             scored.append((score, c))
 
         scored.sort(key=lambda x: x[0], reverse=True)
@@ -414,16 +551,60 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             "retrieval system.\n\n"
             f"Generate exactly {count} factual questions from the chunks below. "
             "Each question must be answerable from exactly ONE chunk.\n\n"
-            "Rules:\n"
-            "- Target specific facts: numbers, dollar amounts, dates, percentages, "
-            "entity names\n"
-            "- The answer must be directly extractable from the chunk text\n"
-            "- Set answer_type to 'numeric' for numbers/dollar amounts, 'string' "
-            "otherwise\n"
-            "- Set evidence_chunk_id to the exact chunk_id containing the answer "
-            f"(must be one of: {chunk_ids_list})\n"
-            "- Vary difficulty: most easy, some medium\n"
-            "- Do NOT ask about table structure or formatting\n\n"
+            "**Span-first workflow — follow this order for every question:**\n"
+            "1. Find a specific fact in the chunk (number, date, name, "
+            "percentage). Copy the shortest contiguous text that expresses "
+            "that fact EXACTLY into `verbatim_span` — every digit, symbol, "
+            "and word unchanged.\n"
+            "2. Write a question for which `verbatim_span` is the complete "
+            "and correct answer.\n"
+            "3. Copy `verbatim_span` unchanged into `answer`.\n"
+            "If you cannot find a suitable verbatim span, skip that fact and "
+            "pick a different one.\n\n"
+            "**Strict formatting rules (violations cause rejection):**\n"
+            "- NO magnitude compression: \"$12,945,449\" not \"$13M\" or "
+            "\"~$13 million\".\n"
+            "- NO paraphrasing: copy names, dates, percentages exactly as "
+            "written in the chunk.\n"
+            "- NO unit words appended to numbers: \"$7,351,900\" not "
+            "\"$7,351,900 dollars\".\n"
+            "- For string answers, use the shortest verbatim span — no "
+            "surrounding narrative.\n\n"
+            "**Few-shot examples:**\n\n"
+            "GOOD:\n"
+            "  verbatim_span: \"$12,945,449\"\n"
+            "  question: \"What was net cash provided by operating activities"
+            " for the year ended December 31, 2023?\"\n"
+            "  answer: \"$12,945,449\"\n"
+            "  answer_type: numeric\n\n"
+            "GOOD:\n"
+            "  verbatim_span: \"AI Avatar Co., Ltd\"\n"
+            "  question: \"What is the name of one of the operating entities"
+            " prior to its incorporation?\"\n"
+            "  answer: \"AI Avatar Co., Ltd\"\n"
+            "  answer_type: string\n\n"
+            "BAD — never do this:\n"
+            "  verbatim_span: \"approximately $13 million\"   ← paraphrase/"
+            "rounding\n"
+            "  answer: \"~$13M\"   ← also wrong\n\n"
+            "Other rules:\n"
+            "- Target specific facts: numbers, dollar amounts, dates, "
+            "percentages, entity names.\n"
+            "- For numeric facts that belong to a specific period (year, "
+            "quarter, 'as of' date), the question MUST name that period "
+            "explicitly (e.g., 'for the year ended December 31, 2024'). "
+            "Ambiguous questions like 'What was revenue?' are not allowed.\n"
+            "- The question MUST reference the financial statement or document "
+            "section containing the answer (e.g., 'as shown in the "
+            "consolidated balance sheet', 'per the income statement', "
+            "'from the cash flow statement', 'per the notes to financial "
+            "statements'). Use the chunk heading to identify the right one.\n"
+            "- Set answer_type to 'numeric' for numbers/dollar amounts/"
+            "percentages, 'string' otherwise.\n"
+            "- Set evidence_chunk_id to the exact chunk_id containing the "
+            f"answer (must be one of: {chunk_ids_list}).\n"
+            "- Vary difficulty: most easy, some medium.\n"
+            "- Do NOT ask about table structure or formatting.\n\n"
             f"Chunks:\n{chunks_text}"
         )
 
@@ -440,11 +621,13 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             chunk = chunk_map.get(qa.evidence_chunk_id)
             if not chunk:
                 continue
+            if not qa.verbatim_span.strip():
+                continue
             doc_id, strategy, elem_ids, pages = _chunk_metadata(chunk)
             examples.append(
                 _build_example(
                     question=qa.question,
-                    answer=qa.answer,
+                    answer=qa.verbatim_span,  # span-first: ignore qa.answer
                     answer_type=qa.answer_type,
                     reasoning_type="direct_lookup",
                     difficulty=qa.difficulty,
@@ -700,7 +883,8 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         for ex in examples:
             category = ex.get("metadata", {}).get("category", "")
 
-            # Check evidence chunk IDs exist (except no_answer)
+            # Check evidence chunk IDs exist AND point at leaves (not
+            # parents) — except no_answer, which has empty evidence.
             if category != "no_answer":
                 bad_ids = [
                     cid for cid in ex.get("evidence_chunk_ids", [])
@@ -713,17 +897,79 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
                         bad_ids,
                     )
                     continue
+                parent_ids = [
+                    cid for cid in ex.get("evidence_chunk_ids", [])
+                    if cid in chunk_map and not _is_leaf(chunk_map[cid])
+                ]
+                if parent_ids:
+                    logger.warning(
+                        "Rejected %s: evidence pointed at parent chunks %s",
+                        ex.get("question", "")[:50],
+                        parent_ids,
+                    )
+                    continue
 
-            # For direct_lookup: check answer groundedness
-            if category == "direct_lookup":
+            # Strict groundedness: for direct_lookup and table_lookup the
+            # answer MUST be derivable verbatim (with numeric tolerance) from
+            # the cited chunk's content. Multi-hop answers are
+            # paragraph-length syntheses across two chunks, so we don't
+            # apply the strict check there. Semantic_paraphrase copies the
+            # answer from a direct_lookup row that already passed.
+            if category in {"direct_lookup", "table_lookup"}:
                 chunk_ids = ex.get("evidence_chunk_ids", [])
+                answer = ex.get("answer", "").strip()
+                answer_type = ex.get("answer_type", "string")
+
+                # Reject numeric answers that contain magnitude words
+                # (e.g. "US$23.8 million", "~$13M") even when the source
+                # chunk itself uses that compressed form — these ground-truths
+                # are ambiguous and cause substring_match false-fails.
+                if answer_type == "numeric" and _MAGNITUDE_RE.search(answer):
+                    logger.warning(
+                        "Rejected %s (%s): magnitude word in numeric answer %r",
+                        ex.get("question", "")[:60],
+                        category,
+                        answer[:60],
+                    )
+                    continue
+
+                # Reject numeric answers containing unit words ("items",
+                # "units", "employees") — these can't be matched as pure numbers.
+                if answer_type == "numeric":
+                    # Strip allowed numeric formatting; any remaining alpha chars
+                    # indicate prose contamination.
+                    stripped = re.sub(r"[\$,\s\(\)%\.\-\+]", "", answer)
+                    if _UNIT_WORD_RE.search(stripped):
+                        logger.warning(
+                            "Rejected %s (%s): unit word in numeric answer %r",
+                            ex.get("question", "")[:60],
+                            category,
+                            answer[:60],
+                        )
+                        continue
+
                 if chunk_ids:
                     chunk = chunk_map.get(chunk_ids[0])
                     if chunk:
-                        content = chunk.get("content", "").lower()
-                        answer_norm = ex.get("answer", "").lower().strip()
-                        if answer_norm and answer_norm not in content:
-                            ex["metadata"]["validation_status"] = "needs_review"
+                        content = (
+                            chunk.get("content", "")
+                            + " "
+                            + (chunk.get("table_text") or "")
+                            + " "
+                            + (chunk.get("pre_text") or "")
+                            + " "
+                            + (chunk.get("post_text") or "")
+                        )
+                        if not _answer_is_grounded(answer, content, answer_type):
+                            logger.warning(
+                                "Rejected %s (%s): answer %r not grounded in "
+                                "cited chunk %s",
+                                ex.get("question", "")[:60],
+                                category,
+                                answer[:60],
+                                chunk_ids[0],
+                            )
+                            continue
 
             # For no_answer: ensure empty evidence
             if category == "no_answer" and ex.get("evidence_chunk_ids"):

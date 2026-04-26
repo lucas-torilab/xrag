@@ -178,23 +178,45 @@ var `EXCLUDE_PARENTS_FROM_INDEX`) mirrors RAGFlow's `available_int=0`
 pattern: when `True`, parents stay in `chunks.json` but are skipped at
 embed-time, so only leaf chunks get vectors and compete in top-k.
 
+**Default: `True`** (since 2026-04-26). The parent-child chunkers we
+ship (`section_table`, `section_token`, `title_hierarchy`) all emit
+parent chunks whose content is roughly a concat/summary of their
+children, so indexing the parent makes it compete with its own leaves
+in top-k and wastes a slot on a near-duplicate. Excluding parents at
+index time keeps Qdrant lean and lets the leaves rank on their own
+merits. Verified on the section_table chunker via the chunk:120/121
+sibling-overlap pattern (see `docs/sub-plans/section-table-chunker-review.md`
+S1/S2/S6).
+
 **What happens under each setting**
 
-| | `False` (default) | `True` |
+| | `True` (default) | `False` |
 |---|---|---|
-| Embedded | all chunks (parents + children) | leaves only (`child_chunk_ids` empty) |
-| Vector store | every chunk gets a vector row | parents absent from the store |
+| Embedded | leaves only (`child_chunk_ids` empty) | all chunks (parents + children) |
+| Vector store | parents absent from the store | every chunk gets a vector row |
 | `chunks.json` | unchanged | unchanged |
-| Retrieval_hit when testset evidence points at a parent | 1.0 (parent is findable) | 0.0 (parent missing from store) |
-| Embed API calls | N chunks | N − parent_count chunks |
+| Embed API calls | N − parent_count | N |
+| Retrieval_hit when testset evidence points at a parent | 0.0 (parent missing from store) | 1.0 (parent is findable) |
 
-**Decision matrix by chunker**
+**When to flip to `False`**
 
-| Chunker | Recommendation | Why |
-|---|---|---|
-| `section_table` | **False** | Parent `content` is capped at 1500 chars (`section_content_max_chars`). Parents here are first-class content summaries, not bloat, and often answer section-level questions directly. Benchmark row 06 (MVP 1): `fa=0.915, recall=1.000`. |
-| `section_token` (RAGFlow-port) | **True** | Parents are uncapped and routinely exceed 3000 chars (observed max 4193 on the AVATAR doc; 18 of 74 parents > 1500). Long parents with mixed topics dilute embeddings and pollute top-k. Flipping this is what closes the ragflow `fa=0.87 → 0.92+` gap. |
-| `title_hierarchy` | **depends** | Benchmark first. If your document's title structure produces coherent mid-size parents, leave `False`; if it produces whole-section kitchen-sink parents, set `True`. |
+Three concrete scenarios — if **none** apply, leave the default `True`.
+
+| Scenario | Why `False` is the right call |
+|---|---|
+| Your chunker emits parents that are *content-disjoint* from their children (heading-only stubs, LLM-generated summaries) | The parent isn't a near-duplicate, so indexing it adds genuine signal. Section-level queries can land directly on the parent. |
+| Your testset tags parent chunk_ids as gold evidence and you are not regenerating it | With `True`, those golds are unreachable — recall@k goes to 0 for those rows. Either flip to `False` or re-tag the testset to leaf chunks (preferred long-term). |
+| Your application has section-level queries (*"summarize the lease policy"*, *"what does Section 5 cover?"*) and you have no separate context-expansion path | A direct parent hit may be more useful than 3 sibling leaves the LLM has to stitch together. |
+
+If you're just doing fact-level Q&A against parent-child chunkers
+(`section_table` etc.), the default `True` is correct and you should
+not touch this. The flag exists for the cases above.
+
+**Override mechanics:** env var `EXCLUDE_PARENTS_FROM_INDEX=false` flips
+the default for the current process. Long-term plan is to move this
+into the YAML config so it's per-run and visible in
+`experiments/eval/<run>/config.yml` snapshots — see
+`docs/sub-plans/ingest-module-plan.md` item 4.
 
 **Decision matrix by scenario**
 

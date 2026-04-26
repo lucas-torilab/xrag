@@ -413,7 +413,10 @@ def _validate_examples(
             status = "rejected"
 
         if status != "rejected" and example.get("answer_type") == "numeric":
-            cleaned = re.sub(r"[\$,\s\(\)]", "", answer)
+            # Strip common numeric formatting chars including % before checking.
+            # Answers like "17%" or "49.6%" are valid numeric answers; only flag
+            # when non-numeric prose (letters) survive after stripping.
+            cleaned = re.sub(r"[\$,\s\(\)%]", "", answer)
             if cleaned and not re.match(r"^-?\d+\.?\d*$", cleaned):
                 status = "needs_review"
 

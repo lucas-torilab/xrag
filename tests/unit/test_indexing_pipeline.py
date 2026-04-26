@@ -170,12 +170,49 @@ def test_run_indexing_pipeline_skips_parents_when_enabled(
 
 @patch("src.pipelines.indexing.build_vector_store")
 @patch("src.pipelines.indexing.build_embedding")
-def test_run_indexing_pipeline_includes_parents_by_default(
+def test_run_indexing_pipeline_excludes_parents_by_default(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
     tmp_path: Path,
 ) -> None:
-    """By default (EXCLUDE_PARENTS_FROM_INDEX=false) parents are embedded too."""
+    """Default is now exclude_parents_from_index=True — parents are skipped."""
+    chunks = [
+        {"chunk_id": "p1", "content": "Parent summary", "child_chunk_ids": ["c1"]},
+        {"chunk_id": "c1", "content": "Child content"},
+    ]
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(chunks))
+
+    mock_embedding = MagicMock()
+    mock_embedding.embed_texts.return_value = [[0.1]]
+    mock_build_embedding.return_value = mock_embedding
+    mock_build_vector_store.return_value = MagicMock()
+
+    result = run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={}),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+    )
+
+    assert result.chunk_count == 1  # parent excluded
+    embed_args = mock_embedding.embed_texts.call_args[0][0]
+    assert embed_args == ["Child content"]
+
+
+@patch("src.pipelines.indexing.build_vector_store")
+@patch("src.pipelines.indexing.build_embedding")
+def test_run_indexing_pipeline_includes_parents_when_env_false(
+    mock_build_embedding: MagicMock,
+    mock_build_vector_store: MagicMock,
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """Opt-out path: EXCLUDE_PARENTS_FROM_INDEX=false re-includes parents."""
+    from src.config import settings as settings_module
+
+    monkeypatch.setenv("EXCLUDE_PARENTS_FROM_INDEX", "false")
+    settings_module.get_settings.cache_clear()
+
     chunks = [
         {"chunk_id": "p1", "content": "Parent summary", "child_chunk_ids": ["c1"]},
         {"chunk_id": "c1", "content": "Child content"},
@@ -188,15 +225,17 @@ def test_run_indexing_pipeline_includes_parents_by_default(
     mock_build_embedding.return_value = mock_embedding
     mock_build_vector_store.return_value = MagicMock()
 
-    result = run_indexing_pipeline(
-        input_path=chunks_path,
-        embedding_config=ProviderConfig(provider="openai", options={}),
-        vector_store_config=ProviderConfig(provider="chroma", options={}),
-    )
-
-    assert result.chunk_count == 2
-    embed_args = mock_embedding.embed_texts.call_args[0][0]
-    assert embed_args == ["Parent summary", "Child content"]
+    try:
+        result = run_indexing_pipeline(
+            input_path=chunks_path,
+            embedding_config=ProviderConfig(provider="openai", options={}),
+            vector_store_config=ProviderConfig(provider="chroma", options={}),
+        )
+        assert result.chunk_count == 2  # parent included again
+        embed_args = mock_embedding.embed_texts.call_args[0][0]
+        assert embed_args == ["Parent summary", "Child content"]
+    finally:
+        settings_module.get_settings.cache_clear()
 
 
 @patch("src.pipelines.indexing.build_vector_store")

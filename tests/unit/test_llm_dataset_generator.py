@@ -23,6 +23,7 @@ from src.core.dataset_generation.llm import (
     NoAnswerResponse,
     ParaphrasedQuestion,
     ParaphraseResponse,
+    _answer_is_grounded,
 )
 
 # ---------------------------------------------------------------------------
@@ -112,10 +113,11 @@ def _build_test_chunks() -> list[dict[str, Any]]:
 
 
 def _mock_direct_lookup_response(chunk_ids: list[str]) -> DirectLookupResponse:
-    """Build a canned DirectLookupResponse."""
+    """Build a canned DirectLookupResponse — answers present in chunks 1 and 2."""
     return DirectLookupResponse(
         questions=[
             GeneratedQA(
+                verbatim_span="$12,345,678",  # verbatim from chunk:1's content
                 question="What was revenue for Q4 2024?",
                 answer="$12,345,678",
                 answer_type="numeric",
@@ -123,11 +125,37 @@ def _mock_direct_lookup_response(chunk_ids: list[str]) -> DirectLookupResponse:
                 evidence_chunk_id=chunk_ids[0],
             ),
             GeneratedQA(
+                verbatim_span="15",  # verbatim from chunk:2's content
                 question="How many countries did the company operate in?",
                 answer="15",
                 answer_type="numeric",
                 difficulty="easy",
                 evidence_chunk_id=chunk_ids[1] if len(chunk_ids) > 1 else chunk_ids[0],
+            ),
+        ]
+    )
+
+
+def _mock_table_lookup_response(chunk_id: str) -> DirectLookupResponse:
+    """Canned response for table_lookup — answers verbatim from the test
+    table chunk's `table_html` ($4,431,280 and $7,351,900)."""
+    return DirectLookupResponse(
+        questions=[
+            GeneratedQA(
+                verbatim_span="$4,431,280",
+                question="What was cash as of December 31, 2023?",
+                answer="$4,431,280",
+                answer_type="numeric",
+                difficulty="easy",
+                evidence_chunk_id=chunk_id,
+            ),
+            GeneratedQA(
+                verbatim_span="$7,351,900",
+                question="What was cash as of December 31, 2024?",
+                answer="$7,351,900",
+                answer_type="numeric",
+                difficulty="easy",
+                evidence_chunk_id=chunk_id,
             ),
         ]
     )
@@ -218,7 +246,7 @@ def test_llm_generator_produces_all_categories(mock_settings: MagicMock) -> None
     def mock_invoke(prompt: str) -> Any:
         low = prompt.lower()
         if "financial tables" in low:
-            return _mock_direct_lookup_response(["test_doc:chunk:10"])
+            return _mock_table_lookup_response("test_doc:chunk:10")
         if "factual questions" in low:
             valid_ids = [
                 c["chunk_id"] for c in chunks
@@ -266,7 +294,7 @@ def test_table_lookup_uses_llm(mock_settings: MagicMock) -> None:
     generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
 
     def mock_invoke(prompt: str) -> Any:
-        return _mock_direct_lookup_response(["test_doc:chunk:10"])
+        return _mock_table_lookup_response("test_doc:chunk:10")
 
     mock_structured = MagicMock()
     mock_structured.invoke = mock_invoke
@@ -372,6 +400,7 @@ def test_rejects_hallucinated_chunk_ids(mock_settings: MagicMock) -> None:
     fake_response = DirectLookupResponse(
         questions=[
             GeneratedQA(
+                verbatim_span="$999",
                 question="What was the fake metric?",
                 answer="$999",
                 answer_type="numeric",
@@ -406,6 +435,268 @@ def test_rejects_hallucinated_chunk_ids(mock_settings: MagicMock) -> None:
 
 
 @patch("src.core.dataset_generation.llm.get_settings")
+def test_rejects_evidence_pointing_at_parent_chunks(
+    mock_settings: MagicMock,
+) -> None:
+    """Evidence chunk_ids pointing at parent chunks (with child_chunk_ids)
+    must be rejected — parents are excluded from the index by default and
+    would silently make recall@k=0 for those rows."""
+    mock_settings.return_value.openai_api_key = "test-key"
+
+    # Build a small corpus where one chunk is a parent (has children)
+    parent = {
+        "chunk_id": "test_doc:chunk:1",
+        "doc_id": "test_doc",
+        "chunk_type": "section",
+        "chunk_strategy": "section_table",
+        "content": "Parent summary " + ("$1,000 revenue " * 30),
+        "heading_path": ["1. Section"],
+        "child_chunk_ids": ["test_doc:chunk:2"],   # marks it as a parent
+        "source_element_ids": ["e1", "e2"],
+    }
+    leaf = {
+        "chunk_id": "test_doc:chunk:2",
+        "doc_id": "test_doc",
+        "chunk_type": "text",
+        "chunk_strategy": "section_table",
+        "content": "Revenue was $1,000 in fiscal year 2024 " * 5,
+        "heading_path": ["1. Section"],
+        "parent_chunk_id": "test_doc:chunk:1",
+        "child_chunk_ids": [],
+        "source_element_ids": ["e2"],
+    }
+    chunks = [parent, leaf]
+
+    generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
+
+    # The LLM hallucinates evidence pointing at the parent (which the
+    # generator's run() should have filtered out before calling the LLM).
+    # The validator must catch and reject any leak.
+    fake_response = DirectLookupResponse(
+        questions=[
+            GeneratedQA(
+                verbatim_span="$1,000",
+                question="What was revenue?",
+                answer="$1,000",
+                answer_type="numeric",
+                difficulty="easy",
+                evidence_chunk_id="test_doc:chunk:1",  # parent — bad!
+            ),
+        ]
+    )
+
+    def mock_invoke(prompt: str) -> Any:
+        if "factual questions" in prompt.lower():
+            return fake_response
+        return DirectLookupResponse(questions=[])
+
+    mock_structured = MagicMock()
+    mock_structured.invoke = mock_invoke
+    mock_llm = MagicMock()
+    mock_llm.with_structured_output.return_value = mock_structured
+    generator._llm = mock_llm
+
+    results = generator.run(chunks, {"distribution": {
+        "direct_lookup": 1,
+        "semantic_paraphrase": 0,
+        "table_lookup": 0,
+        "multi_hop": 0,
+        "no_answer": 0,
+    }})
+
+    direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
+    assert len(direct) == 0  # parent-pointing evidence rejected
+
+
+@patch("src.core.dataset_generation.llm.get_settings")
+def test_filters_parent_chunks_before_generation(
+    mock_settings: MagicMock,
+) -> None:
+    """Parents are removed from the candidate pool at run() entry, so the
+    LLM only ever sees leaves and any evidence_chunk_id it picks is
+    guaranteed retrievable when EXCLUDE_PARENTS_FROM_INDEX=True."""
+    mock_settings.return_value.openai_api_key = "test-key"
+
+    parent = {
+        "chunk_id": "test_doc:chunk:1",
+        "doc_id": "test_doc",
+        "chunk_type": "section",
+        "chunk_strategy": "section_table",
+        "content": "Aggregated parent body " + ("$1,000 revenue " * 30),
+        "heading_path": ["1. Section"],
+        "child_chunk_ids": ["test_doc:chunk:2"],
+        "source_element_ids": ["e1", "e2"],
+    }
+    leaf = {
+        "chunk_id": "test_doc:chunk:2",
+        "doc_id": "test_doc",
+        "chunk_type": "text",
+        "chunk_strategy": "section_table",
+        "content": "Revenue was $1,000 in fiscal year 2024 " * 5,
+        "heading_path": ["1. Section"],
+        "parent_chunk_id": "test_doc:chunk:1",
+        "child_chunk_ids": [],
+        "source_element_ids": ["e2"],
+    }
+    chunks = [parent, leaf]
+
+    captured_prompts: list[str] = []
+
+    fake_response = DirectLookupResponse(
+        questions=[
+            GeneratedQA(
+                verbatim_span="$1,000",
+                question="What was revenue?",
+                answer="$1,000",
+                answer_type="numeric",
+                difficulty="easy",
+                evidence_chunk_id="test_doc:chunk:2",
+            ),
+        ]
+    )
+
+    def mock_invoke(prompt: str) -> Any:
+        captured_prompts.append(prompt)
+        if "factual questions" in prompt.lower():
+            return fake_response
+        return DirectLookupResponse(questions=[])
+
+    mock_structured = MagicMock()
+    mock_structured.invoke = mock_invoke
+    mock_llm = MagicMock()
+    mock_llm.with_structured_output.return_value = mock_structured
+
+    generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
+    generator._llm = mock_llm
+
+    results = generator.run(chunks, {"distribution": {
+        "direct_lookup": 1,
+        "semantic_paraphrase": 0,
+        "table_lookup": 0,
+        "multi_hop": 0,
+        "no_answer": 0,
+    }})
+
+    # The parent's chunk_id must NOT appear in any prompt sent to the LLM.
+    assert all("test_doc:chunk:1" not in p for p in captured_prompts), (
+        "parent chunk leaked into LLM prompt"
+    )
+    # The accepted result must reference the leaf only.
+    direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
+    assert len(direct) == 1
+    assert direct[0]["evidence_chunk_ids"] == ["test_doc:chunk:2"]
+
+
+# ---------------------------------------------------------------------------
+# Strict grounding helper
+# ---------------------------------------------------------------------------
+
+
+def test_answer_is_grounded_numeric_exact_match() -> None:
+    """Verbatim numeric answer is grounded."""
+    chunk = "Net cash provided by operating activities was $12,945,449 in 2023."
+    assert _answer_is_grounded("$12,945,449", chunk, "numeric") is True
+
+
+def test_answer_is_grounded_numeric_rejects_magnitude_rounding() -> None:
+    """The whole point of the strict check: '$13 million' is NOT grounded
+    in a chunk that says '$12,945,449' — they differ by far more than the
+    0.5 % tolerance the validator uses."""
+    chunk = "Net cash provided by operating activities was $12,945,449 in 2023."
+    assert _answer_is_grounded("$13 million", chunk, "numeric") is False
+    assert _answer_is_grounded("$1 million",  chunk, "numeric") is False
+
+
+def test_answer_is_grounded_numeric_tolerates_minor_formatting() -> None:
+    """Tiny formatting differences (within 0.5 %) still count as grounded."""
+    chunk = "Cash 7,351,900 at end of year"
+    # 7,351,900 → answer of 7351900 (no commas) should still match
+    assert _answer_is_grounded("7351900", chunk, "numeric") is True
+
+
+def test_answer_is_grounded_string_substring() -> None:
+    """String answer is grounded iff it appears as a substring of chunk
+    (after normalization)."""
+    chunk = "AI Avatar Co., Ltd. (\"AI AVATAR Japan\") was incorporated in Tokyo."
+    assert _answer_is_grounded("AI Avatar Co., Ltd.", chunk, "string") is True
+    assert _answer_is_grounded("Tokyo Japan",          chunk, "string") is False
+
+
+def test_answer_is_grounded_empty_inputs() -> None:
+    """Empty answer or chunk → not grounded (defensive)."""
+    assert _answer_is_grounded("", "anything", "string") is False
+    assert _answer_is_grounded("answer", "", "string") is False
+
+
+@patch("src.core.dataset_generation.llm.get_settings")
+def test_validator_rejects_ungrounded_numeric_answers(
+    mock_settings: MagicMock,
+) -> None:
+    """A direct_lookup row whose answer is a magnitude rounding of a
+    chunk number must be rejected (not flagged needs_review)."""
+    mock_settings.return_value.openai_api_key = "test-key"
+
+    chunk = {
+        "chunk_id": "test_doc:chunk:1",
+        "doc_id": "test_doc",
+        "chunk_type": "text",
+        "chunk_strategy": "section_table",
+        "content": "Net cash provided by operating activities was $12,945,449 in 2023. " * 3,
+        "heading_path": ["Cash flow"],
+        "child_chunk_ids": [],
+        "source_element_ids": ["e1"],
+    }
+
+    fake_response = DirectLookupResponse(
+        questions=[
+            GeneratedQA(
+                verbatim_span="$13 million",  # magnitude rounding — must reject
+                question="Net cash from operations in 2023?",
+                answer="$13 million",
+                answer_type="numeric",
+                difficulty="easy",
+                evidence_chunk_id="test_doc:chunk:1",
+            ),
+            GeneratedQA(
+                verbatim_span="$12,945,449",  # verbatim — must keep
+                question="Net cash from operations in 2023, exact?",
+                answer="$12,945,449",
+                answer_type="numeric",
+                difficulty="easy",
+                evidence_chunk_id="test_doc:chunk:1",
+            ),
+        ]
+    )
+
+    def mock_invoke(prompt: str) -> Any:
+        if "factual questions" in prompt.lower():
+            return fake_response
+        return DirectLookupResponse(questions=[])
+
+    mock_structured = MagicMock()
+    mock_structured.invoke = mock_invoke
+    mock_llm = MagicMock()
+    mock_llm.with_structured_output.return_value = mock_structured
+
+    generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
+    generator._llm = mock_llm
+
+    results = generator.run([chunk], {"distribution": {
+        "direct_lookup": 2, "semantic_paraphrase": 0,
+        "table_lookup": 0, "multi_hop": 0, "no_answer": 0,
+    }})
+
+    direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
+    assert len(direct) == 1
+    assert direct[0]["answer"] == "$12,945,449"
+    # No needs_review status should leak into the output
+    assert all(
+        r["metadata"].get("validation_status") != "needs_review"
+        for r in results
+    )
+
+
+@patch("src.core.dataset_generation.llm.get_settings")
 def test_distribution_from_options(mock_settings: MagicMock) -> None:
     """Custom distribution overrides defaults."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -414,7 +705,7 @@ def test_distribution_from_options(mock_settings: MagicMock) -> None:
     generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
 
     def mock_invoke(prompt: str) -> Any:
-        return _mock_direct_lookup_response(["test_doc:chunk:10"])
+        return _mock_table_lookup_response("test_doc:chunk:10")
 
     mock_structured = MagicMock()
     mock_structured.invoke = mock_invoke
@@ -433,6 +724,72 @@ def test_distribution_from_options(mock_settings: MagicMock) -> None:
 
     categories = {ex["metadata"]["category"] for ex in results}
     assert categories == {"table_lookup"}
+
+
+@patch("src.core.dataset_generation.llm.get_settings")
+def test_verbatim_span_overrides_answer(mock_settings: MagicMock) -> None:
+    """When verbatim_span differs from answer, the builder uses verbatim_span.
+    An empty verbatim_span causes the row to be dropped."""
+    mock_settings.return_value.openai_api_key = "test-key"
+
+    chunk = {
+        "chunk_id": "test_doc:chunk:1",
+        "doc_id": "test_doc",
+        "chunk_type": "text",
+        "chunk_strategy": "section_table",
+        "content": (
+            "Revenue for Q4 2024 was $12,345,678 driven by strong demand across "
+            "all segments. The North American segment contributed $8,200,000 while "
+            "the International segment added the remaining $4,145,678."
+        ),
+        "heading_path": ["FINANCIAL STATEMENTS"],
+        "child_chunk_ids": [],
+        "source_element_ids": ["e1"],
+        "page_number": 5,
+    }
+
+    # LLM returns correct verbatim_span but wrong answer — span wins
+    correct_qa = GeneratedQA(
+        verbatim_span="$12,345,678",
+        question="What was revenue for Q4 2024?",
+        answer="$12.3 million",   # wrong — verbatim_span should override
+        answer_type="numeric",
+        difficulty="easy",
+        evidence_chunk_id="test_doc:chunk:1",
+    )
+    # LLM returns empty verbatim_span — must be dropped
+    empty_span_qa = GeneratedQA(
+        verbatim_span="",
+        question="How much revenue?",
+        answer="$12,345,678",
+        answer_type="numeric",
+        difficulty="easy",
+        evidence_chunk_id="test_doc:chunk:1",
+    )
+
+    response = DirectLookupResponse(questions=[correct_qa, empty_span_qa])
+
+    def mock_invoke(prompt: str) -> Any:
+        if "factual questions" in prompt.lower():
+            return response
+        return DirectLookupResponse(questions=[])
+
+    mock_structured = MagicMock()
+    mock_structured.invoke = mock_invoke
+    mock_llm = MagicMock()
+    mock_llm.with_structured_output.return_value = mock_structured
+
+    generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
+    generator._llm = mock_llm
+
+    results = generator.run([chunk], {"distribution": {
+        "direct_lookup": 2, "semantic_paraphrase": 0,
+        "table_lookup": 0, "multi_hop": 0, "no_answer": 0,
+    }})
+
+    direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
+    assert len(direct) == 1
+    assert direct[0]["answer"] == "$12,345,678"   # verbatim_span, not "$12.3 million"
 
 
 @patch("src.core.dataset_generation.llm.get_settings")
