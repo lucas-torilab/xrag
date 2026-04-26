@@ -43,10 +43,32 @@ def main() -> None:
         print("No matching runs.")
         return
 
-    # Header
-    print("| # | Config | Chunker | Retriever | top_k | LLM | Recall@10 | "
-          "fa | ar | cp | ret_p95 | e2e_p95 | Artifacts |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    # Header — canonical retrieval KPIs (R@10, MRR@10) always shown.
+    # R@20 (and any other recall_at_<k>) only shown when at least one
+    # selected run actually has that key. Other deterministic metrics
+    # (substring/numeric_match, retrieval_hit, element_*, top_k_redundancy)
+    # live in eval_results.json for fail-case analysis but are not
+    # surfaced here.
+    extra_recall_ks: list[int] = sorted(
+        {
+            int(key.removeprefix("deterministic.recall_at_"))
+            for entry in rows
+            for key in (entry.get("scores") or {})
+            if key.startswith("deterministic.recall_at_") and key != "deterministic.recall_at_10"
+        }
+    )
+    extra_recall_headers = "".join(f" R@{k} |" for k in extra_recall_ks)
+    extra_recall_sep = "".join("---|" for _ in extra_recall_ks)
+    print(
+        "| # | Config | Chunker | Retriever | top_k | LLM | R@10 |"
+        + extra_recall_headers
+        + " MRR@10 | fa | ar | cp | ctx_chars | ret_p95 | e2e_p95 | Artifacts |"
+    )
+    print(
+        "|---|---|---|---|---|---|---|"
+        + extra_recall_sep
+        + "---|---|---|---|---|---|---|---|"
+    )
 
     def fmt(scores: dict, key: str, prec: int = 2) -> str:
         v = scores.get(key)
@@ -55,6 +77,10 @@ def main() -> None:
     def fmt_ms(scores: dict, key: str) -> str:
         v = scores.get(key)
         return f"{v:.0f}ms" if v is not None else "—"
+
+    def fmt_int(scores: dict, key: str) -> str:
+        v = scores.get(key)
+        return f"{v:.0f}" if v is not None else "—"
 
     for i, entry in enumerate(rows, 1):
         cfg = entry.get("config", {})
@@ -73,10 +99,16 @@ def main() -> None:
             f"{cfg.get('chunker', '?')} | "
             f"{cfg.get('retrieval', '?')} | "
             f"{top_k} | {model} | "
-            f"{fmt(scores, 'deterministic.retrieval_recall', 3)} | "
+            f"{fmt(scores, 'deterministic.recall_at_10', 3)} | "
+            + "".join(
+                f"{fmt(scores, f'deterministic.recall_at_{k}', 3)} | "
+                for k in extra_recall_ks
+            )
+            + f"{fmt(scores, 'deterministic.mrr_at_10', 3)} | "
             f"{fmt(scores, 'faithfulness', 2)} | "
             f"{fmt(scores, 'answer_relevancy', 2)} | "
             f"{fmt(scores, 'context_precision', 2)} | "
+            f"{fmt_int(scores, 'context.chars_total.mean')} | "
             f"{fmt_ms(scores, 'latency.retrieval_ms.p95')} | "
             f"{fmt_ms(scores, 'latency.e2e_ms.p95')} | "
             f"[{art_name}](../experiments/eval/{art_name}/) |"

@@ -84,6 +84,24 @@ def resolve_retrieve_top_k(
     return candidates, final
 
 
+def count_context_chars(chunks: list[dict[str, Any]]) -> tuple[int, int]:
+    """Sum and mean of ``len(chunk["content"])`` over the retrieved set.
+
+    Tokenizer-free proxy for prompt size in eval reporting; stable across
+    model swaps. ``(0, 0)`` for an empty list; ``mean`` is rounded.
+
+    Args:
+        chunks: Retrieved chunks; each is expected to carry ``content``.
+
+    Returns:
+        ``(total_chars, mean_chars_per_chunk)``.
+    """
+    if not chunks:
+        return 0, 0
+    per = [len(chunk.get("content", "") or "") for chunk in chunks]
+    return sum(per), round(sum(per) / len(per))
+
+
 @traceable(name="retrieve", run_type="retriever")
 def _traced_retrieve(
     retriever: BaseRetriever, query: str, options: dict[str, Any]

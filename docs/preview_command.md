@@ -135,8 +135,13 @@ Options:
 What the page shows:
 
 1. **Header** — pipeline / chunker / retriever / generator / `n` / run-dir path.
-2. **Headline metrics** — element_recall, element_mrr@10, retrieval_recall,
-   mrr@10, numeric_match, substring_match, ret_p95, e2e_p95.
+2. **Headline metrics** — three canonical retrieval KPIs first
+   (`Recall@10`, `Recall@20`, `MRR@10`), then RAGAS judge metrics
+   (`faithfulness`, `answer_relevancy`, `context_precision`),
+   generation signals (`numeric_match`, `substring_match`),
+   debug-only retrieval metrics (`retrieval_hit`, `retrieval_recall`,
+   `element_recall`, `element_mrr@10`), and latency (`ret_p95`,
+   `e2e_p95`). Each card has a description tooltip.
 3. **Fail-bucket pivot** — clickable counts for each bucket
    (`refused`, `hallucinated`, `rounded`, `wrongcell`, `retmiss`,
    `rankok`, `rankwrong`, `correct`). Each is labelled `real` or

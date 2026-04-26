@@ -8,12 +8,31 @@ Per-run artifacts under `experiments/eval/<config-stem>-YYYYMMDD-HHMM/`.
 
 ---
 
-## Phase targets
+## Canonical retrieval metrics
+
+Two retrieval KPIs are reported by default for every run; a third is opt-in.
+
+| Metric | Default? | Definition | Phase 1 (MVP) | Phase 2 (production) |
+|---|---|---|---|---|
+| **Recall@10** | always | Fraction of gold evidence chunks recovered within retrieved top-10. Headline retrieval signal. | ≥ 0.80 | ≥ 0.90 |
+| **MRR@10** | always | Mean reciprocal rank of the first gold-evidence hit within top-10 (capped — hits past rank 10 score 0). | ≥ 0.60 | ≥ 0.75 |
+| **Recall@20** | opt-in | Fraction of gold evidence chunks recovered within retrieved top-20. Headroom signal — if R@20 ≫ R@10 the reranker is the bottleneck. | ≥ 0.85 | ≥ 0.95 |
+
+Opt into Recall@20 (or any other cutoff) by setting in your config:
+
+```yaml
+evaluation_options:
+  recall_ks: [10, 20]   # default is [10]
+```
+
+Requires the run's effective `top_k` to be ≥ 20 for the number to be meaningful — otherwise R@20 silently caps at recall over the shorter retrieved list.
+
+Other deterministic metrics (`retrieval_hit`, `retrieval_recall`, `first_evidence_rank`, `element_*`, `top_k_redundancy`, `numeric_match`, `substring_match`) remain in `eval_results.json` for fail-case analysis but are **not** the promoted comparison numbers in this table. The R@20 column in `compile_benchmark.py` output appears automatically once at least one selected run actually contains the key.
+
+## Phase targets (other dimensions)
 
 | Metric | Phase 1 (MVP) | Phase 2 (production) |
 |---|---|---|
-| Recall@10 | >= 0.80 | >= 0.90 |
-| MRR@10 | >= 0.60 | >= 0.75 |
 | Faithfulness | >= 0.85 | >= 0.95 |
 | Answer Relevancy | >= 0.80 | >= 0.90 |
 | Latency p95 (retrieval) | < 1000ms | < 1000ms |

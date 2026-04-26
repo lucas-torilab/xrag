@@ -135,10 +135,14 @@ header .meta{font-size:12px;color:#9ca3af;margin-bottom:14px}
 .card{background:#1a1d24;border:1px solid #2a2e38;border-radius:8px;padding:14px 16px;margin-bottom:14px}
 .card h2{font-size:13px;font-weight:600;color:#cbd5e1;margin-bottom:10px;
   text-transform:uppercase;letter-spacing:.06em}
-.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .metric{background:#0f1115;border:1px solid #2a2e38;border-radius:6px;padding:8px 10px}
 .metric .label{font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:.05em}
 .metric .value{font-size:18px;font-weight:600;color:#e4e4e7;margin-top:2px;font-variant-numeric:tabular-nums}
+.metric .desc{font-size:10px;color:#71778a;margin-top:5px;line-height:1.4}
+.metric.judge{border-left:2px solid #a78bfa}
+.metric.det{border-left:2px solid #7aa2f7}
+.metric.lat{border-left:2px solid #fbbf24}
+.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 .bucket-row{display:flex;gap:8px;flex-wrap:wrap}
 .bucket{padding:6px 10px;border-radius:6px;border:1px solid;font-size:12px;cursor:pointer;
   font-variant-numeric:tabular-nums;user-select:none}
@@ -253,19 +257,45 @@ const assignBucket = (r, meta) => {
 
 // ---------- Display helpers ----------
 const docOf = (cid) => (cid || '').split(':')[0];
-const fmtPct = (x) => x === undefined || x === null ? '—' : (Number(x) * 100).toFixed(1) + '%';
-const fmtNum = (x) => x === undefined || x === null ? '—' : Number(x).toFixed(3);
-const fmtMs = (x) => x === undefined || x === null ? '—' : Math.round(Number(x)) + 'ms';
+const isMissing = (x) => x === undefined || x === null || (typeof x === 'number' && Number.isNaN(x));
+const fmtPct = (x) => isMissing(x) ? '—' : (Number(x) * 100).toFixed(1) + '%';
+const fmtNum = (x) => isMissing(x) ? '—' : Number(x).toFixed(3);
+const fmtMs  = (x) => isMissing(x) ? '—' : Math.round(Number(x)) + 'ms';
 
+// [label, scores-key, formatter, group, description]
+//   group ∈ 'judge' (RAGAS LLM judge) | 'det' (deterministic) | 'lat' (latency)
+// Canonical retrieval KPIs (R@10, R@20, MRR@10) lead the grid. Remaining
+// deterministic metrics are kept for fail-case analysis but are not the
+// promoted "BENCHMARK.md" numbers.
 const HEADLINE = [
-  ['element_recall',   'deterministic.element_recall',   fmtPct],
-  ['element_mrr@10',   'deterministic.element_mrr_at_10', fmtNum],
-  ['retrieval_recall', 'deterministic.retrieval_recall', fmtPct],
-  ['mrr@10',           'deterministic.mrr_at_10',        fmtNum],
-  ['numeric_match',    'deterministic.numeric_match',    fmtPct],
-  ['substring_match',  'deterministic.substring_match',  fmtPct],
-  ['ret_p95',          'latency.retrieval_ms.p95',       fmtMs],
-  ['e2e_p95',          'latency.e2e_ms.p95',             fmtMs],
+  ['Recall@10',        'deterministic.recall_at_10',      fmtPct, 'det',
+    'Canonical KPI: fraction of gold evidence chunks recovered within retrieved top-10. Primary retrieval signal in BENCHMARK.md.'],
+  ['Recall@20',        'deterministic.recall_at_20',      fmtPct, 'det',
+    'Canonical KPI: fraction of gold evidence chunks recovered within retrieved top-20. Headroom signal — if R@20 ≫ R@10 the reranker is the bottleneck.'],
+  ['MRR@10',           'deterministic.mrr_at_10',         fmtNum, 'det',
+    'Canonical KPI: mean reciprocal rank of the first gold-evidence hit within top-10. 1.0 = always rank-1, 0 = never in top-10.'],
+  ['faithfulness',     'faithfulness',                    fmtPct, 'judge',
+    'RAGAS LLM-judge: fraction of generated-answer claims that are grounded in retrieved context. 1.0 = no hallucination.'],
+  ['answer_relevancy', 'answer_relevancy',                fmtPct, 'judge',
+    'RAGAS LLM-judge: how well the generated answer addresses the question (judge regenerates Qs from the answer and scores semantic alignment).'],
+  ['context_precision','context_precision',               fmtPct, 'judge',
+    'RAGAS LLM-judge: signal-to-noise of retrieval — fraction of retrieved chunks the judge deems relevant to the ground-truth answer.'],
+  ['numeric_match',    'deterministic.numeric_match',     fmtPct, 'det',
+    'Fraction of numeric-answer questions whose generated number matches ground-truth within tolerance. Generation-quality signal.'],
+  ['substring_match',  'deterministic.substring_match',   fmtPct, 'det',
+    'Fraction of questions whose ground-truth string appears as a substring of the generated answer (case-insensitive). Generation-quality signal.'],
+  ['retrieval_hit',    'deterministic.retrieval_hit',     fmtPct, 'det',
+    'Debug: fraction of questions where ≥1 gold-evidence chunk appears anywhere in retrieved top-k. Subsumed by Recall@10 in BENCHMARK.'],
+  ['retrieval_recall', 'deterministic.retrieval_recall',  fmtPct, 'det',
+    'Debug: recall over the full retrieved list (depth = config top_k). Use Recall@10 / Recall@20 for cross-config comparisons.'],
+  ['element_recall',   'deterministic.element_recall',    fmtPct, 'det',
+    'Debug: recall at parser-element granularity, chunker-invariant. Useful when chunker boundaries drift between testset tagging and run.'],
+  ['element_mrr@10',   'deterministic.element_mrr_at_10', fmtNum, 'det',
+    'Debug: MRR at element granularity. Pair with element_recall when investigating chunker-drift artifacts.'],
+  ['ret_p95',          'latency.retrieval_ms.p95',        fmtMs,  'lat',
+    'p95 retrieval latency: vector search + rerank. Excludes generation.'],
+  ['e2e_p95',          'latency.e2e_ms.p95',              fmtMs,  'lat',
+    'p95 end-to-end latency per question: retrieval + generation combined.'],
 ];
 
 // ---------- React app ----------
@@ -317,12 +347,19 @@ const App = () => {
       </header>
 
       <div className="card">
-        <h2>Headline metrics</h2>
+        <h2>Headline metrics
+          <span style={{marginLeft:10,color:'#9ca3af',fontSize:11,fontWeight:400,textTransform:'none',letterSpacing:0}}>
+            <span style={{color:'#a78bfa'}}>■</span> RAGAS judge ·
+            <span style={{color:'#7aa2f7',marginLeft:6}}>■</span> deterministic ·
+            <span style={{color:'#fbbf24',marginLeft:6}}>■</span> latency
+          </span>
+        </h2>
         <div className="metric-grid">
-          {HEADLINE.map(([label, key, fmt]) => (
-            <div className="metric" key={key}>
+          {HEADLINE.map(([label, key, fmt, group, desc]) => (
+            <div className={'metric ' + group} key={key} title={desc}>
               <div className="label">{label}</div>
               <div className="value">{fmt(PAYLOAD.scores?.[key])}</div>
+              <div className="desc">{desc}</div>
             </div>
           ))}
         </div>

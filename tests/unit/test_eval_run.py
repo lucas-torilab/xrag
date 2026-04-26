@@ -11,12 +11,14 @@ from src.core.eval_dataset.factory import build_eval_dataset
 from src.core.eval_dataset.financebench import FinanceBenchDataset
 from src.core.eval_dataset.testset import TestsetDataset
 from src.pipelines.eval_run import (
+    _aggregate_context_metrics,
     _aggregate_deterministic_metrics,
     _compute_deterministic_metrics,
     _extract_number,
     _family_key,
     _numeric_match,
 )
+from src.pipelines.helpers import count_context_chars
 
 
 def _build_financebench_jsonl(tmp_path: Path) -> Path:
@@ -291,6 +293,72 @@ def test_first_evidence_rank_miss_is_none() -> None:
     assert metrics["mrr_at_10"] == 0.0
 
 
+def test_mrr_at_10_caps_at_rank_10() -> None:
+    """A hit at rank 11 must score 0 — MRR@10 only sees the top-10 prefix."""
+    q = EvalQuestion(
+        question_id="q1",
+        question="Q?",
+        ground_truth="a",
+        evidence_chunk_ids=["c-gold"],
+    )
+    retrieved = [f"c{i}" for i in range(10)] + ["c-gold", "c12"]
+    metrics = _compute_deterministic_metrics(q, "a", retrieved)
+    assert metrics["mrr_at_10"] == 0.0
+    # The legacy first_evidence_rank is also capped at 10 now.
+    assert metrics["first_evidence_rank"] is None
+
+
+def test_recall_at_10_default_only() -> None:
+    """Default behaviour: only Recall@10 is computed; Recall@20 is opt-in."""
+    q = EvalQuestion(
+        question_id="q1",
+        question="Q?",
+        ground_truth="a",
+        evidence_chunk_ids=["c1", "c2", "c3", "c4"],
+    )
+    retrieved = (
+        ["x0", "x1", "x2", "x3", "c1", "x4", "x5", "c2", "x6", "x7"]
+        + ["x8", "x9", "x10", "x11", "c3", "x12", "x13", "c4", "x14", "x15"]
+    )
+    metrics = _compute_deterministic_metrics(q, "a", retrieved)
+    # @10 captures c1, c2 → 2/4 = 0.5. R@20 not requested → not present.
+    assert metrics["recall_at_10"] == 0.5
+    assert "recall_at_20" not in metrics
+
+
+def test_recall_at_k_opt_in_list() -> None:
+    """Custom recall_ks computes one recall_at_<k> per cutoff."""
+    q = EvalQuestion(
+        question_id="q1",
+        question="Q?",
+        ground_truth="a",
+        evidence_chunk_ids=["c1", "c2", "c3", "c4"],
+    )
+    retrieved = (
+        ["x0", "x1", "x2", "x3", "c1", "x4", "x5", "c2", "x6", "x7"]
+        + ["x8", "x9", "x10", "x11", "c3", "x12", "x13", "c4", "x14", "x15"]
+    )
+    metrics = _compute_deterministic_metrics(q, "a", retrieved, recall_ks=[5, 10, 20])
+    assert metrics["recall_at_5"] == 0.25   # c1 only
+    assert metrics["recall_at_10"] == 0.5   # c1, c2
+    assert metrics["recall_at_20"] == 1.0   # all four
+
+
+def test_recall_at_20_when_fewer_than_20_retrieved() -> None:
+    """Short retrieved list → R@20 caps at recall over what was returned."""
+    q = EvalQuestion(
+        question_id="q1",
+        question="Q?",
+        ground_truth="a",
+        evidence_chunk_ids=["c1", "c2"],
+    )
+    metrics = _compute_deterministic_metrics(
+        q, "a", ["c1", "x1", "x2"], recall_ks=[10, 20]  # only 3 retrieved
+    )
+    assert metrics["recall_at_10"] == 0.5
+    assert metrics["recall_at_20"] == 0.5
+
+
 def test_top_k_redundancy_parents_and_children() -> None:
     """Family-keyed dedup: parent + child + orphan = 2 distinct in 3 slots."""
     q = EvalQuestion(question_id="q1", question="Q?", ground_truth="a", evidence_chunk_ids=[])
@@ -318,6 +386,59 @@ def test_family_key_uses_parent_id_when_present() -> None:
     assert _family_key(child) == "doc:chunk:107"
     assert _family_key(parent) == "doc:chunk:107"
     assert _family_key(orphan) == "doc:chunk:5"
+
+
+def test_count_context_chars_sums_and_means_content() -> None:
+    """count_context_chars sums len(content) and rounds the mean."""
+    chunks = [
+        {"content": "a" * 100},
+        {"content": "b" * 200},
+        {"content": "c" * 300},
+    ]
+    total, mean = count_context_chars(chunks)
+    assert total == 600
+    assert mean == 200
+
+
+def test_count_context_chars_empty_and_missing_content() -> None:
+    """Empty list → (0, 0); missing/None content treated as empty string."""
+    assert count_context_chars([]) == (0, 0)
+
+    chunks = [{"content": None}, {}, {"content": "abc"}]
+    total, mean = count_context_chars(chunks)
+    assert total == 3
+    assert mean == 1
+
+
+def test_aggregate_context_metrics_emits_mean_p50_p95() -> None:
+    """Context aggregator mirrors the latency one: mean / p50 / p95."""
+    records = [
+        {"context": {"chars_total": 500, "chars_mean": 250, "chunks_retrieved": 2}},
+        {"context": {"chars_total": 1000, "chars_mean": 500, "chunks_retrieved": 2}},
+        {"context": {"chars_total": 1500, "chars_mean": 750, "chunks_retrieved": 2}},
+    ]
+    agg = _aggregate_context_metrics(records)
+    assert agg["context.chars_total.mean"] == 1000.0
+    assert agg["context.chars_total.p50"] == 1000.0
+    # p95 of [500,1000,1500] with linear interp at idx 1.9 = 1000 + 0.9*500 = 1450
+    assert agg["context.chars_total.p95"] == 1450.0
+    assert agg["context.chars_mean.mean"] == 500.0
+    assert agg["context.chunks_retrieved.mean"] == 2.0
+
+
+def test_aggregate_context_metrics_handles_missing_context_block() -> None:
+    """Records without a context block are skipped, not treated as zero."""
+    records = [
+        {"context": {"chars_total": 800, "chars_mean": 400, "chunks_retrieved": 2}},
+        {},  # legacy record from a pre-feature run
+    ]
+    agg = _aggregate_context_metrics(records)
+    assert agg["context.chars_total.mean"] == 800.0
+
+
+def test_aggregate_context_metrics_empty_records() -> None:
+    """Empty input → empty dict, not a KeyError."""
+    assert _aggregate_context_metrics([]) == {}
 
 
 def test_aggregate_rank_metric_reports_percentiles_not_mean() -> None:

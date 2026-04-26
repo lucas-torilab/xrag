@@ -27,7 +27,7 @@ from src.core.retrieval.factory import build_retriever
 from src.core.tracing.factory import build_tracer
 from src.core.vector_store.factory import build_vector_store
 from src.models.result import EvalRunResult
-from src.pipelines.helpers import run_retrieval
+from src.pipelines.helpers import count_context_chars, run_retrieval
 from src.pipelines.rag_query import _apply_pipeline_filter
 
 logger = logging.getLogger(__name__)
@@ -89,6 +89,18 @@ def run_eval_pipeline(
         provider="openai", options={"model": "gpt-4.1-nano"}
     )
     _apply_pipeline_filter(retrieval_config, config)
+
+    # Recall@k cutoffs to compute. Default = [10] (the canonical KPI).
+    # Add more (e.g. [10, 20]) via evaluation_options.recall_ks to expose
+    # reranker headroom or debug specific configs.
+    eval_opts_for_metrics = (config.evaluation.options if config.evaluation else {}) or {}
+    recall_ks = eval_opts_for_metrics.get("recall_ks") or [10]
+    if not isinstance(recall_ks, list) or not all(
+        isinstance(k, int) and k > 0 for k in recall_ks
+    ):
+        raise ValueError(
+            f"evaluation_options.recall_ks must be a list of positive ints, got {recall_ks!r}"
+        )
 
     top_k = retrieval_config.options.get("top_k", "?")
     retrieval_line = f"Retrieval: {retrieval_config.provider} (top_k={top_k})"
@@ -174,6 +186,8 @@ def run_eval_pipeline(
             list(chunk.get("source_element_ids") or []) for chunk in retrieved
         ]
 
+        ctx_chars_total, ctx_chars_mean = count_context_chars(retrieved)
+
         record: dict[str, Any] = {
             "query": question.question,
             "answer": gen_result["answer"],
@@ -190,6 +204,11 @@ def run_eval_pipeline(
                 "generation_ms": round(t_generation * 1000, 1),
                 "e2e_ms": round(t_e2e_total * 1000, 1),
             },
+            "context": {
+                "chars_total": ctx_chars_total,
+                "chars_mean": ctx_chars_mean,
+                "chunks_retrieved": len(retrieved),
+            },
         }
         record["deterministic"] = _compute_deterministic_metrics(
             question,
@@ -197,6 +216,7 @@ def run_eval_pipeline(
             retrieved_ids,
             retrieved_family_ids,
             retrieved_source_element_ids,
+            recall_ks=recall_ks,
         )
         return record
 
@@ -301,6 +321,7 @@ def run_eval_pipeline(
     scores: dict[str, float] = dict(eval_output.get("scores", {}))
     scores.update(_aggregate_deterministic_metrics(eval_records))
     scores.update(_aggregate_latency_metrics(eval_records))
+    scores.update(_aggregate_context_metrics(eval_records))
     if full_eval:
         scores["latency.ragas_s"] = round(ragas_elapsed, 1)
     eval_output["scores"] = scores
@@ -344,7 +365,7 @@ def run_eval_pipeline(
     _log("Quality")
     _log("-" * 60)
     for k, v in sorted(scores.items()):
-        if k.startswith("latency."):
+        if k.startswith(("latency.", "context.")):
             continue
         _log(f"  {k:40s} {v:>10.3f}")
 
@@ -352,6 +373,10 @@ def run_eval_pipeline(
     _log("Latency")
     _log("-" * 60)
     _log(_format_latency_block(scores, pipeline_elapsed, ragas_elapsed))
+    _log("")
+    _log("Context")
+    _log("-" * 60)
+    _log(_format_context_block(scores))
     _log("")
     _log(f"Experiment:       {resolved_dir}")
     _log("  config.yml        — full config snapshot")
@@ -408,7 +433,7 @@ def _build_summary_text(
         f"{'-' * 60}",
     ]
     for k, v in sorted(scores.items()):
-        if k.startswith("latency."):
+        if k.startswith(("latency.", "context.")):
             continue
         lines.append(f"  {k:40s} {v:>10.3f}")
 
@@ -417,6 +442,10 @@ def _build_summary_text(
         "Latency",
         f"{'-' * 60}",
         _format_latency_block(scores, pipeline_s, ragas_s),
+        "",
+        "Context",
+        f"{'-' * 60}",
+        _format_context_block(scores),
         "",
         "Config",
         f"{'-' * 60}",
@@ -470,6 +499,39 @@ def _format_latency_block(
         f"  {'Pipeline':<12s} {pipeline_elapsed:>7.1f}s   "
         "(end-to-end: retrieve+generate+ragas+I/O)"
     )
+    return "\n".join(rows)
+
+
+def _format_context_block(scores: dict[str, float]) -> str:
+    """Render the per-question context-size breakdown.
+
+    Three rows: total characters across the retrieved chunks,
+    mean characters per chunk, and the chunk count itself. Char totals
+    are the BENCHMARK headline; mean and count exist to spot whether a
+    delta is driven by larger chunks or more chunks.
+    """
+    rows = [
+        f"  {'Signal':<14s} {'Mean':>9s} {'P50':>9s} {'P95':>9s}  (per-question)",
+    ]
+    for label, key, unit in (
+        ("Chars total",  "context.chars_total",      "chars"),
+        ("Chars/chunk",  "context.chars_mean",       "chars"),
+        ("Chunks",       "context.chunks_retrieved", ""),
+    ):
+        mean = scores.get(f"{key}.mean")
+        p50 = scores.get(f"{key}.p50")
+        p95 = scores.get(f"{key}.p95")
+        if mean is None:
+            rows.append(f"  {label:<14s}      n/a")
+            continue
+        if unit:
+            rows.append(
+                f"  {label:<14s} {mean:>9.0f} {p50:>9.0f} {p95:>9.0f}  {unit}"
+            )
+        else:
+            rows.append(
+                f"  {label:<14s} {mean:>9.1f} {p50:>9.1f} {p95:>9.1f}"
+            )
     return "\n".join(rows)
 
 
@@ -579,6 +641,7 @@ def _compute_deterministic_metrics(
     retrieved_chunk_ids: list[str],
     retrieved_family_ids: list[str] | None = None,
     retrieved_source_element_ids: list[list[str]] | None = None,
+    recall_ks: list[int] | None = None,
 ) -> dict[str, Any]:
     """Compute deterministic metrics when evidence is known.
 
@@ -592,21 +655,38 @@ def _compute_deterministic_metrics(
             element IDs carried on each retrieved chunk. Enables
             chunker-agnostic ``element_*`` metrics keyed on the parser's
             element IDs (which are stable across chunkers).
+        recall_ks: Cutoffs to compute ``recall_at_<k>`` for. Defaults to
+            ``[10]`` — the canonical retrieval KPI. Set to ``[10, 20]``
+            (or longer) via ``evaluation_options.recall_ks`` to opt into
+            additional cutoffs for headroom analysis.
 
     Returns:
         Per-question deterministic metrics dict. Empty when no evidence is
         available (typical for FinanceBench).
     """
     metrics: dict[str, Any] = {}
+    if recall_ks is None:
+        recall_ks = [10]
     if question.evidence_chunk_ids:
-        retrieved_set = set(retrieved_chunk_ids)
         evidence_set = set(question.evidence_chunk_ids)
+        # Canonical retrieval KPI: recall@10 (always). Additional cutoffs
+        # opt-in via recall_ks. Computed over fixed prefixes so the
+        # numbers stay comparable across configs with different top_k.
+        # When fewer than k items are retrieved, recall@k naturally caps
+        # at recall@len(retrieved).
+        for k in recall_ks:
+            top_k_set = set(retrieved_chunk_ids[:k])
+            metrics[f"recall_at_{k}"] = len(evidence_set & top_k_set) / len(evidence_set)
+
+        # Legacy / debugging metrics — kept in eval_results.json for
+        # fail-case analysis but not surfaced in BENCHMARK.md.
+        retrieved_set = set(retrieved_chunk_ids)
         hits = evidence_set & retrieved_set
         metrics["retrieval_hit"] = 1.0 if hits else 0.0
         metrics["retrieval_recall"] = len(hits) / len(evidence_set)
 
         first_rank: int | None = None
-        for rank, chunk_id in enumerate(retrieved_chunk_ids, start=1):
+        for rank, chunk_id in enumerate(retrieved_chunk_ids[:10], start=1):
             if chunk_id in evidence_set:
                 first_rank = rank
                 break
@@ -706,6 +786,35 @@ def _aggregate_latency_metrics(records: list[dict[str, Any]]) -> dict[str, float
         )
 
     return latency_agg
+
+
+def _aggregate_context_metrics(records: list[dict[str, Any]]) -> dict[str, float]:
+    """Compute mean / p50 / p95 over per-question context-size signals.
+
+    ``chars_total`` is the BENCHMARK headline number — total characters
+    across the retrieved chunks per question, averaged over the eval set.
+    Tokenizer-free proxy for prompt size; ranks configs the same way
+    token-counts would for English-prose corpora. ``chars_mean`` and
+    ``chunks_retrieved`` are kept for cross-checks (``chars_total ≈
+    chars_mean × chunks_retrieved`` only when chunk sizes are uniform).
+    """
+    if not records:
+        return {}
+
+    context_agg: dict[str, float] = {}
+    for key in ("chars_total", "chars_mean", "chunks_retrieved"):
+        values = [
+            r["context"][key] for r in records
+            if "context" in r and key in r["context"]
+        ]
+        if not values:
+            continue
+        prefix = f"context.{key}"
+        context_agg[f"{prefix}.mean"] = round(statistics.mean(values), 1)
+        context_agg[f"{prefix}.p50"] = round(statistics.median(values), 1)
+        context_agg[f"{prefix}.p95"] = round(_percentile(values, 95), 1)
+
+    return context_agg
 
 
 def _percentile(data: list[float], pct: float) -> float:
