@@ -8,9 +8,7 @@ class BaseDatasetGenerator(ABC):
     """Abstract dataset generator interface."""
 
     @abstractmethod
-    def run(
-        self, chunks: list[dict[str, Any]], options: dict[str, Any]
-    ) -> list[dict[str, Any]]:
+    def run(self, chunks: list[dict[str, Any]], options: dict[str, Any]) -> list[dict[str, Any]]:
         """Generate QA items from chunk records.
 
         Args:

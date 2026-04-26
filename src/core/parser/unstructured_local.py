@@ -95,9 +95,7 @@ class UnstructuredLocalParser(BaseParser):
         if workers == 1 or len(sources) == 1:
             for source, path_str in zip(sources, path_strs, strict=True):
                 t0 = time.time()
-                outputs[source.doc_id] = _partition_one(
-                    path_str, strategy, infer_table_structure
-                )
+                outputs[source.doc_id] = _partition_one(path_str, strategy, infer_table_structure)
                 logger.info(
                     "parsed %s (%s, %.1fs, %d elements)",
                     source.doc_id,

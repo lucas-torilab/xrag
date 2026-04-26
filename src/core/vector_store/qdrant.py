@@ -164,6 +164,32 @@ class QdrantVectorStore(BaseVectorStore):
                 break
         return results
 
+    def delete_collection(self) -> bool:
+        """Delete the configured collection from Qdrant.
+
+        A subsequent ``add_chunks`` call will lazily recreate the
+        collection (with payload indexes) via ``_ensure_collection``.
+
+        Args:
+            None.
+
+        Returns:
+            True if the collection existed and was deleted, False otherwise.
+        """
+        if not self._client.collection_exists(self._collection_name):
+            return False
+        self._client.delete_collection(collection_name=self._collection_name)
+        return True
+
+    def close(self) -> None:
+        """Close the underlying QdrantClient and release the local file lock.
+
+        Required between ``delete_collection`` and a subsequent indexer
+        run that re-opens the same on-disk path — local Qdrant uses
+        ``portalocker`` and refuses concurrent process holders.
+        """
+        self._client.close()
+
     def _ensure_collection(self, vector_size: int) -> None:
         """Create the target collection (with payload indexes) if it does not already exist."""
         if self._client.collection_exists(self._collection_name):
@@ -195,7 +221,8 @@ class QdrantVectorStore(BaseVectorStore):
         except Exception as exc:
             logger.warning(
                 "tenant payload index on %s failed (%s); falling back to keyword",
-                _TENANT_KEY, exc,
+                _TENANT_KEY,
+                exc,
             )
             try:
                 self._client.create_payload_index(

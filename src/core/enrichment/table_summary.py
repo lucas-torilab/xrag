@@ -56,8 +56,7 @@ class TableSummaryEnricher(BaseEnricher):
         work_items = [
             (chunk, prompt_input)
             for chunk in chunks
-            if chunk_is_table(chunk)
-            and (prompt_input := _build_prompt_input(chunk))
+            if chunk_is_table(chunk) and (prompt_input := _build_prompt_input(chunk))
         ]
         total_chunks = len(work_items)
         if total_chunks == 0:
@@ -113,11 +112,7 @@ class TableSummaryEnricher(BaseEnricher):
                 chunk.pop("summary_kwd", None)
                 chunk.pop("summary_tks", None)
 
-            if (
-                processed == 1
-                or processed % progress_every == 0
-                or processed == total_chunks
-            ):
+            if processed == 1 or processed % progress_every == 0 or processed == total_chunks:
                 emit_progress(
                     context,
                     {
@@ -127,9 +122,7 @@ class TableSummaryEnricher(BaseEnricher):
                         "total_chunks": total_chunks,
                         "cache_hits": cache_hits,
                         "api_calls": api_calls,
-                        "elapsed_seconds": round(
-                            time.perf_counter() - started_at, 3
-                        ),
+                        "elapsed_seconds": round(time.perf_counter() - started_at, 3),
                     },
                 )
 

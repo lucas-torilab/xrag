@@ -82,9 +82,7 @@ def run_eval_pipeline(
         provider="openai", options={"model": "text-embedding-3-small"}
     )
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
-    retrieval_config = config.retrieval or RetrievalConfig(
-        provider="simple", options={"top_k": 5}
-    )
+    retrieval_config = config.retrieval or RetrievalConfig(provider="simple", options={"top_k": 5})
     generation_config = config.generation or ProviderConfig(
         provider="openai", options={"model": "gpt-4.1-nano"}
     )
@@ -95,9 +93,7 @@ def run_eval_pipeline(
     # reranker headroom or debug specific configs.
     eval_opts_for_metrics = (config.evaluation.options if config.evaluation else {}) or {}
     recall_ks = eval_opts_for_metrics.get("recall_ks") or [10]
-    if not isinstance(recall_ks, list) or not all(
-        isinstance(k, int) and k > 0 for k in recall_ks
-    ):
+    if not isinstance(recall_ks, list) or not all(isinstance(k, int) and k > 0 for k in recall_ks):
         raise ValueError(
             f"evaluation_options.recall_ks must be a list of positive ints, got {recall_ks!r}"
         )
@@ -109,8 +105,7 @@ def run_eval_pipeline(
         candidates = rr_effective.options.get("candidates", 30)
         rr_top_k = rr_effective.options.get("top_k", top_k)
         retrieval_line += (
-            f" → rerank: {rr_effective.provider} "
-            f"(candidates={candidates}, top_k={rr_top_k})"
+            f" → rerank: {rr_effective.provider} (candidates={candidates}, top_k={rr_top_k})"
         )
     elif retrieval_config.reranker is not None:
         retrieval_line += f" → rerank: {retrieval_config.reranker.provider} (disabled)"
@@ -148,7 +143,7 @@ def run_eval_pipeline(
     if hasattr(retriever, "warmup"):
         t_warm = time.time()
         retriever.warmup()
-        _log(f"Retriever warmup: {time.time()-t_warm:.1f}s")
+        _log(f"Retriever warmup: {time.time() - t_warm:.1f}s")
 
     _log(f"=== Retrieve + Generate (workers={max_workers}) ===")
     t_phase = time.time()
@@ -166,9 +161,7 @@ def run_eval_pipeline(
         t_retrieval = time.time() - t0
 
         t0 = time.time()
-        gen_result = generator.generate(
-            question.question, retrieved, generation_config.options
-        )
+        gen_result = generator.generate(question.question, retrieved, generation_config.options)
         t_generation = time.time() - t0
 
         t_e2e_total = time.time() - t_e2e
@@ -252,9 +245,7 @@ def run_eval_pipeline(
 
     if max_workers > 1:
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futures = [
-                pool.submit(_process, i, q) for i, q in enumerate(questions)
-            ]
+            futures = [pool.submit(_process, i, q) for i, q in enumerate(questions)]
             for future in as_completed(futures):
                 idx, record = future.result()
                 results_by_idx[idx] = record
@@ -263,10 +254,8 @@ def run_eval_pipeline(
             idx, record = _process(i, q)
             results_by_idx[idx] = record
 
-    eval_records: list[dict[str, Any]] = [
-        results_by_idx[i] for i in range(len(questions))
-    ]
-    _log(f"Retrieve+Generate phase: {time.time()-t_phase:.1f}s")
+    eval_records: list[dict[str, Any]] = [results_by_idx[i] for i in range(len(questions))]
+    _log(f"Retrieve+Generate phase: {time.time() - t_phase:.1f}s")
 
     timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     config_snapshot = _build_config_snapshot(config, eval_dataset_config)
@@ -310,12 +299,11 @@ def run_eval_pipeline(
         ragas_elapsed = time.time() - t_ragas
         _log(
             f"RAGAS completed in {ragas_elapsed:.1f}s "
-            f"({ragas_elapsed/len(eval_records):.2f}s/sample)"
+            f"({ragas_elapsed / len(eval_records):.2f}s/sample)"
         )
     else:
         _log(
-            "=== RAGAS Scoring SKIPPED "
-            "(deterministic-only; rerun with --full-eval to include) ==="
+            "=== RAGAS Scoring SKIPPED (deterministic-only; rerun with --full-eval to include) ==="
         )
 
     scores: dict[str, float] = dict(eval_output.get("scores", {}))
@@ -332,13 +320,15 @@ def run_eval_pipeline(
 
     # Save summary as human-readable text
     summary_path = resolved_dir / "summary.txt"
-    summary_path.write_text(_build_summary_text(
-        scores=scores,
-        question_count=len(questions),
-        config_snapshot=config_snapshot,
-        timestamp=timestamp,
-        experiment_dir=str(resolved_dir),
-    ))
+    summary_path.write_text(
+        _build_summary_text(
+            scores=scores,
+            question_count=len(questions),
+            config_snapshot=config_snapshot,
+            timestamp=timestamp,
+            experiment_dir=str(resolved_dir),
+        )
+    )
 
     tracer.shutdown()
 
@@ -437,19 +427,21 @@ def _build_summary_text(
             continue
         lines.append(f"  {k:40s} {v:>10.3f}")
 
-    lines.extend([
-        "",
-        "Latency",
-        f"{'-' * 60}",
-        _format_latency_block(scores, pipeline_s, ragas_s),
-        "",
-        "Context",
-        f"{'-' * 60}",
-        _format_context_block(scores),
-        "",
-        "Config",
-        f"{'-' * 60}",
-    ])
+    lines.extend(
+        [
+            "",
+            "Latency",
+            f"{'-' * 60}",
+            _format_latency_block(scores, pipeline_s, ragas_s),
+            "",
+            "Context",
+            f"{'-' * 60}",
+            _format_context_block(scores),
+            "",
+            "Config",
+            f"{'-' * 60}",
+        ]
+    )
     for k, v in sorted(config_snapshot.items()):
         if k.endswith("_options"):
             continue
@@ -473,9 +465,9 @@ def _format_latency_block(
         f"  {'Phase':<12s} {'Mean':>9s} {'P50':>9s} {'P95':>9s}  (per-question)",
     ]
     for label, key in (
-        ("Retrieval",  "latency.retrieval_ms"),
+        ("Retrieval", "latency.retrieval_ms"),
         ("Generation", "latency.generation_ms"),
-        ("E2E",        "latency.e2e_ms"),
+        ("E2E", "latency.e2e_ms"),
     ):
         mean = scores.get(f"{key}.mean")
         p50 = scores.get(f"{key}.p50")
@@ -483,21 +475,14 @@ def _format_latency_block(
         if mean is None:
             rows.append(f"  {label:<12s}      n/a")
             continue
-        rows.append(
-            f"  {label:<12s} {mean:>7.0f}ms {p50:>7.0f}ms {p95:>7.0f}ms"
-        )
+        rows.append(f"  {label:<12s} {mean:>7.0f}ms {p50:>7.0f}ms {p95:>7.0f}ms")
     rows.append("")
     if ragas_elapsed > 0:
-        rows.append(
-            f"  {'RAGAS total':<12s} {ragas_elapsed:>7.1f}s   (whole eval-score phase)"
-        )
+        rows.append(f"  {'RAGAS total':<12s} {ragas_elapsed:>7.1f}s   (whole eval-score phase)")
     else:
-        rows.append(
-            f"  {'RAGAS total':<12s}    skipped  (rerun with --full-eval to include)"
-        )
+        rows.append(f"  {'RAGAS total':<12s}    skipped  (rerun with --full-eval to include)")
     rows.append(
-        f"  {'Pipeline':<12s} {pipeline_elapsed:>7.1f}s   "
-        "(end-to-end: retrieve+generate+ragas+I/O)"
+        f"  {'Pipeline':<12s} {pipeline_elapsed:>7.1f}s   (end-to-end: retrieve+generate+ragas+I/O)"
     )
     return "\n".join(rows)
 
@@ -514,9 +499,9 @@ def _format_context_block(scores: dict[str, float]) -> str:
         f"  {'Signal':<14s} {'Mean':>9s} {'P50':>9s} {'P95':>9s}  (per-question)",
     ]
     for label, key, unit in (
-        ("Chars total",  "context.chars_total",      "chars"),
-        ("Chars/chunk",  "context.chars_mean",       "chars"),
-        ("Chunks",       "context.chunks_retrieved", ""),
+        ("Chars total", "context.chars_total", "chars"),
+        ("Chars/chunk", "context.chars_mean", "chars"),
+        ("Chunks", "context.chunks_retrieved", ""),
     ):
         mean = scores.get(f"{key}.mean")
         p50 = scores.get(f"{key}.p50")
@@ -525,13 +510,9 @@ def _format_context_block(scores: dict[str, float]) -> str:
             rows.append(f"  {label:<14s}      n/a")
             continue
         if unit:
-            rows.append(
-                f"  {label:<14s} {mean:>9.0f} {p50:>9.0f} {p95:>9.0f}  {unit}"
-            )
+            rows.append(f"  {label:<14s} {mean:>9.0f} {p50:>9.0f} {p95:>9.0f}  {unit}")
         else:
-            rows.append(
-                f"  {label:<14s} {mean:>9.1f} {p50:>9.1f} {p95:>9.1f}"
-            )
+            rows.append(f"  {label:<14s} {mean:>9.1f} {p50:>9.1f} {p95:>9.1f}")
     return "\n".join(rows)
 
 
@@ -708,9 +689,7 @@ def _compute_deterministic_metrics(
         elem_hits = evidence_elem_set & retrieved_elem_set
         metrics["element_hit"] = 1.0 if elem_hits else 0.0
         metrics["element_recall"] = len(elem_hits) / len(evidence_elem_set)
-        metrics["element_mrr_at_10"] = (
-            1.0 / first_elem_rank if first_elem_rank else 0.0
-        )
+        metrics["element_mrr_at_10"] = 1.0 / first_elem_rank if first_elem_rank else 0.0
 
     if retrieved_family_ids:
         distinct = len({fid for fid in retrieved_family_ids if fid})
@@ -751,8 +730,7 @@ def _aggregate_deterministic_metrics(records: list[dict[str, Any]]) -> dict[str,
         values = [
             float(record["deterministic"][key])
             for record in records
-            if key in record.get("deterministic", {})
-            and record["deterministic"][key] is not None
+            if key in record.get("deterministic", {}) and record["deterministic"][key] is not None
         ]
         if not values:
             continue
@@ -772,18 +750,13 @@ def _aggregate_latency_metrics(records: list[dict[str, Any]]) -> dict[str, float
 
     latency_agg: dict[str, float] = {}
     for key in ("retrieval_ms", "generation_ms", "e2e_ms"):
-        values = [
-            r["latency"][key] for r in records
-            if "latency" in r and key in r["latency"]
-        ]
+        values = [r["latency"][key] for r in records if "latency" in r and key in r["latency"]]
         if not values:
             continue
         prefix = f"latency.{key}"
         latency_agg[f"{prefix}.mean"] = round(statistics.mean(values), 1)
         latency_agg[f"{prefix}.p50"] = round(statistics.median(values), 1)
-        latency_agg[f"{prefix}.p95"] = round(
-            _percentile(values, 95), 1
-        )
+        latency_agg[f"{prefix}.p95"] = round(_percentile(values, 95), 1)
 
     return latency_agg
 
@@ -803,10 +776,7 @@ def _aggregate_context_metrics(records: list[dict[str, Any]]) -> dict[str, float
 
     context_agg: dict[str, float] = {}
     for key in ("chars_total", "chars_mean", "chunks_retrieved"):
-        values = [
-            r["context"][key] for r in records
-            if "context" in r and key in r["context"]
-        ]
+        values = [r["context"][key] for r in records if "context" in r and key in r["context"]]
         if not values:
             continue
         prefix = f"context.{key}"

@@ -14,9 +14,9 @@ the others are vanilla JS.
 | Stage | Command | Reads | Writes (default) | UI |
 |---|---|---|---|---|
 | Parser | `rag-cli parser review` | parsed `unstructured_elements.json` | sibling rendered file (`.html` / `.md` / `.txt`) | Vendor-rendered (Unstructured) |
-| Chunker | `rag-cli chunk review` | `chunks.json` | `<chunks_dir>/review.html` | Vanilla JS browser |
-| Eval dataset | `rag-cli eval review` | testset `.jsonl` (+ optional `chunks.json`) | `<input_dir>/dataset_review.html` | Vanilla JS browser |
-| Eval run | `rag-cli eval preview` | run dir (`config.yml` + `eval_results.json` + `per_question.jsonl` [+ `fail_cases.md`]) | `<run-dir>/preview.html` | React + JSX |
+| Chunker | `rag-cli chunk review` | `chunks.json` | `<chunks_dir>/chunks_review.html` | Vanilla JS browser |
+| Eval dataset | `rag-cli eval review` | testset `.jsonl` (+ optional `chunks.json`) | `<input_dir>/testset_review.html` | Vanilla JS browser |
+| Eval run | `rag-cli eval preview` | run dir (`config.yml` + `eval_results.json` + `per_question.jsonl` [+ `fail_cases.md`]) | `<run-dir>/eval_preview.html` | React + JSX |
 | (helper) | `scripts/eval/preview_latest.sh` | newest dir under `experiments/eval/` | runs `eval preview` then opens it | wraps the above |
 
 ---
@@ -55,7 +55,7 @@ table HTML rendering, and parent/child relationships before indexing.
 ```bash
 rag-cli chunk review \
   --input data/dev/ir_document/pj-doc/chunked/chunks.json
-# → data/dev/ir_document/pj-doc/chunked/review.html
+# → data/dev/ir_document/pj-doc/chunked/chunks_review.html
 ```
 
 Options:
@@ -63,7 +63,7 @@ Options:
 | Flag | Default | Notes |
 |---|---|---|
 | `--input` | required | Path to `chunks.json`. |
-| `--output` | `<chunks_dir>/review.html` | Override path. |
+| `--output` | `<chunks_dir>/chunks_review.html` | Override path. |
 
 UI features:
 
@@ -86,7 +86,7 @@ each item's answer + evidence, and sanity-check the distribution by
 rag-cli eval review \
   --input data/dev/ir_document/eval-llm-50-multi/testset.jsonl \
   --chunks data/dev/ir_document/pj-doc/chunked/chunks.json
-# → data/dev/ir_document/eval-llm-50-multi/dataset_review.html
+# → data/dev/ir_document/eval-llm-50-multi/testset_review.html
 ```
 
 Options:
@@ -95,7 +95,7 @@ Options:
 |---|---|---|
 | `--input` | required | Path to testset `.jsonl` or single-array `.json`. |
 | `--chunks` | none | Optional `chunks.json`. When supplied, the detail view inline-resolves `evidence_chunk_ids` to chunk heading + content excerpts. |
-| `--output` | `<input_dir>/dataset_review.html` | Override path. |
+| `--output` | `<input_dir>/testset_review.html` | Override path. |
 
 The most useful audit comes from passing `--chunks`: you can see whether
 the cited evidence really answers the labelled question. Without it the
@@ -118,7 +118,7 @@ search + filter + click-to-expand details.
 ```bash
 rag-cli eval preview \
   --input experiments/eval/rag-ir-mvp3-all-docs-20260425-1819
-# → experiments/eval/rag-ir-mvp3-all-docs-20260425-1819/preview.html
+# → experiments/eval/rag-ir-mvp3-all-docs-20260425-1819/eval_preview.html
 ```
 
 `--input` accepts the run directory **or any file inside it**
@@ -130,7 +130,7 @@ Options:
 | Flag | Default | Notes |
 |---|---|---|
 | `--input` | required | Run dir or any file inside it. |
-| `--output` | `<run-dir>/preview.html` | Override path. |
+| `--output` | `<run-dir>/eval_preview.html` | Override path. |
 
 What the page shows:
 
@@ -170,7 +170,7 @@ other.
 
 Convenience wrapper. Picks the latest run under `experiments/eval/` by
 parsing the `-YYYYMMDD-HHMM` suffix in each dir name (not mtime — writing
-preview.html bumps mtimes and would mask the actual run order), runs
+eval_preview.html bumps mtimes and would mask the actual run order), runs
 `eval preview` on it, and tries to open the result in a browser.
 
 ```bash

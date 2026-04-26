@@ -4,7 +4,7 @@
 #
 # Picks the most recently modified directory under experiments/eval/, runs
 # `rag-cli eval preview` on it, and (if BROWSER is set or `xdg-open`/`open`
-# is on PATH) opens the rendered preview.html.
+# is on PATH) opens the rendered eval_preview.html.
 #
 # Usage:
 #   scripts/eval/preview_latest.sh                    # latest run, all configs
@@ -36,7 +36,7 @@ fi
 
 # Pick the latest run by parsing the trailing `-YYYYMMDD-HHMM` suffix from
 # each dir name (the run timestamp baked in by `_auto_experiment_dir`).
-# Avoids mtime-based picks since writing preview.html bumps the parent's
+# Avoids mtime-based picks since writing eval_preview.html bumps the parent's
 # mtime and would mask the actual run order.
 LATEST=$(uv run python - "$EXPERIMENTS_DIR" "$PREFIX" <<'PY'
 import re
@@ -69,7 +69,7 @@ if [[ -n "$OUTPUT" ]]; then
   RENDERED="$OUTPUT"
 else
   uv run python -m src.cli eval preview --input "$LATEST"
-  RENDERED="$LATEST/preview.html"
+  RENDERED="$LATEST/eval_preview.html"
 fi
 
 # Open in a browser when possible (macOS `open`, Linux `xdg-open`, or $BROWSER).

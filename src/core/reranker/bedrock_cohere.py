@@ -1,4 +1,5 @@
 """Cohere rerank via AWS Bedrock's purpose-built rerank API."""
+
 from __future__ import annotations
 
 import logging

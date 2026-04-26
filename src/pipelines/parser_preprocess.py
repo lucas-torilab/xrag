@@ -62,9 +62,7 @@ def run_parser_preprocess_pipeline(
 
     review_html_path = resolved_output_dir / "review.html"
     elements = elements_from_dicts(normalized_elements)
-    html = elements_to_html(
-        elements, no_group_by_page=_should_disable_page_grouping(elements)
-    )
+    html = elements_to_html(elements, no_group_by_page=_should_disable_page_grouping(elements))
     review_html_path.write_text(html, encoding="utf-8")
 
     return PreprocessResult(

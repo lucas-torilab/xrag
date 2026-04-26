@@ -108,9 +108,7 @@ def _size_stats(chunks: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         by_type[kind] = {
             "count": len(type_chunks),
-            "tokens": _percentiles(
-                [estimate_tokens(c.get("content") or "") for c in type_chunks]
-            ),
+            "tokens": _percentiles([estimate_tokens(c.get("content") or "") for c in type_chunks]),
             "chars": _percentiles([len(c.get("content") or "") for c in type_chunks]),
         }
     return {
@@ -240,13 +238,9 @@ def _parent_child_stats(chunks: list[dict[str, Any]]) -> dict[str, Any]:
     by_id = {c["chunk_id"]: c for c in chunks if c.get("chunk_id")}
     parents = [c for c in chunks if c.get("chunk_type") == "section"]
     children = [c for c in chunks if c.get("parent_chunk_id")]
-    children_per_parent: list[int] = [
-        len(c.get("child_chunk_ids") or []) for c in parents
-    ]
+    children_per_parent: list[int] = [len(c.get("child_chunk_ids") or []) for c in parents]
     orphan_parents = sum(1 for n in children_per_parent if n == 0)
-    broken_parent_refs = sum(
-        1 for c in children if c.get("parent_chunk_id") not in by_id
-    )
+    broken_parent_refs = sum(1 for c in children if c.get("parent_chunk_id") not in by_id)
     return {
         "parents": len(parents),
         "children": len(children),
@@ -571,13 +565,17 @@ def _emit_hints(lines: list[str], report: dict[str, Any]) -> None:
     if pc["broken_parent_refs"]:
         h.append(f"  • {pc['broken_parent_refs']} children point at non-existent parents (bug).")
     if pc["orphan_parents"]:
-        h.append(f"  • {pc['orphan_parents']} section parents have no children — they may be "
-                  "header-only and not retrievable on their own.")
+        h.append(
+            f"  • {pc['orphan_parents']} section parents have no children — they may be "
+            "header-only and not retrievable on their own."
+        )
 
     sm = report["smells"]
     if sm["empty"] or sm["near_empty"]:
-        h.append(f"  • {sm['empty']} empty + {sm['near_empty']} near-empty chunks — "
-                  "drop them before indexing.")
+        h.append(
+            f"  • {sm['empty']} empty + {sm['near_empty']} near-empty chunks — "
+            "drop them before indexing."
+        )
     if sm["exact_duplicates"]:
         h.append(f"  • {sm['exact_duplicates']} exact-duplicate chunks — wastes index budget.")
 

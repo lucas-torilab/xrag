@@ -1,20 +1,7 @@
-# =============================================================================
-# MVP 3 target stack — row d of Gap 0 (all levers on).
-#
-# Builds on rag-ir-mvp2-rerank.yml by enabling:
-#   - full enrichment pipeline (table_context, auto_keywords, auto_questions)
-#   - retrieval-side dedup_family (post-RRF / pre-rerank)
-#
-# The fourth Gap 0 lever — exclude_parents_from_index=true — is controlled
-# by the settings env var because settings is a global Settings instance.
-# Run via scripts/eval/ir_mvp3.sh which exports it before the CLI call.
-# See docs/sub-plans/indexing-mvp3-plan.md Gap 0.
-# =============================================================================
-
 pipeline:
   name: rag-ir-mvp3-all-docs
   mode: full
-  artifact_dir: data/artifacts
+  artifact_dir: data/dev/ir_document
   tenant_id: dev
   # Multi-doc eval: both docs share one Qdrant collection. Retrieval is
   # scoped to this list at query time (eval_run/_apply_pipeline_filter).
@@ -41,10 +28,6 @@ chunker:
   provider: section_table
   options: {}
 
-# Gap 0b: enable the existing RAGFlow-aligned enrichers.
-# Consumers in the codebase (indexing._build_embed_text and
-# hybrid._bm25_text) already read question_kwd and important_kwd, but
-# nothing produces them in MVP 2's default config.
 enrichment:
   pipeline:
     - auto_keywords
@@ -71,6 +54,13 @@ vector_store:
     path: data/dev/ir_document/qdrant_db
     distance: cosine
 
+# Indexing pipeline behavior — what reaches the vector store.
+# These are the defaults; listed here for visibility.
+indexing:
+  exclude_parents_from_index: true   # parents serve as context-expansion only
+  min_section_body_chars: 30         # drop heading-only / cover-page sections
+  merge_continuation_sections: true  # fold "X (cont.)" back into "X"
+
 retrieval:
   provider: hybrid
   options:
@@ -78,7 +68,7 @@ retrieval:
     bm25_candidates: 50
     vector_candidates: 50
     rrf_k: 60
-    # Gap 0d: drop parent/child family duplicates from top-k.
+    # drop parent/child family duplicates from top-k.
     dedup_family: true
   # Reranker stays defined for A/B runs but is OFF by default — empirically
   # adds 6.6× retrieval p95 for ~0 quality gain on PJ-doc (BENCHMARK.md row 02

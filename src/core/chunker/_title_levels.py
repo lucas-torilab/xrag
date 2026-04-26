@@ -157,9 +157,7 @@ def resolve_frequency_levels(
         if level is not None:
             levels.append(level)
             continue
-        levels.append(
-            match_layout_level(text, record.get("layout", "") or "", fallback_level)
-        )
+        levels.append(match_layout_level(text, record.get("layout", "") or "", fallback_level))
 
     most_level: int | None = None
     for level, _count in Counter(levels).most_common():

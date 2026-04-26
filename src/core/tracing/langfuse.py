@@ -26,18 +26,14 @@ class LangFuseTracer(BaseTracer):
         """Initialize the LangFuse client and callback handler."""
         settings = get_settings()
         if not settings.langfuse_public_key or not settings.langfuse_secret_key:
-            logger.warning(
-                "LangFuse tracing requested but keys are not set; disabling."
-            )
+            logger.warning("LangFuse tracing requested but keys are not set; disabling.")
             return
 
         try:
             from langfuse import Langfuse
             from langfuse.langchain import CallbackHandler
         except ImportError as exc:
-            raise ImportError(
-                "langfuse is not installed. Install with: uv add langfuse"
-            ) from exc
+            raise ImportError("langfuse is not installed. Install with: uv add langfuse") from exc
 
         self._client = Langfuse(
             public_key=settings.langfuse_public_key,

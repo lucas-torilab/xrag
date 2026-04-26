@@ -24,9 +24,7 @@ def build_reranker(config: ProviderConfig) -> BaseReranker:
     settings = get_settings()
     if config.provider == "cohere":
         if not settings.cohere_api_key:
-            raise ValueError(
-                "cohere reranker requires COHERE_API_KEY in settings/.env"
-            )
+            raise ValueError("cohere reranker requires COHERE_API_KEY in settings/.env")
         return CohereReranker(
             api_key=settings.cohere_api_key,
             model=config.options.get("model", "rerank-v3.5"),

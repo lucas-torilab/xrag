@@ -7,6 +7,7 @@ Generates questions across five categories:
 - multi_hop: questions requiring synthesis across chunk pairs
 - no_answer: plausible but unanswerable questions
 """
+
 from __future__ import annotations
 
 import logging
@@ -31,6 +32,7 @@ logger = logging.getLogger(__name__)
 def _log(msg: str) -> None:
     """Print progress to stderr."""
     print(msg, file=sys.stderr, flush=True)
+
 
 _DEFAULT_DISTRIBUTION = {
     "direct_lookup": 15,
@@ -136,8 +138,9 @@ def _extract_numbers(text: str) -> list[float]:
     return out
 
 
-def _answer_is_grounded(answer: str, chunk_content: str, answer_type: str,
-                        tol: float = 0.005) -> bool:
+def _answer_is_grounded(
+    answer: str, chunk_content: str, answer_type: str, tol: float = 0.005
+) -> bool:
     """Strict grounding check: every key token in `answer` must appear in `chunk_content`.
 
     For numeric answers: every number in the answer must appear in the chunk
@@ -158,19 +161,14 @@ def _answer_is_grounded(answer: str, chunk_content: str, answer_type: str,
         if not chunk_nums:
             return False
         for a in ans_nums:
-            if not any(
-                abs(a - c) / max(abs(a), 1.0) < tol
-                for c in chunk_nums
-            ):
+            if not any(abs(a - c) / max(abs(a), 1.0) < tol for c in chunk_nums):
                 return False
         return True
     # String answer — substring after normalization.
     return _normalize_for_match(answer) in _normalize_for_match(chunk_content)
 
 
-_MAGNITUDE_RE = re.compile(
-    r"\b(million|billion|trillion|thousand|[KMB])\b", re.IGNORECASE
-)
+_MAGNITUDE_RE = re.compile(r"\b(million|billion|trillion|thousand|[KMB])\b", re.IGNORECASE)
 _UNIT_WORD_RE = re.compile(r"[a-zA-Z]")
 
 
@@ -265,9 +263,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         )
         self._llm_config = llm_config
 
-    def run(
-        self, chunks: list[dict[str, Any]], options: dict[str, Any]
-    ) -> list[dict[str, Any]]:
+    def run(self, chunks: list[dict[str, Any]], options: dict[str, Any]) -> list[dict[str, Any]]:
         """Generate QA items across all categories.
 
         Args:
@@ -291,8 +287,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         skipped = len(all_chunks) - len(chunks)
         if skipped:
             _log(
-                f"Filtered out {skipped} parent chunks; "
-                f"{len(chunks)} leaves used for QA generation"
+                f"Filtered out {skipped} parent chunks; {len(chunks)} leaves used for QA generation"
             )
 
         chunk_ids = {c["chunk_id"] for c in chunks if "chunk_id" in c}
@@ -310,7 +305,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         def _timed(name: str, fn: Any, *args: Any) -> list[dict[str, Any]]:
             t = time.time()
             result = fn(*args)
-            _log(f"  {name:22s}{len(result):2d}/{args[-1]} ({time.time()-t:.1f}s)")
+            _log(f"  {name:22s}{len(result):2d}/{args[-1]} ({time.time() - t:.1f}s)")
             return result
 
         direct_examples: list[dict[str, Any]] = []
@@ -318,23 +313,35 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             futures = {}
             if table_count > 0:
                 futures["table_lookup"] = pool.submit(
-                    _timed, "table_lookup:", self._generate_table_lookup,
-                    chunks, table_count,
+                    _timed,
+                    "table_lookup:",
+                    self._generate_table_lookup,
+                    chunks,
+                    table_count,
                 )
             if direct_count > 0:
                 futures["direct_lookup"] = pool.submit(
-                    _timed, "direct_lookup:", self._generate_direct_lookup,
-                    chunks, direct_count,
+                    _timed,
+                    "direct_lookup:",
+                    self._generate_direct_lookup,
+                    chunks,
+                    direct_count,
                 )
             if mh_count > 0:
                 futures["multi_hop"] = pool.submit(
-                    _timed, "multi_hop:", self._generate_multi_hop,
-                    chunks, mh_count,
+                    _timed,
+                    "multi_hop:",
+                    self._generate_multi_hop,
+                    chunks,
+                    mh_count,
                 )
             if na_count > 0:
                 futures["no_answer"] = pool.submit(
-                    _timed, "no_answer:", self._generate_no_answer,
-                    chunks, na_count,
+                    _timed,
+                    "no_answer:",
+                    self._generate_no_answer,
+                    chunks,
+                    na_count,
                 )
 
             # Preserve output ordering (table_lookup first, etc.)
@@ -345,15 +352,16 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
                         direct_examples = items
                     all_examples.extend(items)
 
-        # Phase B: semantic_paraphrase depends on direct_lookup, so run after
+        # Phase B: validate direct_lookup first so paraphrases only inherit
+        # clean, grounded sources — rejects never become paraphrase inputs.
         para_count = dist.get("semantic_paraphrase", 0)
         if para_count > 0 and direct_examples:
+            validated_direct = self._validate_llm_examples(direct_examples, chunk_ids, chunk_map)
+            validated_direct = _validate_examples(validated_direct, chunk_ids)
             t = time.time()
-            para_examples = self._generate_semantic_paraphrase(
-                direct_examples, para_count
-            )
+            para_examples = self._generate_semantic_paraphrase(validated_direct, para_count)
             n = len(para_examples)
-            _log(f"  semantic_paraphrase:  {n:2d}/{para_count} ({time.time()-t:.1f}s)")
+            _log(f"  semantic_paraphrase:  {n:2d}/{para_count} ({time.time() - t:.1f}s)")
             all_examples.extend(para_examples)
 
         # Assign sequential example_ids
@@ -379,10 +387,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         self, chunks: list[dict[str, Any]], count: int
     ) -> list[dict[str, Any]]:
         """Generate table lookup questions from table chunks using LLM."""
-        table_chunks = [
-            c for c in chunks
-            if c.get("chunk_type") == "table" and c.get("table_html")
-        ]
+        table_chunks = [c for c in chunks if c.get("chunk_type") == "table" and c.get("table_html")]
         if not table_chunks:
             logger.warning("No table chunks for table_lookup")
             return []
@@ -407,31 +412,31 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             "3. Copy `verbatim_span` unchanged into `answer`.\n\n"
             "**Strict formatting rules (violations cause the row to be "
             "rejected):**\n"
-            "- NO magnitude compression: if the cell shows \"$12,945,449\" "
-            "the verbatim_span must be \"$12,945,449\", NOT \"$13M\" or "
-            "\"about $13 million\".\n"
+            '- NO magnitude compression: if the cell shows "$12,945,449" '
+            'the verbatim_span must be "$12,945,449", NOT "$13M" or '
+            '"about $13 million".\n'
             "- NO unit conversion: copy the number at the scale it appears.\n"
-            "- NO paraphrasing percentages: copy \"33.7%\" not \"~34%\".\n"
+            '- NO paraphrasing percentages: copy "33.7%" not "~34%".\n'
             "- Preserve the source's sign convention (parentheses for "
             "negatives if the table uses them).\n"
             "- Do NOT append unit words to numbers "
-            "(\"$7,351,900\" not \"$7,351,900 dollars\").\n\n"
+            '("$7,351,900" not "$7,351,900 dollars").\n\n'
             "**Few-shot examples:**\n\n"
             "GOOD:\n"
-            "  verbatim_span: \"$4,431,280\"\n"
-            "  question: \"What was the cash balance as of December 31, 2023?\"\n"
-            "  answer: \"$4,431,280\"\n"
+            '  verbatim_span: "$4,431,280"\n'
+            '  question: "What was the cash balance as of December 31, 2023?"\n'
+            '  answer: "$4,431,280"\n'
             "  answer_type: numeric\n\n"
             "GOOD:\n"
-            "  verbatim_span: \"33.7%\"\n"
-            "  question: \"What percentage of revenue came from digital products"
-            " in 2024?\"\n"
-            "  answer: \"33.7%\"\n"
+            '  verbatim_span: "33.7%"\n'
+            '  question: "What percentage of revenue came from digital products'
+            ' in 2024?"\n'
+            '  answer: "33.7%"\n'
             "  answer_type: numeric\n\n"
             "BAD — never do this:\n"
-            "  verbatim_span: \"about $4.4 million\"   ← compressed; not in "
+            '  verbatim_span: "about $4.4 million"   ← compressed; not in '
             "the table\n"
-            "  answer: \"$4.4M\"   ← also wrong\n\n"
+            '  answer: "$4.4M"   ← also wrong\n\n'
             "Other rules:\n"
             "- Each question must be answerable from exactly ONE table chunk.\n"
             "- The question MUST name the exact time period from the column "
@@ -455,9 +460,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         )
 
         try:
-            structured_llm = self._llm.with_structured_output(
-                DirectLookupResponse
-            )
+            structured_llm = self._llm.with_structured_output(DirectLookupResponse)
             response: DirectLookupResponse = structured_llm.invoke(prompt)
         except Exception:
             logger.exception("table_lookup LLM call failed")
@@ -539,9 +542,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         random.shuffle(top)
         return top[:max_count]
 
-    def _call_direct_lookup(
-        self, chunks: list[dict[str, Any]], count: int
-    ) -> list[dict[str, Any]]:
+    def _call_direct_lookup(self, chunks: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
         """Call LLM to generate direct lookup questions from a batch of chunks."""
         chunks_text = "\n\n".join(_format_chunk(c) for c in chunks)
         chunk_ids_list = ", ".join(c["chunk_id"] for c in chunks)
@@ -562,31 +563,31 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             "If you cannot find a suitable verbatim span, skip that fact and "
             "pick a different one.\n\n"
             "**Strict formatting rules (violations cause rejection):**\n"
-            "- NO magnitude compression: \"$12,945,449\" not \"$13M\" or "
-            "\"~$13 million\".\n"
+            '- NO magnitude compression: "$12,945,449" not "$13M" or '
+            '"~$13 million".\n'
             "- NO paraphrasing: copy names, dates, percentages exactly as "
             "written in the chunk.\n"
-            "- NO unit words appended to numbers: \"$7,351,900\" not "
-            "\"$7,351,900 dollars\".\n"
+            '- NO unit words appended to numbers: "$7,351,900" not '
+            '"$7,351,900 dollars".\n'
             "- For string answers, use the shortest verbatim span — no "
             "surrounding narrative.\n\n"
             "**Few-shot examples:**\n\n"
             "GOOD:\n"
-            "  verbatim_span: \"$12,945,449\"\n"
-            "  question: \"What was net cash provided by operating activities"
-            " for the year ended December 31, 2023?\"\n"
-            "  answer: \"$12,945,449\"\n"
+            '  verbatim_span: "$12,945,449"\n'
+            '  question: "What was net cash provided by operating activities'
+            ' for the year ended December 31, 2023?"\n'
+            '  answer: "$12,945,449"\n'
             "  answer_type: numeric\n\n"
             "GOOD:\n"
-            "  verbatim_span: \"AI Avatar Co., Ltd\"\n"
-            "  question: \"What is the name of one of the operating entities"
-            " prior to its incorporation?\"\n"
-            "  answer: \"AI Avatar Co., Ltd\"\n"
+            '  verbatim_span: "AI Avatar Co., Ltd"\n'
+            '  question: "What is the name of one of the operating entities'
+            ' prior to its incorporation?"\n'
+            '  answer: "AI Avatar Co., Ltd"\n'
             "  answer_type: string\n\n"
             "BAD — never do this:\n"
-            "  verbatim_span: \"approximately $13 million\"   ← paraphrase/"
+            '  verbatim_span: "approximately $13 million"   ← paraphrase/'
             "rounding\n"
-            "  answer: \"~$13M\"   ← also wrong\n\n"
+            '  answer: "~$13M"   ← also wrong\n\n'
             "Other rules:\n"
             "- Target specific facts: numbers, dollar amounts, dates, "
             "percentages, entity names.\n"
@@ -653,9 +654,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         if not sources:
             return []
 
-        questions_text = "\n".join(
-            f"{i+1}. {ex['question']}" for i, ex in enumerate(sources)
-        )
+        questions_text = "\n".join(f"{i + 1}. {ex['question']}" for i, ex in enumerate(sources))
 
         prompt = (
             "Rephrase each question below using completely different words and "
@@ -713,9 +712,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
     # Category: multi_hop
     # ------------------------------------------------------------------
 
-    def _generate_multi_hop(
-        self, chunks: list[dict[str, Any]], count: int
-    ) -> list[dict[str, Any]]:
+    def _generate_multi_hop(self, chunks: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
         """Generate questions requiring synthesis from chunk pairs."""
         pairs = self._select_chunk_pairs(chunks, count * 2)
         if not pairs:
@@ -738,9 +735,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         max_pairs: int,
     ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         """Select chunk pairs suitable for multi-hop questions."""
-        content_chunks = [
-            c for c in chunks if len(c.get("content", "")) > 100
-        ]
+        content_chunks = [c for c in chunks if len(c.get("content", "")) > 100]
 
         # Group by top-level heading
         groups: dict[str, list[dict[str, Any]]] = {}
@@ -766,9 +761,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
         self, chunk_a: dict[str, Any], chunk_b: dict[str, Any]
     ) -> dict[str, Any] | None:
         """Call LLM to generate one multi-hop question from a chunk pair."""
-        chunks_text = (
-            f"{_format_chunk(chunk_a)}\n\n{_format_chunk(chunk_b)}"
-        )
+        chunks_text = f"{_format_chunk(chunk_a)}\n\n{_format_chunk(chunk_b)}"
         valid_ids = f"{chunk_a['chunk_id']}, {chunk_b['chunk_id']}"
 
         prompt = (
@@ -817,9 +810,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
     # Category: no_answer
     # ------------------------------------------------------------------
 
-    def _generate_no_answer(
-        self, chunks: list[dict[str, Any]], count: int
-    ) -> list[dict[str, Any]]:
+    def _generate_no_answer(self, chunks: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
         """Generate plausible but unanswerable questions."""
         # Sample diverse chunks for context
         content_chunks = [c for c in chunks if len(c.get("content", "")) > 80]
@@ -887,8 +878,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
             # parents) — except no_answer, which has empty evidence.
             if category != "no_answer":
                 bad_ids = [
-                    cid for cid in ex.get("evidence_chunk_ids", [])
-                    if cid not in valid_chunk_ids
+                    cid for cid in ex.get("evidence_chunk_ids", []) if cid not in valid_chunk_ids
                 ]
                 if bad_ids:
                     logger.warning(
@@ -898,7 +888,8 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
                     )
                     continue
                 parent_ids = [
-                    cid for cid in ex.get("evidence_chunk_ids", [])
+                    cid
+                    for cid in ex.get("evidence_chunk_ids", [])
                     if cid in chunk_map and not _is_leaf(chunk_map[cid])
                 ]
                 if parent_ids:
@@ -962,8 +953,7 @@ class LlmDatasetGenerator(BaseDatasetGenerator):
                         )
                         if not _answer_is_grounded(answer, content, answer_type):
                             logger.warning(
-                                "Rejected %s (%s): answer %r not grounded in "
-                                "cited chunk %s",
+                                "Rejected %s (%s): answer %r not grounded in cited chunk %s",
                                 ex.get("question", "")[:60],
                                 category,
                                 answer[:60],

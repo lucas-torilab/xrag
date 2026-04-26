@@ -78,9 +78,7 @@ def test_load_dataset_skips_blank_lines(tmp_path: Path) -> None:
     """Empty / whitespace-only lines are skipped without error."""
     items = _sample_items()
     path = tmp_path / "testset.jsonl"
-    path.write_text(
-        "\n".join([json.dumps(items[0]), "", "  ", json.dumps(items[1]), ""])
-    )
+    path.write_text("\n".join([json.dumps(items[0]), "", "  ", json.dumps(items[1]), ""]))
 
     loaded, _ = load_dataset(path)
 
@@ -152,7 +150,7 @@ def test_generate_dataset_review_html_with_chunks_resolves_evidence() -> None:
 
 
 def test_eval_review_cli_writes_html_and_default_path(tmp_path: Path) -> None:
-    """`rag-cli eval review --input X` writes <input_dir>/dataset_review.html by default."""
+    """`rag-cli eval review --input X` writes <input_dir>/testset_review.html by default."""
     items = _sample_items()
     input_path = tmp_path / "testset.jsonl"
     input_path.write_text("\n".join(json.dumps(i) for i in items))
@@ -161,7 +159,7 @@ def test_eval_review_cli_writes_html_and_default_path(tmp_path: Path) -> None:
     result = runner.invoke(app, ["eval", "review", "--input", str(input_path)])
 
     assert result.exit_code == 0, result.stdout
-    out_path = input_path.parent / "dataset_review.html"
+    out_path = input_path.parent / "testset_review.html"
     assert out_path.exists()
     assert "<!DOCTYPE html>" in out_path.read_text()
     assert "Wrote 2 items" in result.stdout

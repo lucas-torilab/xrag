@@ -18,9 +18,7 @@ from src.pipelines.helpers import run_retrieval
 logger = logging.getLogger(__name__)
 
 
-def _apply_pipeline_filter(
-    retrieval_config: RetrievalConfig, config: AppConfig
-) -> None:
+def _apply_pipeline_filter(retrieval_config: RetrievalConfig, config: AppConfig) -> None:
     """Merge ``tenant_id`` (always) and ``doc_ids`` (optional) into the
     retriever's ``options.filter`` dict.
 
@@ -53,9 +51,7 @@ def run_rag_query(
         provider="openai", options={"model": "text-embedding-3-small"}
     )
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
-    retrieval_config = config.retrieval or RetrievalConfig(
-        provider="simple", options={"top_k": 5}
-    )
+    retrieval_config = config.retrieval or RetrievalConfig(provider="simple", options={"top_k": 5})
     generation_config = config.generation or ProviderConfig(
         provider="openai", options={"model": "gpt-4.1-nano"}
     )
@@ -106,9 +102,7 @@ def run_rag_query_batch(
         provider="openai", options={"model": "text-embedding-3-small"}
     )
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
-    retrieval_config = config.retrieval or RetrievalConfig(
-        provider="simple", options={"top_k": 5}
-    )
+    retrieval_config = config.retrieval or RetrievalConfig(provider="simple", options={"top_k": 5})
     generation_config = config.generation or ProviderConfig(
         provider="openai", options={"model": "gpt-4.1-nano"}
     )

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import logging
+import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -10,18 +13,21 @@ from src.config.loader import (
     load_chunker_config,
     load_config,
     load_dataset_generation_config,
+    load_enrichment_config,
     load_preprocess_config,
     load_rag_config,
 )
 from src.config.models import ProviderConfig
 from src.config.validator import validate_config
 from src.core.chunker.review import generate_chunk_review_html, load_chunks
+from src.core.common.logging import setup_logging
 from src.core.eval_dataset.review import (
     generate_dataset_review_html,
     load_chunks_index,
     load_dataset,
 )
 from src.core.evaluation.preview import generate_eval_preview_html, load_run
+from src.core.vector_store.factory import build_vector_store
 from src.models.ingest import IngestRequest
 from src.pipelines.chunk_eda import render_report, run_chunk_eda
 from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
@@ -52,6 +58,44 @@ app.add_typer(dataset_app, name="dataset")
 app.add_typer(chunk_app, name="chunk")
 app.add_typer(rag_app, name="rag")
 app.add_typer(parser_app, name="parser")
+
+
+@app.callback()
+def _root_callback(
+    ctx: typer.Context,
+    log_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--log-file",
+            file_okay=True,
+            dir_okay=False,
+            help="Path to write the run log. Defaults to logs/<timestamp>-<command>.log.",
+        ),
+    ] = None,
+    no_log_file: Annotated[
+        bool,
+        typer.Option(
+            "--no-log-file",
+            help="Disable file logging for this run (stderr logging is unaffected).",
+        ),
+    ] = False,
+) -> None:
+    """Set up logging for every CLI invocation."""
+    if ctx.resilient_parsing or ctx.invoked_subcommand is None:
+        return
+
+    if no_log_file:
+        setup_logging(None)
+        return
+
+    if log_file is None:
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        log_file = Path("logs") / f"{timestamp}-{ctx.invoked_subcommand}.log"
+
+    setup_logging(log_file)
+    logger = logging.getLogger("rag-cli")
+    logger.info("command: %s", " ".join(sys.argv))
+    logger.info("log_file: %s", log_file)
 
 
 @app.command("convert")
@@ -224,7 +268,7 @@ def indexing_command(
         typer.Option(
             "--tenant-id",
             help="Multi-tenant scope tag stamped on every chunk payload. "
-                 "Overrides pipeline.tenant_id from the YAML config.",
+            "Overrides pipeline.tenant_id from the YAML config.",
         ),
     ] = None,
     pretty: Annotated[bool, typer.Option(help="Pretty-print the pipeline result JSON.")] = False,
@@ -248,13 +292,76 @@ def indexing_command(
         input_path=input_path,
         embedding_config=parsed_config.embedding,
         vector_store_config=parsed_config.vector_store,
-        enrichment_config=parsed_config.enrichment,
         tenant_id=parsed_config.pipeline.tenant_id,
+        indexing_config=parsed_config.indexing,
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
     else:
         typer.echo(json.dumps(result.model_dump(mode="json")))
+
+
+@app.command("delete-collection")
+def delete_collection_command(
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
+    ],
+    collection: Annotated[
+        str | None,
+        typer.Option(
+            "--collection",
+            help="Override the collection name from the YAML config's vector_store options.",
+        ),
+    ] = None,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            "-y",
+            help="Skip the interactive confirmation prompt.",
+        ),
+    ] = False,
+) -> None:
+    """Delete the vector-store collection named by the config.
+
+    Destructive — drops every chunk in the collection. By default
+    prompts for confirmation; pass ``--yes`` to skip.
+
+    Args:
+        config: Path to YAML config with a ``vector_store`` section.
+        collection: Optional override for the collection name.
+        yes: Skip the confirmation prompt when set.
+    """
+    parsed_config = load_rag_config(config)
+    if not parsed_config.vector_store:
+        raise typer.BadParameter("Config must include a 'vector_store' section.")
+
+    vector_store_config = parsed_config.vector_store
+    if collection is not None:
+        vector_store_config = vector_store_config.model_copy(
+            update={"options": {**vector_store_config.options, "collection_name": collection}}
+        )
+    collection_name = vector_store_config.options.get("collection_name", "default")
+
+    if not yes:
+        typer.confirm(
+            f"Delete collection '{collection_name}' from "
+            f"{vector_store_config.provider}? This cannot be undone.",
+            abort=True,
+        )
+
+    vector_store = build_vector_store(vector_store_config)
+    deleted = vector_store.delete_collection()
+    typer.echo(
+        json.dumps(
+            {
+                "provider": vector_store_config.provider,
+                "collection_name": collection_name,
+                "deleted": deleted,
+            }
+        )
+    )
 
 
 @app.command("ingest")
@@ -269,7 +376,7 @@ def ingest_command(
             "--output-dir",
             file_okay=False,
             help="Optional explicit run directory. Defaults to pipeline.artifact_dir/<run_id>. "
-                 "Required when any stage is skipped (used to load the prior artifact).",
+            "Required when any stage is skipped (used to load the prior artifact).",
         ),
     ] = None,
     tenant_id: Annotated[
@@ -277,7 +384,7 @@ def ingest_command(
         typer.Option(
             "--tenant-id",
             help="Multi-tenant scope tag stamped on every chunk payload. "
-                 "Overrides pipeline.tenant_id from the YAML config.",
+            "Overrides pipeline.tenant_id from the YAML config.",
         ),
     ] = None,
     stage: Annotated[
@@ -285,17 +392,35 @@ def ingest_command(
         typer.Option(
             "--stage",
             help="Run only the listed stages (repeatable: --stage chunk --stage index). "
-                 "Valid: parser, preprocess, chunk, index. Stages execute in canonical "
-                 "order regardless of flag order. Overrides pipeline.stages from the YAML config.",
+            "Valid: parser, preprocess, chunk, index. Stages execute in canonical "
+            "order regardless of flag order. Overrides pipeline.stages from the YAML config.",
         ),
     ] = None,
+    skip_parser: Annotated[
+        bool,
+        typer.Option(
+            "--skip-parser",
+            help="Skip the parser stage; reuse parser artifacts under --output-dir. "
+            "Sugar for `--stage preprocess --stage chunk --stage index`. "
+            "Mutually exclusive with --stage.",
+        ),
+    ] = False,
+    reset_collection: Annotated[
+        bool,
+        typer.Option(
+            "--reset-collection",
+            help="Drop the configured vector-store collection before re-indexing. "
+            "Use for clean re-indexes where appending would mix stale vectors. "
+            "Honoured only when the index stage is active.",
+        ),
+    ] = False,
     strict: Annotated[
         bool,
         typer.Option(
             "--strict/--no-strict",
             help="Fail fast when a per-source preprocess step errors out. "
-                 "When --no-strict (default), errors are collected into the "
-                 "result and the run continues with the remaining docs.",
+            "When --no-strict (default), errors are collected into the "
+            "result and the run continues with the remaining docs.",
         ),
     ] = False,
     pretty: Annotated[bool, typer.Option(help="Pretty-print the pipeline result JSON.")] = False,
@@ -322,8 +447,12 @@ def ingest_command(
         pretty: Whether to pretty-print the JSON result.
     """
     parsed_config = load_rag_config(config)
+    if stage and skip_parser:
+        raise typer.BadParameter("--skip-parser and --stage are mutually exclusive.")
     if stage:
         parsed_config.pipeline.stages = list(stage)
+    elif skip_parser:
+        parsed_config.pipeline.stages = ["preprocess", "chunk", "index"]
     result = run_ingest_pipeline(
         IngestRequest(
             config=parsed_config,
@@ -331,6 +460,7 @@ def ingest_command(
             output_dir=output_dir,
             tenant_id=tenant_id,
             strict=strict,
+            reset_collection=reset_collection,
         )
     )
     if pretty:
@@ -402,22 +532,29 @@ def chunk_prepare_command(
             "--config",
             exists=True,
             dir_okay=False,
-            help="Optional YAML config for chunker strategy and options.",
+            help="Optional YAML config for chunker strategy and enrichment pipeline.",
         ),
     ] = None,
 ) -> None:
     """Build structured retrieval chunks from normalized parser elements.
 
+    When the YAML config has a non-empty ``enrichment.pipeline``, the
+    configured enrichers (e.g. ``table_summary``, ``auto_questions``)
+    run after chunking so the persisted ``chunks.json`` carries the
+    LLM-derived fields. Indexing then becomes a pure embed + upsert.
+
     Args:
         input_path: Path to normalized parser elements JSON.
         output_dir: Optional explicit output directory for chunk artifacts.
-        config: Optional chunker YAML config path.
+        config: Optional chunker + enrichment YAML config path.
     """
     chunker_config = load_chunker_config(config) if config is not None else None
+    enrichment_config = load_enrichment_config(config) if config is not None else None
     result = run_chunk_prepare_pipeline(
         input_path=input_path,
         output_dir=output_dir,
         config=chunker_config,
+        enrichment_config=enrichment_config,
     )
     typer.echo(json.dumps(result.model_dump(mode="json")))
 
@@ -449,7 +586,7 @@ def chunk_review_command(
         output: Output HTML file path.
     """
     chunks, title = load_chunks(input_path)
-    out_path = output or input_path.parent / "review.html"
+    out_path = output or input_path.parent / "chunks_review.html"
     out_path.write_text(generate_chunk_review_html(chunks, title=title), encoding="utf-8")
     typer.echo(f"Wrote {len(chunks)} chunks → {out_path}")
 
@@ -560,7 +697,7 @@ def eval_review_command(
             exists=True,
             dir_okay=False,
             help="Optional chunks.json. When supplied, evidence_chunk_ids in the "
-                 "detail view inline-resolve to chunk heading + content excerpts.",
+            "detail view inline-resolve to chunk heading + content excerpts.",
         ),
     ] = None,
     output: Annotated[
@@ -591,7 +728,7 @@ def eval_review_command(
     """
     items, title = load_dataset(input_path)
     chunks_by_id = load_chunks_index(chunks_path) if chunks_path is not None else None
-    out_path = output or input_path.parent / "dataset_review.html"
+    out_path = output or input_path.parent / "testset_review.html"
     out_path.write_text(
         generate_dataset_review_html(items, title=title, chunks_by_id=chunks_by_id),
         encoding="utf-8",
@@ -629,19 +766,16 @@ def eval_preview_command(
 
     Args:
         input_path: Run dir or any file inside it.
-        output: Output HTML path; defaults to <run-dir>/preview.html.
+        output: Output HTML path; defaults to <run-dir>/eval_preview.html.
     """
     payload = load_run(input_path)
     run_dir = Path(payload["run_dir"])
-    out_path = output or run_dir / "preview.html"
+    out_path = output or run_dir / "eval_preview.html"
     out_path.write_text(
         generate_eval_preview_html(payload, title=run_dir.name),
         encoding="utf-8",
     )
-    typer.echo(
-        f"Wrote {len(payload['per_question'])} questions → {out_path} "
-        f"(open in a browser)"
-    )
+    typer.echo(f"Wrote {len(payload['per_question'])} questions → {out_path} (open in a browser)")
 
 
 @app.command("query")
@@ -827,9 +961,9 @@ def eval_run_command(
         typer.Option(
             "--full-eval",
             help="Run RAGAS LLM-judge metrics (faithfulness, answer_relevancy, "
-                 "context_precision) on top of the deterministic retrieval "
-                 "metrics. Off by default for the fast inner loop; flip on for "
-                 "promotion-grade rows in BENCHMARK.md.",
+            "context_precision) on top of the deterministic retrieval "
+            "metrics. Off by default for the fast inner loop; flip on for "
+            "promotion-grade rows in BENCHMARK.md.",
         ),
     ] = False,
     pretty: Annotated[bool, typer.Option(help="Pretty-print the result JSON.")] = False,

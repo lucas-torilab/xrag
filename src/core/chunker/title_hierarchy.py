@@ -101,9 +101,7 @@ class _ChunkNode:
             paths.append(titles + self.body_indexes)
 
         if include_heading_content:
-            path_titles = (
-                titles + self.title_indexes if 1 <= self.level <= depth else titles
-            )
+            path_titles = titles + self.title_indexes if 1 <= self.level <= depth else titles
             if self.body_indexes and 1 <= self.level <= depth:
                 paths.append(path_titles + self.body_indexes)
             elif not self.children and 1 <= self.level <= depth:
@@ -276,9 +274,7 @@ def _group_records(
         chunk ids follow the original order.
     """
     text_positions = [
-        index
-        for index, record in enumerate(line_records)
-        if record.get("doc_type_kwd") == "text"
+        index for index, record in enumerate(line_records) if record.get("doc_type_kwd") == "text"
     ]
     text_records = [line_records[i] for i in text_positions]
     text_levels = [int(line_records[i]["_level"]) for i in text_positions]
@@ -333,13 +329,10 @@ def _materialize_chunk(
     heading_path = [
         record.get("text", "")
         for record in group
-        if 0 < int(record.get("_level", BODY_LEVEL)) <= heading_cutoff
-        and record.get("text")
+        if 0 < int(record.get("_level", BODY_LEVEL)) <= heading_cutoff and record.get("text")
     ]
     content = "\n".join(record["text"] for record in group if record.get("text")).strip()
-    element_ids = [
-        record["element_id"] for record in group if record.get("element_id")
-    ]
+    element_ids = [record["element_id"] for record in group if record.get("element_id")]
     page_number = _first_page(group)
     return {
         "chunk_id": next_chunk_id(),

@@ -93,9 +93,7 @@ def test_table_and_image_carry_heading_stack() -> None:
             "Cash | 100 | 200",
             "tbl1",
             metadata={
-                "text_as_html": (
-                    "<table><tr><td>Cash</td><td>100</td><td>200</td></tr></table>"
-                )
+                "text_as_html": ("<table><tr><td>Cash</td><td>100</td><td>200</td></tr></table>")
             },
         ),
         _build_element("Image", "Company logo", "img1"),

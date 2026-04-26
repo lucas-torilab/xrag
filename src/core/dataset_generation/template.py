@@ -16,9 +16,7 @@ _PERIOD_PATTERN = re.compile(
     r"|\b\d{4}\b"
 )
 
-_NUMERIC_PATTERN = re.compile(
-    r"^[\$\s]*[\(\-\u2212]?[\d,]+\.?\d*[\)]?\s*$"
-)
+_NUMERIC_PATTERN = re.compile(r"^[\$\s]*[\(\-\u2212]?[\d,]+\.?\d*[\)]?\s*$")
 
 _BALANCE_SHEET_KEYWORDS = {"balance sheet", "financial position"}
 _INCOME_KEYWORDS = {"income", "operations", "earnings", "revenue", "cash flow"}
@@ -158,9 +156,7 @@ def _fallback_headers(header_row: list[str]) -> tuple[list[str], list[int]]:
     return headers[1:], indices[1:]
 
 
-def _find_value_columns(
-    data_rows: list[list[str]], header_col_indices: list[int]
-) -> list[int]:
+def _find_value_columns(data_rows: list[list[str]], header_col_indices: list[int]) -> list[int]:
     """Refine column indices by finding where numeric values actually appear.
 
     For tables with duplicated header columns, the numeric value may be offset
@@ -175,9 +171,7 @@ def _find_value_columns(
         best_col = h_idx
         best_count = 0
         for col in candidates:
-            count = sum(
-                1 for row in data_rows if col < len(row) and _is_numeric(row[col])
-            )
+            count = sum(1 for row in data_rows if col < len(row) and _is_numeric(row[col]))
             if count > best_count:
                 best_count = count
                 best_col = col
@@ -200,8 +194,7 @@ def _is_structural_row(label: str, row: list[str], value_cols: list[int]) -> boo
     if label.endswith(":"):
         return True
     has_any_value = any(
-        col < len(row) and row[col].strip() and _is_numeric(row[col])
-        for col in value_cols
+        col < len(row) and row[col].strip() and _is_numeric(row[col]) for col in value_cols
     )
     return not has_any_value
 
@@ -275,13 +268,15 @@ def _generate_exact_value_questions(
             if not _is_numeric(cell):
                 continue
             answer = _format_answer(cell)
-            questions.append({
-                "question": f"What was {label} {preposition} {period}?",
-                "answer": answer,
-                "answer_type": "numeric",
-                "reasoning_type": "single_hop_table",
-                "difficulty": "easy",
-            })
+            questions.append(
+                {
+                    "question": f"What was {label} {preposition} {period}?",
+                    "answer": answer,
+                    "answer_type": "numeric",
+                    "reasoning_type": "single_hop_table",
+                    "difficulty": "easy",
+                }
+            )
 
     return questions
 
@@ -310,15 +305,15 @@ def _generate_comparison_questions(
                 answer = grid.headers[j]
             else:
                 answer = "They were equal"
-            questions.append({
-                "question": (
-                    f"Was {label} higher in {grid.headers[i]} or {grid.headers[j]}?"
-                ),
-                "answer": answer,
-                "answer_type": "string",
-                "reasoning_type": "table_compare",
-                "difficulty": "easy",
-            })
+            questions.append(
+                {
+                    "question": (f"Was {label} higher in {grid.headers[i]} or {grid.headers[j]}?"),
+                    "answer": answer,
+                    "answer_type": "string",
+                    "reasoning_type": "table_compare",
+                    "difficulty": "easy",
+                }
+            )
 
     return questions
 
@@ -346,16 +341,17 @@ def _generate_delta_questions(
                 answer = f"${delta:,.0f}"
             else:
                 answer = f"$({abs(delta):,.0f})"
-            questions.append({
-                "question": (
-                    f"How much did {label} change from"
-                    f" {grid.headers[i]} to {grid.headers[j]}?"
-                ),
-                "answer": answer,
-                "answer_type": "numeric",
-                "reasoning_type": "table_delta",
-                "difficulty": "medium",
-            })
+            questions.append(
+                {
+                    "question": (
+                        f"How much did {label} change from {grid.headers[i]} to {grid.headers[j]}?"
+                    ),
+                    "answer": answer,
+                    "answer_type": "numeric",
+                    "reasoning_type": "table_delta",
+                    "difficulty": "medium",
+                }
+            )
 
     return questions
 
@@ -374,13 +370,15 @@ def _generate_section_grounding_questions(
     section_name = " > ".join(heading_path)
     label = grid.row_labels[0]
 
-    return [{
-        "question": f"Which section reports {label}?",
-        "answer": section_name,
-        "answer_type": "string",
-        "reasoning_type": "section_grounding",
-        "difficulty": "easy",
-    }]
+    return [
+        {
+            "question": f"Which section reports {label}?",
+            "answer": section_name,
+            "answer_type": "string",
+            "reasoning_type": "section_grounding",
+            "difficulty": "easy",
+        }
+    ]
 
 
 def _validate_examples(
@@ -430,9 +428,7 @@ def _validate_examples(
 class TemplateDatasetGenerator(BaseDatasetGenerator):
     """Deterministic dataset generator using table question templates."""
 
-    def run(
-        self, chunks: list[dict[str, Any]], options: dict[str, Any]
-    ) -> list[dict[str, Any]]:
+    def run(self, chunks: list[dict[str, Any]], options: dict[str, Any]) -> list[dict[str, Any]]:
         """Generate QA items from table chunks using deterministic templates.
 
         Args:
@@ -477,9 +473,7 @@ class TemplateDatasetGenerator(BaseDatasetGenerator):
                 item["chunk_strategy"] = chunk.get("chunk_strategy", "section_table")
                 item["evidence_chunk_ids"] = [chunk["chunk_id"]]
                 item["evidence_element_ids"] = chunk.get("source_element_ids", [])
-                item["page_numbers"] = (
-                    [chunk["page_number"]] if chunk.get("page_number") else []
-                )
+                item["page_numbers"] = [chunk["page_number"]] if chunk.get("page_number") else []
                 item["metadata"] = {
                     "generator_provider": "template",
                     "source_chunk_types": ["table"],

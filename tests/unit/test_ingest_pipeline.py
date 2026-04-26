@@ -99,9 +99,7 @@ def _build_app_config(
         chunker=ProviderConfig(provider="section_table", options={}),
         preprocess=PreprocessConfig(),
         enrichment=EnrichmentConfig(),
-        embedding=ProviderConfig(
-            provider="openai", options={"model": "text-embedding-3-small"}
-        ),
+        embedding=ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"}),
         vector_store=ProviderConfig(
             provider="chroma", options={"collection_name": "test_collection"}
         ),
@@ -211,9 +209,7 @@ def test_run_ingest_pipeline_emits_events_in_order(
     mock_build_vector_store.return_value = MagicMock()
 
     events: list[IngestEvent] = []
-    run_ingest_pipeline(
-        IngestRequest(config=config, on_event=events.append)
-    )
+    run_ingest_pipeline(IngestRequest(config=config, on_event=events.append))
 
     stage_starts = [e.stage for e in events if isinstance(e, StageStarted)]
     stage_completes = [e.stage for e in events if isinstance(e, StageCompleted)]
@@ -262,9 +258,7 @@ def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
             raise RuntimeError("simulated preprocess failure")
         return real_run_preprocess(input_path=input_path, output_dir=output_dir, config=config)
 
-    monkeypatch.setattr(
-        "src.pipelines.ingest.run_parser_preprocess_pipeline", fake_preprocess
-    )
+    monkeypatch.setattr("src.pipelines.ingest.run_parser_preprocess_pipeline", fake_preprocess)
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.side_effect = lambda texts, _: [[0.1] for _ in texts]
@@ -272,9 +266,7 @@ def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
     mock_build_vector_store.return_value = MagicMock()
 
     events: list[IngestEvent] = []
-    result = run_ingest_pipeline(
-        IngestRequest(config=config, on_event=events.append, strict=False)
-    )
+    result = run_ingest_pipeline(IngestRequest(config=config, on_event=events.append, strict=False))
 
     assert len(result.errors) == 1
     assert result.errors[0].doc_id == "doc_b"
@@ -285,9 +277,7 @@ def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
     assert "doc_b" not in result.preprocess
     assert result.chunk.document_count == 1
     # SourceFailed event was emitted
-    assert any(
-        isinstance(e, SourceFailed) and e.doc_id == "doc_b" for e in events
-    )
+    assert any(isinstance(e, SourceFailed) and e.doc_id == "doc_b" for e in events)
 
 
 @patch("src.pipelines.indexing.build_vector_store")
@@ -339,9 +329,7 @@ def test_run_ingest_pipeline_tenant_override_propagates_to_chunks(
     mock_vs = MagicMock()
     mock_build_vector_store.return_value = mock_vs
 
-    run_ingest_pipeline(
-        IngestRequest(config=config, tenant_id="override_tenant")
-    )
+    run_ingest_pipeline(IngestRequest(config=config, tenant_id="override_tenant"))
 
     stored_chunks = mock_vs.add_chunks.call_args[0][0]
     assert stored_chunks
@@ -411,9 +399,7 @@ def test_run_ingest_pipeline_resume_chunk_and_index_only(
     config_resume = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     config_resume.pipeline.stages = ["chunk", "index"]
 
-    second = run_ingest_pipeline(
-        IngestRequest(config=config_resume, output_dir=prior_run_dir)
-    )
+    second = run_ingest_pipeline(IngestRequest(config=config_resume, output_dir=prior_run_dir))
 
     assert second.output_dir == str(prior_run_dir)
     assert second.stages_run == ["chunk", "index"]
@@ -449,9 +435,7 @@ def test_run_ingest_pipeline_resume_index_only(
     config_resume = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     config_resume.pipeline.stages = ["index"]
 
-    result = run_ingest_pipeline(
-        IngestRequest(config=config_resume, output_dir=prior_run_dir)
-    )
+    result = run_ingest_pipeline(IngestRequest(config=config_resume, output_dir=prior_run_dir))
 
     assert result.stages_run == ["index"]
     assert result.parser is None
@@ -507,9 +491,7 @@ def test_run_ingest_pipeline_skipping_fails_on_missing_artifact(tmp_path: Path) 
     empty_run_dir.mkdir()
 
     with pytest.raises(FileNotFoundError, match="preprocess stage skipped"):
-        run_ingest_pipeline(
-            IngestRequest(config=config, output_dir=empty_run_dir)
-        )
+        run_ingest_pipeline(IngestRequest(config=config, output_dir=empty_run_dir))
 
 
 def test_run_ingest_pipeline_rejects_empty_stages(tmp_path: Path) -> None:
@@ -533,16 +515,13 @@ def test_run_ingest_pipeline_normalizes_stage_order(
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
-    with patch("src.pipelines.indexing.build_vector_store"), patch(
-        "src.pipelines.indexing.build_embedding"
-    ) as mock_emb:
-        mock_emb.return_value.embed_texts.side_effect = (
-            lambda texts, _: [[0.1] for _ in texts]
-        )
+    with (
+        patch("src.pipelines.indexing.build_vector_store"),
+        patch("src.pipelines.indexing.build_embedding") as mock_emb,
+    ):
+        mock_emb.return_value.embed_texts.side_effect = lambda texts, _: [[0.1] for _ in texts]
         events: list[IngestEvent] = []
-        result = run_ingest_pipeline(
-            IngestRequest(config=config, on_event=events.append)
-        )
+        result = run_ingest_pipeline(IngestRequest(config=config, on_event=events.append))
 
     assert result.stages_run == ["parser", "preprocess", "chunk", "index"]
     starts = [e.stage for e in events if isinstance(e, StageStarted)]

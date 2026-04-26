@@ -7,9 +7,7 @@ from src.core.generation.base import BaseGenerator
 from src.core.generation.openai import OpenAIGenerator
 
 
-def build_generator(
-    config: ProviderConfig, callbacks: list[Any] | None = None
-) -> BaseGenerator:
+def build_generator(config: ProviderConfig, callbacks: list[Any] | None = None) -> BaseGenerator:
     """Build the configured answer generator implementation.
 
     Args:

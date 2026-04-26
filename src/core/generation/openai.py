@@ -19,14 +19,14 @@ _SYSTEM_PROMPT = (
     "Numeric extraction rules — when the answer is a number from a table:\n"
     "  1. Return the EXACT value as it appears in the source, including "
     "every digit and the original formatting "
-    "(e.g. \"$12,945,449\", not \"$13M\" or \"~$13 million\"). Do NOT "
+    '(e.g. "$12,945,449", not "$13M" or "~$13 million"). Do NOT '
     "round, approximate, or compress to a magnitude word.\n"
     "  2. If multiple cells could match, pick the ONE whose row label "
     "AND column header EXACTLY match the question's metric name and "
-    "period (year, quarter, \"as of\" date). Read the column header "
+    'period (year, quarter, "as of" date). Read the column header '
     "carefully — adjacent columns are usually different periods.\n"
-    "  3. If the table header indicates units like \"in $000s\" or "
-    "\"in thousands\", scale the cell value before answering "
+    '  3. If the table header indicates units like "in $000s" or '
+    '"in thousands", scale the cell value before answering '
     "(e.g. cell shows 1,205 in a $000s table → answer $1,205,000).\n"
     "  4. Preserve the source's currency symbol and sign convention "
     "(parentheses for negatives if used in the source).\n"
@@ -36,7 +36,7 @@ _SYSTEM_PROMPT = (
     "derived from it after careful reading of all retrieved chunks. "
     "Read every chunk before deciding.\n"
     "  - Refuse ONLY if the answer is genuinely absent from every "
-    "chunk. \"It's not in chunk #1\" is not a valid reason if chunk "
+    'chunk. "It\'s not in chunk #1" is not a valid reason if chunk '
     "#3 contains it. When in doubt, attempt to extract.\n"
     "\n"
     "When a calculation is required, show the component values from "
@@ -98,9 +98,7 @@ def _chunks_to_documents(chunks: list[dict[str, Any]]) -> list[Document]:
                 or chunk.get("content", "")
             )
             heading = " > ".join(chunk.get("heading_path") or [])
-            page_content = (
-                f"Section: {heading}\n\n{table_body}" if heading else table_body
-            )
+            page_content = f"Section: {heading}\n\n{table_body}" if heading else table_body
             pre = chunk.get("pre_text") or ""
             post = chunk.get("post_text") or ""
             if pre:
@@ -169,9 +167,7 @@ class OpenAIGenerator(BaseGenerator):
         chain_input = {"context": documents, "question": query}
         answer = self._chain.invoke(chain_input, config=invoke_config)
 
-        chunk_ids = [
-            chunk.get("chunk_id", "") for chunk in context_chunks if chunk.get("chunk_id")
-        ]
+        chunk_ids = [chunk.get("chunk_id", "") for chunk in context_chunks if chunk.get("chunk_id")]
 
         return {
             "answer": answer,

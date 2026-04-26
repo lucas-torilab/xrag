@@ -102,8 +102,7 @@ class RagasEvaluator(BaseEvaluator):
         unknown = [m for m in metric_names if m not in _METRIC_REGISTRY]
         if unknown:
             raise ValueError(
-                f"unknown ragas metrics: {unknown}. "
-                f"Supported: {sorted(_METRIC_REGISTRY)}"
+                f"unknown ragas metrics: {unknown}. Supported: {sorted(_METRIC_REGISTRY)}"
             )
         metrics = [_METRIC_REGISTRY[name] for name in metric_names]
 

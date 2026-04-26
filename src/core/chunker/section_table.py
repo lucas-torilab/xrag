@@ -50,9 +50,7 @@ class SectionTableChunker(BaseChunker):
         section_max_chars = int(
             options.get("section_content_max_chars", settings.section_content_max_chars)
         )
-        neighbor_count = int(
-            options.get("table_neighbor_count", settings.table_neighbor_count)
-        )
+        neighbor_count = int(options.get("table_neighbor_count", settings.table_neighbor_count))
         section_contexts: dict[tuple[str, ...], dict[str, Any]] = {}
         child_chunks: list[dict[str, Any]] = []
         current_heading_path: list[str] = []
@@ -126,9 +124,7 @@ class SectionTableChunker(BaseChunker):
             page_number = _first_page_number(active_text_group)
             parent_chunk_id = register_section(current_heading_path, page_number=page_number)
             element_ids = [str(element.get("element_id", "")) for element in active_text_group]
-            heading_path = (
-                current_heading_path[:] if current_heading_path else ["Document"]
-            )
+            heading_path = current_heading_path[:] if current_heading_path else ["Document"]
             # Split oversized aggregations using a line → sentence → word
             # separator hierarchy. Sub-chunks share parent + element provenance;
             # exact element-to-sub-chunk attribution would need offset tracking.

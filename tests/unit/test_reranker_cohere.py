@@ -19,21 +19,18 @@ def _make_reranker(model: str = "rerank-v3.5", strict: bool = False):
 
 def _fake_response(order: list[tuple[int, float]]):
     """Build a SimpleNamespace matching the Cohere rerank response shape."""
-    return SimpleNamespace(
-        results=[SimpleNamespace(index=i, relevance_score=s) for i, s in order]
-    )
+    return SimpleNamespace(results=[SimpleNamespace(index=i, relevance_score=s) for i, s in order])
 
 
 # ---------------------------------------------------------------------------
 # Score mapping + ordering
 # ---------------------------------------------------------------------------
 
+
 def test_rerank_applies_cohere_scores_and_sorts() -> None:
     """Scores from Cohere override input order; chunks are sorted by rerank_score."""
     reranker, client = _make_reranker()
-    client.rerank.return_value = _fake_response(
-        [(0, 0.1), (1, 0.9), (2, 0.5)]
-    )
+    client.rerank.return_value = _fake_response([(0, 0.1), (1, 0.9), (2, 0.5)])
     chunks = [
         {"chunk_id": "a", "content": "alpha"},
         {"chunk_id": "b", "content": "bravo"},
@@ -57,9 +54,7 @@ def test_rerank_preserves_original_chunk_metadata() -> None:
 def test_rerank_top_k_truncates() -> None:
     """top_k option caps the returned chunk count."""
     reranker, client = _make_reranker()
-    client.rerank.return_value = _fake_response(
-        [(0, 0.3), (1, 0.9), (2, 0.6)]
-    )
+    client.rerank.return_value = _fake_response([(0, 0.3), (1, 0.9), (2, 0.6)])
     chunks = [{"chunk_id": f"c{i}", "content": f"t{i}"} for i in range(3)]
     out = reranker.rerank("q", chunks, {"top_k": 2})
     assert [c["chunk_id"] for c in out] == ["c1", "c2"]
@@ -85,6 +80,7 @@ def test_rerank_prefers_content_with_weight() -> None:
 # Empty input
 # ---------------------------------------------------------------------------
 
+
 def test_rerank_empty_chunks_returns_empty() -> None:
     """No chunks in → no call to Cohere and empty list out."""
     reranker, client = _make_reranker()
@@ -96,6 +92,7 @@ def test_rerank_empty_chunks_returns_empty() -> None:
 # ---------------------------------------------------------------------------
 # API failure: default fallback vs strict raise
 # ---------------------------------------------------------------------------
+
 
 def test_rerank_api_failure_falls_back_to_input_order_by_default() -> None:
     """Non-strict mode: Cohere error → return original chunks truncated to top_k."""
@@ -130,6 +127,7 @@ def test_rerank_api_failure_logs_warning(caplog) -> None:
 # ---------------------------------------------------------------------------
 # API call shape
 # ---------------------------------------------------------------------------
+
 
 def test_rerank_sends_expected_request_shape() -> None:
     """Client.rerank is called with model, query, documents, top_n, return_documents."""

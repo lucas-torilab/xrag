@@ -120,6 +120,13 @@ class IngestRequest(BaseModel):
     settings: Settings | None = None
     on_event: Callable[[IngestEvent], None] | None = None
     strict: bool = False
+    reset_collection: bool = False
+    """Drop the configured vector-store collection before re-indexing.
+
+    Honoured only when the ``index`` stage is active. Use this for clean
+    re-indexes (different chunker / embedding model) where appending to
+    the prior collection would produce a stale-vector mix.
+    """
 
 
 class IngestResult(BaseModel):

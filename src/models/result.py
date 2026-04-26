@@ -83,6 +83,7 @@ class ChunkPrepareResult(BaseModel):
     document_count: int
     chunk_count: int
     chunker_provider: str
+    enrichment_steps: list[str] = Field(default_factory=list)
 
 
 class EvalCreateDatasetResult(BaseModel):
@@ -110,7 +111,6 @@ class IndexingResult(BaseModel):
 
     input_path: str
     chunk_count: int
-    enrichment_steps: list[str] = Field(default_factory=list)
     embedding_provider: str
     vector_store_provider: str
     collection_name: str

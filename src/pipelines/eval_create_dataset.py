@@ -74,16 +74,15 @@ def run_eval_create_dataset_pipeline(
     table_chunks_processed = sum(
         1 for c in chunks if c.get("chunk_type") == "table" and c.get("table_html")
     )
-    category_counts = dict(Counter(
-        ex.get("metadata", {}).get("category", ex.get("reasoning_type", "?"))
-        for ex in examples
-    ))
-    difficulty_counts = dict(Counter(
-        ex.get("difficulty", "?") for ex in examples
-    ))
-    validation_counts = dict(Counter(
-        ex.get("metadata", {}).get("validation_status", "?") for ex in examples
-    ))
+    category_counts = dict(
+        Counter(
+            ex.get("metadata", {}).get("category", ex.get("reasoning_type", "?")) for ex in examples
+        )
+    )
+    difficulty_counts = dict(Counter(ex.get("difficulty", "?") for ex in examples))
+    validation_counts = dict(
+        Counter(ex.get("metadata", {}).get("validation_status", "?") for ex in examples)
+    )
 
     elapsed = time.time() - t0
 
@@ -109,7 +108,6 @@ def run_eval_create_dataset_pipeline(
         difficulty_counts=difficulty_counts,
         validation_counts=validation_counts,
     )
-
 
 
 def _resolve_output_dir(input_path: Path, output_dir: Path | None) -> Path:

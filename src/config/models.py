@@ -117,6 +117,46 @@ class EnrichmentConfig(BaseModel):
     options: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
+class IndexingConfig(BaseModel):
+    """Indexing pipeline behavior — what reaches the vector store.
+
+    Lives in the YAML alongside ``embedding`` / ``vector_store`` so a config
+    file is the single source of truth for "how chunks were indexed". When
+    omitted, defaults apply.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    exclude_parents_from_index: bool = Field(
+        default=True,
+        description=(
+            "Skip parent chunks (those with non-empty child_chunk_ids) when "
+            "embedding and storing to the vector store. Mirrors RAGFlow's "
+            "available_int=0 pattern — parents remain in chunks.json for "
+            "context expansion but do not compete with child chunks in top-k."
+        ),
+    )
+    min_section_body_chars: int = Field(
+        default=30,
+        description=(
+            "Drop section-type leaves whose stripped body is shorter than "
+            "this many characters. These are usually heading-only sections "
+            "(e.g. '10. TAXATION') or parser-misclassified cover-page "
+            "metadata; their text is already in the heading_path of "
+            "downstream content. Set to 0 to disable."
+        ),
+    )
+    merge_continuation_sections: bool = Field(
+        default=True,
+        description=(
+            "Merge sections whose heading ends with '(cont.)' or "
+            "'(continued)' back into the original section's parent. "
+            "Restores logical sections split by page boundaries during "
+            "parsing so family-aware dedup and ranking see one unit."
+        ),
+    )
+
+
 class AppConfig(BaseModel):
     """Full runtime application configuration."""
 
@@ -133,6 +173,7 @@ class AppConfig(BaseModel):
         default_factory=lambda: ProviderConfig(provider="section_table", options={})
     )
     enrichment: EnrichmentConfig = Field(default_factory=EnrichmentConfig)
+    indexing: IndexingConfig = Field(default_factory=IndexingConfig)
     embedding: ProviderConfig | None = None
     vector_store: ProviderConfig | None = None
     retrieval: RetrievalConfig | None = None

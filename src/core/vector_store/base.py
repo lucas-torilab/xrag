@@ -56,3 +56,26 @@ class BaseVectorStore(ABC):
             List of chunk dicts, each with at least ``chunk_id`` and ``content``.
         """
         raise NotImplementedError
+
+    @abstractmethod
+    def delete_collection(self) -> bool:
+        """Delete the configured collection from the backend.
+
+        Args:
+            None.
+
+        Returns:
+            True if the collection existed and was deleted, False if the
+            collection did not exist.
+        """
+        raise NotImplementedError
+
+    def close(self) -> None:
+        """Release any resources held by the store (file locks, sockets).
+
+        Default no-op for in-process providers without persistent
+        handles. Local Qdrant must override to drop its flock so a
+        subsequent client (e.g. an indexer running in the same process
+        right after a reset) can open the same path.
+        """
+        return

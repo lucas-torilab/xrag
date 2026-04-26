@@ -7,6 +7,7 @@ JSX rather than imperative DOM. The bucket-assignment logic mirrors the Python
 fail-case analysis written into the run dir's ``fail_cases.md`` so the page
 stays consistent with the canonical taxonomy in CLAUDE.md.
 """
+
 from __future__ import annotations
 
 import html

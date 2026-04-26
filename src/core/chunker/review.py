@@ -1,4 +1,5 @@
 """Chunk browser: generate a self-contained HTML viewer for chunks.json."""
+
 from __future__ import annotations
 
 import html
@@ -139,6 +140,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-siz
   border-radius:6px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;
   margin-bottom:16px}
 
+.enrich-box{background:#fffbeb;border:1px solid #fde68a;border-radius:6px;
+  padding:10px 12px;font-size:12px;line-height:1.55;color:#78350f;
+  margin-bottom:16px;word-break:break-word}
+.enrich-box ul{padding-left:18px;margin:0}
+.enrich-box li{margin-bottom:3px}
+.enrich-box .kw{display:inline-block;background:#fef3c7;border:1px solid #fde68a;
+  border-radius:3px;padding:1px 6px;margin:2px 4px 2px 0;font-size:11px}
+.section-label.enrich{color:#b45309}
+
 .meta-table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:20px}
 .meta-table td{padding:5px 10px;border:1px solid #e5e7eb;vertical-align:top;
   word-break:break-all}
@@ -272,6 +282,21 @@ function selectChunk(i){
              + (c.post_text ? `<div class="section-label">Post-text</div><div class="pre-post">${esc(c.post_text)}</div>` : '');
   }
 
+  // enrichment fields (LLM-derived, set during chunk prepare)
+  let enrich = '';
+  if(c.summary_kwd && String(c.summary_kwd).trim()){
+    enrich += `<div class="section-label enrich">Summary (LLM)</div>
+      <div class="enrich-box">${esc(c.summary_kwd)}</div>`;
+  }
+  if(Array.isArray(c.question_kwd) && c.question_kwd.length){
+    enrich += `<div class="section-label enrich">Generated questions (LLM)</div>
+      <div class="enrich-box"><ul>${c.question_kwd.map(q=>`<li>${esc(q)}</li>`).join('')}</ul></div>`;
+  }
+  if(Array.isArray(c.important_kwd) && c.important_kwd.length){
+    enrich += `<div class="section-label enrich">Keywords (LLM)</div>
+      <div class="enrich-box">${c.important_kwd.map(k=>`<span class="kw">${esc(k)}</span>`).join('')}</div>`;
+  }
+
   // content
   const contentLabel = c.chunk_type === 'table' ? 'Table text (plain)' : 'Content';
   const contentSection = c.content
@@ -279,7 +304,7 @@ function selectChunk(i){
     : '';
 
   // metadata rows
-  const skipKeys = new Set(['chunk_id','chunk_type','heading_path','content','table_html','pre_text','post_text','source_element_ids']);
+  const skipKeys = new Set(['chunk_id','chunk_type','heading_path','content','table_html','pre_text','post_text','source_element_ids','summary_kwd','question_kwd','important_kwd']);
   const metaRows = Object.entries(c)
     .filter(([k]) => !skipKeys.has(k))
     .map(([k,v]) => {
@@ -301,6 +326,7 @@ function selectChunk(i){
     ${breadcrumb}
     ${tableSection}
     ${prePost}
+    ${enrich}
     ${contentSection}
     <div class="section-label" style="margin-bottom:6px">Metadata</div>
     <table class="meta-table">${metaRows}</table>

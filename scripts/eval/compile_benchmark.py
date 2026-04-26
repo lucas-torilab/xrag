@@ -5,6 +5,7 @@ Usage:
 
 Emits one row per run in the same column layout as docs/BENCHMARK.md.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -64,11 +65,7 @@ def main() -> None:
         + extra_recall_headers
         + " MRR@10 | fa | ar | cp | ctx_chars | ret_p95 | e2e_p95 | Artifacts |"
     )
-    print(
-        "|---|---|---|---|---|---|---|"
-        + extra_recall_sep
-        + "---|---|---|---|---|---|---|---|"
-    )
+    print("|---|---|---|---|---|---|---|" + extra_recall_sep + "---|---|---|---|---|---|---|---|")
 
     def fmt(scores: dict, key: str, prec: int = 2) -> str:
         v = scores.get(key)
@@ -101,8 +98,7 @@ def main() -> None:
             f"{top_k} | {model} | "
             f"{fmt(scores, 'deterministic.recall_at_10', 3)} | "
             + "".join(
-                f"{fmt(scores, f'deterministic.recall_at_{k}', 3)} | "
-                for k in extra_recall_ks
+                f"{fmt(scores, f'deterministic.recall_at_{k}', 3)} | " for k in extra_recall_ks
             )
             + f"{fmt(scores, 'deterministic.mrr_at_10', 3)} | "
             f"{fmt(scores, 'faithfulness', 2)} | "

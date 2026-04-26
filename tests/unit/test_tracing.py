@@ -27,17 +27,13 @@ def test_build_tracer_returns_noop_for_none_provider() -> None:
 
 def test_build_tracer_returns_langsmith() -> None:
     """Return LangSmithTracer for langsmith provider."""
-    tracer = build_tracer(
-        ProviderConfig(provider="langsmith", options={"project": "test"})
-    )
+    tracer = build_tracer(ProviderConfig(provider="langsmith", options={"project": "test"}))
     assert isinstance(tracer, LangSmithTracer)
 
 
 def test_build_tracer_returns_langfuse() -> None:
     """Return LangFuseTracer for langfuse provider."""
-    tracer = build_tracer(
-        ProviderConfig(provider="langfuse", options={"session_name": "test"})
-    )
+    tracer = build_tracer(ProviderConfig(provider="langfuse", options={"session_name": "test"}))
     assert isinstance(tracer, LangFuseTracer)
 
 

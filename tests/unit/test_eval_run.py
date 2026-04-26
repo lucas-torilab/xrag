@@ -316,10 +316,18 @@ def test_recall_at_10_default_only() -> None:
         ground_truth="a",
         evidence_chunk_ids=["c1", "c2", "c3", "c4"],
     )
-    retrieved = (
-        ["x0", "x1", "x2", "x3", "c1", "x4", "x5", "c2", "x6", "x7"]
-        + ["x8", "x9", "x10", "x11", "c3", "x12", "x13", "c4", "x14", "x15"]
-    )
+    retrieved = ["x0", "x1", "x2", "x3", "c1", "x4", "x5", "c2", "x6", "x7"] + [
+        "x8",
+        "x9",
+        "x10",
+        "x11",
+        "c3",
+        "x12",
+        "x13",
+        "c4",
+        "x14",
+        "x15",
+    ]
     metrics = _compute_deterministic_metrics(q, "a", retrieved)
     # @10 captures c1, c2 → 2/4 = 0.5. R@20 not requested → not present.
     assert metrics["recall_at_10"] == 0.5
@@ -334,14 +342,22 @@ def test_recall_at_k_opt_in_list() -> None:
         ground_truth="a",
         evidence_chunk_ids=["c1", "c2", "c3", "c4"],
     )
-    retrieved = (
-        ["x0", "x1", "x2", "x3", "c1", "x4", "x5", "c2", "x6", "x7"]
-        + ["x8", "x9", "x10", "x11", "c3", "x12", "x13", "c4", "x14", "x15"]
-    )
+    retrieved = ["x0", "x1", "x2", "x3", "c1", "x4", "x5", "c2", "x6", "x7"] + [
+        "x8",
+        "x9",
+        "x10",
+        "x11",
+        "c3",
+        "x12",
+        "x13",
+        "c4",
+        "x14",
+        "x15",
+    ]
     metrics = _compute_deterministic_metrics(q, "a", retrieved, recall_ks=[5, 10, 20])
-    assert metrics["recall_at_5"] == 0.25   # c1 only
-    assert metrics["recall_at_10"] == 0.5   # c1, c2
-    assert metrics["recall_at_20"] == 1.0   # all four
+    assert metrics["recall_at_5"] == 0.25  # c1 only
+    assert metrics["recall_at_10"] == 0.5  # c1, c2
+    assert metrics["recall_at_20"] == 1.0  # all four
 
 
 def test_recall_at_20_when_fewer_than_20_retrieved() -> None:
@@ -353,7 +369,10 @@ def test_recall_at_20_when_fewer_than_20_retrieved() -> None:
         evidence_chunk_ids=["c1", "c2"],
     )
     metrics = _compute_deterministic_metrics(
-        q, "a", ["c1", "x1", "x2"], recall_ks=[10, 20]  # only 3 retrieved
+        q,
+        "a",
+        ["c1", "x1", "x2"],
+        recall_ks=[10, 20],  # only 3 retrieved
     )
     assert metrics["recall_at_10"] == 0.5
     assert metrics["recall_at_20"] == 0.5

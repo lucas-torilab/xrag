@@ -83,7 +83,7 @@ echo
 echo "[4/4] chunk review       generating HTML..."
 uv run python -m src.cli chunk review \
   --input "$CHUNKS_JSON" \
-  --output "$F1_DOC_DIR/chunked/review.html"
+  --output "$F1_DOC_DIR/chunked/chunks_review.html"
 
 # ----------------------------------------------------------------------
 # Summary
@@ -117,7 +117,7 @@ for name, p in paths.items():
 print()
 print("Next steps:")
 print("  • Review chunks visually:")
-print(f"      open $F1_DOC_DIR/chunked/review.html")
+print(f"      open $F1_DOC_DIR/chunked/chunks_review.html")
 print("  • Index into the dev qdrant collection (Step 1 acceptance for the real F-1 doc):")
 print("      uv run python -m src.cli indexing \\\\")
 print(f"        --input $CHUNKS_JSON \\\\")

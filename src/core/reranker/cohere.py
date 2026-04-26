@@ -1,4 +1,5 @@
 """Cohere rerank provider (rerank-v3 family)."""
+
 from __future__ import annotations
 
 import logging

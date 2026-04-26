@@ -38,9 +38,7 @@ class AutoKeywordsEnricher(BaseEnricher):
         api_calls = 0
 
         work_items = [
-            (chunk, content)
-            for chunk in chunks
-            if (content := get_chunk_text(chunk).strip())
+            (chunk, content) for chunk in chunks if (content := get_chunk_text(chunk).strip())
         ]
         total_chunks = len(work_items)
         if total_chunks == 0:

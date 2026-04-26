@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
 from src.cli import app
-from src.config.models import ProviderConfig
+from src.config.models import EnrichmentConfig, ProviderConfig
 from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 
 
@@ -332,6 +333,71 @@ def test_section_table_chunker_skips_parenthetical_caption_as_heading(
     section_chunk = next(chunk for chunk in payload if chunk["chunk_type"] == "section")
     all_text = section_chunk["content"] + (table_chunk.get("pre_text") or "")
     assert "Stated in U.S. Dollars" in all_text
+
+
+@patch("src.pipelines.chunk_prepare.run_enrichment_pipeline")
+def test_run_chunk_prepare_pipeline_runs_enrichment_when_configured(
+    mock_run_enrichment: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """Enrichment runs after chunking and the LLM-derived fields land in chunks.json."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "NarrativeText",
+                    "text": "Standalone document text.",
+                    "element_id": "text-1",
+                    "metadata": {"page_number": 1},
+                }
+            ]
+        )
+    )
+
+    def _fake_enrich(chunks, _config):
+        return [{**chunk, "summary_kwd": "fake summary"} for chunk in chunks]
+
+    mock_run_enrichment.side_effect = _fake_enrich
+
+    result = run_chunk_prepare_pipeline(
+        input_path=input_path,
+        enrichment_config=EnrichmentConfig(pipeline=["table_summary"]),
+    )
+
+    assert mock_run_enrichment.call_count == 1
+    assert result.enrichment_steps == ["table_summary"]
+    payload = json.loads(Path(result.chunks_path).read_text())
+    assert all(chunk["summary_kwd"] == "fake summary" for chunk in payload)
+
+
+@patch("src.pipelines.chunk_prepare.run_enrichment_pipeline")
+def test_run_chunk_prepare_pipeline_skips_enrichment_when_pipeline_empty(
+    mock_run_enrichment: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """An empty enrichment.pipeline must not invoke the enricher."""
+    input_path = tmp_path / "elements.json"
+    input_path.write_text(
+        json.dumps(
+            [
+                {
+                    "type": "NarrativeText",
+                    "text": "Standalone document text.",
+                    "element_id": "text-1",
+                    "metadata": {"page_number": 1},
+                }
+            ]
+        )
+    )
+
+    result = run_chunk_prepare_pipeline(
+        input_path=input_path,
+        enrichment_config=EnrichmentConfig(pipeline=[]),
+    )
+
+    mock_run_enrichment.assert_not_called()
+    assert result.enrichment_steps == []
 
 
 def test_section_table_chunker_dedupes_section_body_paragraphs(tmp_path: Path) -> None:

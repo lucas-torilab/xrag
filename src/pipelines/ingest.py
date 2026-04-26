@@ -14,12 +14,14 @@ See ``docs/sub-plans/ingest-module-plan.md``.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any
 
 from src.config.models import IngestStage
 from src.config.settings import get_settings
+from src.core.vector_store.factory import build_vector_store
 from src.models.ingest import (
     IngestEvent,
     IngestRequest,
@@ -38,6 +40,8 @@ from src.pipelines.helpers import resolve_output_dir
 from src.pipelines.indexing import run_indexing_pipeline
 from src.pipelines.parser import run_parser_pipeline
 from src.pipelines.parser_preprocess import run_parser_preprocess_pipeline
+
+logger = logging.getLogger(__name__)
 
 _STAGE_ORDER: tuple[IngestStage, ...] = ("parser", "preprocess", "chunk", "index")
 
@@ -150,9 +154,7 @@ def run_ingest_pipeline(req: IngestRequest) -> IngestResult:
             except Exception as exc:
                 if req.strict:
                     raise
-                errors.append(
-                    SourceError(doc_id=doc_id, stage="preprocess", error=str(exc))
-                )
+                errors.append(SourceError(doc_id=doc_id, stage="preprocess", error=str(exc)))
                 _emit(
                     req,
                     SourceFailed(stage="preprocess", doc_id=doc_id, error=str(exc)),
@@ -185,6 +187,7 @@ def run_ingest_pipeline(req: IngestRequest) -> IngestResult:
             input_path=combined_elements_path,
             output_dir=run_dir / "chunked",
             config=config.chunker,
+            enrichment_config=config.enrichment,
         )
         chunked_path = Path(chunk_result.chunks_path)
         _emit(
@@ -200,14 +203,30 @@ def run_ingest_pipeline(req: IngestRequest) -> IngestResult:
 
     # --- Stage 4: indexing ---------------------------------------------
     if "index" in active:
+        if req.reset_collection:
+            collection_name = (
+                config.vector_store.options.get("collection_name", "default")
+                if config.vector_store
+                else "default"
+            )
+            logger.info(
+                "reset_collection=True: dropping vector-store collection %r before index",
+                collection_name,
+            )
+            store = build_vector_store(config.vector_store)
+            try:
+                store.delete_collection()
+            finally:
+                store.close()
+
         _emit(req, StageStarted(stage="index", run_id=run_id))
         started = time.perf_counter()
         indexing_result = run_indexing_pipeline(
             input_path=chunked_path,
             embedding_config=config.embedding,
             vector_store_config=config.vector_store,
-            enrichment_config=config.enrichment,
             tenant_id=config.pipeline.tenant_id,
+            indexing_config=config.indexing,
             settings=settings,
             on_progress=_build_progress_adapter(req),
         )
@@ -260,13 +279,11 @@ def _validate_for_active_stages(config, active: list[IngestStage], output_dir: P
     if "index" in active:
         if config.embedding is None:
             raise ValueError(
-                "config must include an 'embedding' section when "
-                "'index' is in pipeline.stages"
+                "config must include an 'embedding' section when 'index' is in pipeline.stages"
             )
         if config.vector_store is None:
             raise ValueError(
-                "config must include a 'vector_store' section when "
-                "'index' is in pipeline.stages"
+                "config must include a 'vector_store' section when 'index' is in pipeline.stages"
             )
 
     needs_prior_artifact = (
@@ -324,6 +341,4 @@ def _read_normalized_elements(path: str, doc_id: str) -> list[dict[str, Any]]:
             return payload[doc_id]
         if len(payload) == 1:
             return next(iter(payload.values()))
-    raise ValueError(
-        f"unexpected normalized payload shape at {path}: {type(payload).__name__}"
-    )
+    raise ValueError(f"unexpected normalized payload shape at {path}: {type(payload).__name__}")

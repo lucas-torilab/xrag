@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from src.config.models import ProviderConfig
+from src.config.models import EnrichmentConfig, ProviderConfig
 from src.core.chunker.factory import build_chunker
+from src.core.enrichment.pipeline import run_enrichment_pipeline
 from src.models.result import ChunkPrepareResult
 
 
@@ -13,13 +14,21 @@ def run_chunk_prepare_pipeline(
     input_path: Path,
     output_dir: Path | None = None,
     config: ProviderConfig | None = None,
+    enrichment_config: EnrichmentConfig | None = None,
 ) -> ChunkPrepareResult:
     """Build structured retrieval chunks from normalized parser elements.
+
+    When ``enrichment_config.pipeline`` is non-empty the configured
+    enrichers (e.g. ``table_summary``, ``auto_questions``) run after
+    chunking so the persisted ``chunks.json`` already carries the
+    LLM-derived fields. Indexing then becomes a pure embed + upsert.
 
     Args:
         input_path: Path to normalized elements JSON.
         output_dir: Optional explicit output directory for chunk artifacts.
         config: Optional chunker provider config.
+        enrichment_config: Optional ordered enrichment config. Empty
+            pipeline (default) is a no-op.
 
     Returns:
         Structured chunk preparation result.
@@ -31,6 +40,9 @@ def run_chunk_prepare_pipeline(
     chunker_config = config or ProviderConfig(provider="section_table", options={})
     chunker = build_chunker(chunker_config)
 
+    enrichment_steps: list[str] = []
+    run_enrichment = enrichment_config is not None and bool(enrichment_config.pipeline)
+
     output_payload: dict[str, list[dict[str, Any]]] | list[dict[str, Any]]
     if len(documents) == 1 and documents[0][0] is None:
         chunks = chunker.run(
@@ -38,6 +50,8 @@ def run_chunk_prepare_pipeline(
             elements=documents[0][1],
             options=chunker_config.options,
         )
+        if run_enrichment:
+            chunks = run_enrichment_pipeline(chunks, enrichment_config)
         output_payload = chunks
         chunk_count = len(chunks)
     else:
@@ -45,8 +59,13 @@ def run_chunk_prepare_pipeline(
         chunk_count = 0
         for doc_id, elements in documents:
             chunks = chunker.run(doc_id=doc_id, elements=elements, options=chunker_config.options)
+            if run_enrichment:
+                chunks = run_enrichment_pipeline(chunks, enrichment_config)
             output_payload[doc_id or "document"] = chunks
             chunk_count += len(chunks)
+
+    if run_enrichment:
+        enrichment_steps = list(enrichment_config.pipeline)
 
     chunks_path = resolved_output_dir / "chunks.json"
     chunks_path.write_text(json.dumps(output_payload, indent=2))
@@ -58,6 +77,7 @@ def run_chunk_prepare_pipeline(
         document_count=len(documents),
         chunk_count=chunk_count,
         chunker_provider=chunker_config.provider,
+        enrichment_steps=enrichment_steps,
     )
 
 

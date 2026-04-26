@@ -16,9 +16,7 @@ def test_build_vector_store_raises_on_unsupported_provider() -> None:
 
 def test_build_vector_store_chroma_ephemeral() -> None:
     """Build Chroma vector store in ephemeral mode."""
-    vs = build_vector_store(
-        ProviderConfig(provider="chroma", options={"collection_name": "test"})
-    )
+    vs = build_vector_store(ProviderConfig(provider="chroma", options={"collection_name": "test"}))
     assert isinstance(vs, ChromaVectorStore)
 
 
@@ -216,3 +214,54 @@ def test_qdrant_rejects_unknown_distance() -> None:
             path=":memory:",
             distance="manhalanobis",
         )
+
+
+def test_chroma_delete_collection_returns_true_when_present() -> None:
+    """Chroma delete_collection drops contents and reports True."""
+    vs = ChromaVectorStore(collection_name="test_chroma_delete")
+    vs.add_chunks(
+        [{"chunk_id": "x", "content": "hello"}],
+        [[1.0, 0.0]],
+        {},
+    )
+    assert vs.delete_collection() is True
+    # Re-add must succeed against the freshly recreated empty collection.
+    vs.add_chunks(
+        [{"chunk_id": "y", "content": "world"}],
+        [[1.0, 0.0]],
+        {},
+    )
+    results = vs.query([1.0, 0.0], top_k=10, options={})
+    assert {r["chunk_id"] for r in results} == {"y"}
+
+
+def test_chroma_delete_collection_returns_false_when_absent() -> None:
+    """Chroma delete_collection on a never-stored collection reports False."""
+    vs = ChromaVectorStore(collection_name="test_chroma_delete_missing")
+    # Construction is lazy — the collection has not been materialized yet.
+    assert vs.delete_collection() is False
+
+
+def test_qdrant_delete_collection_returns_true_when_present() -> None:
+    """Qdrant delete_collection drops the collection and reports True."""
+    vs = QdrantVectorStore(collection_name="test_qdrant_delete", path=":memory:")
+    vs.add_chunks(
+        [{"chunk_id": "x", "content": "hello"}],
+        [[1.0, 0.0]],
+        {},
+    )
+    assert vs.delete_collection() is True
+    # Lazy recreation on the next add must work.
+    vs.add_chunks(
+        [{"chunk_id": "y", "content": "world"}],
+        [[1.0, 0.0]],
+        {},
+    )
+    results = vs.query([1.0, 0.0], top_k=10, options={})
+    assert {r["chunk_id"] for r in results} == {"y"}
+
+
+def test_qdrant_delete_collection_returns_false_when_absent() -> None:
+    """Qdrant delete_collection on an unused collection reports False."""
+    vs = QdrantVectorStore(collection_name="test_qdrant_delete_missing", path=":memory:")
+    assert vs.delete_collection() is False

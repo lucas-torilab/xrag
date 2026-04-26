@@ -12,6 +12,7 @@ from src.core.retrieval.hybrid import HybridRetriever, _rrf_fuse, _tokenize
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_chunks(n: int) -> list[dict]:
     return [{"chunk_id": f"c{i}", "content": f"word{i} finance revenue result"} for i in range(n)]
 
@@ -32,6 +33,7 @@ def _make_retriever(chunks: list[dict], vector_results: list[dict] | None = None
 # Factory
 # ---------------------------------------------------------------------------
 
+
 def test_build_retriever_hybrid_returns_instance() -> None:
     """Factory creates a HybridRetriever for provider='hybrid'."""
     retriever = build_retriever(
@@ -46,15 +48,14 @@ def test_build_retriever_simple_unchanged() -> None:
     """Factory still creates SimpleRetriever for provider='simple'."""
     from src.core.retrieval.simple import SimpleRetriever
 
-    r = build_retriever(
-        ProviderConfig(provider="simple", options={}), MagicMock(), MagicMock()
-    )
+    r = build_retriever(ProviderConfig(provider="simple", options={}), MagicMock(), MagicMock())
     assert isinstance(r, SimpleRetriever)
 
 
 # ---------------------------------------------------------------------------
 # RRF fusion
 # ---------------------------------------------------------------------------
+
 
 def test_rrf_fuse_math() -> None:
     """RRF scores are sum of 1/(k + rank + 1) across lists."""
@@ -76,6 +77,7 @@ def test_rrf_fuse_ranks_correctly() -> None:
 # Tokenizer
 # ---------------------------------------------------------------------------
 
+
 def test_tokenize_lowercases_and_splits() -> None:
     assert _tokenize("Hello World") == ["hello", "world"]
 
@@ -88,6 +90,7 @@ def test_tokenize_handles_unicode() -> None:
 # ---------------------------------------------------------------------------
 # Normal retrieval
 # ---------------------------------------------------------------------------
+
 
 def test_retrieve_returns_top_k() -> None:
     """retrieve() returns exactly top_k results."""
@@ -121,6 +124,7 @@ def test_rrf_score_replaces_cosine_score() -> None:
 # BM25 corpus lazy init
 # ---------------------------------------------------------------------------
 
+
 def test_bm25_corpus_built_once() -> None:
     """get_all() is called exactly once across multiple retrieve() calls."""
     chunks = _make_chunks(5)
@@ -142,6 +146,7 @@ def test_vector_candidates_controls_query_top_k() -> None:
 # ---------------------------------------------------------------------------
 # Fallback paths
 # ---------------------------------------------------------------------------
+
 
 def test_empty_corpus_falls_back_to_vector() -> None:
     """Empty collection: returns vector-only results."""
@@ -178,6 +183,7 @@ def test_zero_bm25_hits_falls_back_to_vector() -> None:
 # ---------------------------------------------------------------------------
 # Constructor validation
 # ---------------------------------------------------------------------------
+
 
 def test_invalid_rrf_k_raises() -> None:
     """rrf_k <= 0 raises ValueError at construction time."""

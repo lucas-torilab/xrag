@@ -82,9 +82,7 @@ def test_resolve_top_k_with_explicit_rerank_overrides() -> None:
     cfg = RetrievalConfig(
         provider="hybrid",
         options={"top_k": 5},
-        reranker=ProviderConfig(
-            provider="cohere", options={"candidates": 50, "top_k": 8}
-        ),
+        reranker=ProviderConfig(provider="cohere", options={"candidates": 50, "top_k": 8}),
     )
     assert resolve_retrieve_top_k(cfg) == (50, 8)
 
@@ -111,9 +109,7 @@ def test_run_retrieval_with_reranker_bumps_retriever_top_k() -> None:
     cfg = RetrievalConfig(
         provider="hybrid",
         options={"top_k": 5},
-        reranker=ProviderConfig(
-            provider="cohere", options={"candidates": 30, "top_k": 5}
-        ),
+        reranker=ProviderConfig(provider="cohere", options={"candidates": 30, "top_k": 5}),
     )
     retriever = MagicMock()
     retriever.retrieve.return_value = [{"chunk_id": f"c{i}"} for i in range(30)]

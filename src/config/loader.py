@@ -4,7 +4,13 @@ from pathlib import Path
 
 import yaml
 
-from src.config.models import AppConfig, DatasetGenerationConfig, PreprocessConfig, ProviderConfig
+from src.config.models import (
+    AppConfig,
+    DatasetGenerationConfig,
+    EnrichmentConfig,
+    PreprocessConfig,
+    ProviderConfig,
+)
 
 
 def load_config(path: str | Path) -> AppConfig:
@@ -51,6 +57,27 @@ def load_chunker_config(path: str | Path) -> ProviderConfig:
     if isinstance(data, dict) and "chunker" in data:
         data = data["chunker"] or {}
     return ProviderConfig.model_validate(data)
+
+
+def load_enrichment_config(path: str | Path) -> EnrichmentConfig:
+    """Load and validate the ``enrichment:`` section of a YAML config.
+
+    Returns an empty (no-op) ``EnrichmentConfig`` when the section is
+    absent.
+
+    Args:
+        path: Filesystem path to the YAML config.
+
+    Returns:
+        The validated enrichment config.
+    """
+    config_path = Path(path)
+    data = yaml.safe_load(config_path.read_text()) or {}
+    if isinstance(data, dict) and "enrichment" in data:
+        data = data["enrichment"] or {}
+    else:
+        data = {}
+    return EnrichmentConfig.model_validate(data)
 
 
 def load_rag_config(path: str | Path) -> AppConfig:

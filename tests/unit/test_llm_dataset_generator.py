@@ -2,6 +2,7 @@
 
 All tests mock the ChatOpenAI client — no real API calls.
 """
+
 from __future__ import annotations
 
 import json
@@ -76,33 +77,38 @@ def _build_test_chunks() -> list[dict[str, Any]]:
     """Build a representative set of chunks for testing."""
     return [
         _make_chunk(
-            "test_doc:chunk:1", "section",
+            "test_doc:chunk:1",
+            "section",
             "Revenue for Q4 2024 was $12,345,678 driven by strong demand across all "
             "segments. The North American segment contributed $8,200,000 while the "
             "International segment added the remaining $4,145,678.",
         ),
         _make_chunk(
-            "test_doc:chunk:2", "text",
+            "test_doc:chunk:2",
+            "text",
             "The company operated in 15 countries across 3 continents in fiscal year "
             "2024. Major markets included the United States, Germany, and Japan, which "
             "together accounted for approximately 72% of total revenue.",
         ),
         _make_chunk(
-            "test_doc:chunk:3", "section",
+            "test_doc:chunk:3",
+            "section",
             "Net income reached $2,500,000 in fiscal 2024, representing a 12% increase "
             "over the prior year. The improvement was primarily attributable to higher "
             "gross margins and lower interest expense.",
             heading_path=["INCOME STATEMENT"],
         ),
         _make_chunk(
-            "test_doc:chunk:4", "text",
+            "test_doc:chunk:4",
+            "text",
             "Total employees increased to 5,200 by December 31, 2024, up from 4,800 "
             "at the end of the prior fiscal year. The increase reflected strategic "
             "hiring in the engineering and sales organizations.",
             heading_path=["CORPORATE OVERVIEW"],
         ),
         _make_chunk(
-            "test_doc:chunk:5", "section",
+            "test_doc:chunk:5",
+            "section",
             "Operating expenses were $8,100,000 for the year ended December 31, 2024. "
             "Research and development expenses accounted for $3,200,000 of the total, "
             "while selling and administrative costs were $4,900,000.",
@@ -174,9 +180,7 @@ def _mock_paraphrase_response() -> ParaphraseResponse:
     )
 
 
-def _mock_multi_hop_response(
-    chunk_a_id: str, chunk_b_id: str
-) -> MultiHopResponse:
+def _mock_multi_hop_response(chunk_a_id: str, chunk_b_id: str) -> MultiHopResponse:
     return MultiHopResponse(
         questions=[
             MultiHopQA(
@@ -248,17 +252,12 @@ def test_llm_generator_produces_all_categories(mock_settings: MagicMock) -> None
         if "financial tables" in low:
             return _mock_table_lookup_response("test_doc:chunk:10")
         if "factual questions" in low:
-            valid_ids = [
-                c["chunk_id"] for c in chunks
-                if len(c.get("content", "")) > 100
-            ]
+            valid_ids = [c["chunk_id"] for c in chunks if len(c.get("content", "")) > 100]
             return _mock_direct_lookup_response(valid_ids)
         if "rephrase" in low:
             return _mock_paraphrase_response()
         if "multi-hop" in low:
-            return _mock_multi_hop_response(
-                "test_doc:chunk:1", "test_doc:chunk:3"
-            )
+            return _mock_multi_hop_response("test_doc:chunk:1", "test_doc:chunk:3")
         if "no answer" in low:
             return _mock_no_answer_response()
         return DirectLookupResponse(questions=[])
@@ -269,13 +268,18 @@ def test_llm_generator_produces_all_categories(mock_settings: MagicMock) -> None
     mock_llm.with_structured_output.return_value = mock_structured
     generator._llm = mock_llm
 
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 2,
-        "semantic_paraphrase": 1,
-        "table_lookup": 2,
-        "multi_hop": 1,
-        "no_answer": 1,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 2,
+                "semantic_paraphrase": 1,
+                "table_lookup": 2,
+                "multi_hop": 1,
+                "no_answer": 1,
+            }
+        },
+    )
 
     categories = {ex["metadata"]["category"] for ex in results}
     assert "table_lookup" in categories
@@ -302,13 +306,18 @@ def test_table_lookup_uses_llm(mock_settings: MagicMock) -> None:
     mock_llm.with_structured_output.return_value = mock_structured
     generator._llm = mock_llm
 
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 0,
-        "semantic_paraphrase": 0,
-        "table_lookup": 2,
-        "multi_hop": 0,
-        "no_answer": 0,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 0,
+                "semantic_paraphrase": 0,
+                "table_lookup": 2,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     assert len(results) > 0
     for ex in results:
@@ -337,13 +346,18 @@ def test_paraphrase_copies_evidence(mock_settings: MagicMock) -> None:
     mock_llm.with_structured_output.return_value = mock_structured
     generator._llm = mock_llm
 
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 2,
-        "semantic_paraphrase": 1,
-        "table_lookup": 0,
-        "multi_hop": 0,
-        "no_answer": 0,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 2,
+                "semantic_paraphrase": 1,
+                "table_lookup": 0,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     paraphrases = [r for r in results if r["metadata"]["category"] == "semantic_paraphrase"]
     if paraphrases:
@@ -372,13 +386,18 @@ def test_no_answer_empty_evidence(mock_settings: MagicMock) -> None:
     mock_llm.with_structured_output.return_value = mock_structured
     generator._llm = mock_llm
 
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 0,
-        "semantic_paraphrase": 0,
-        "table_lookup": 0,
-        "multi_hop": 0,
-        "no_answer": 2,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 0,
+                "semantic_paraphrase": 0,
+                "table_lookup": 0,
+                "multi_hop": 0,
+                "no_answer": 2,
+            }
+        },
+    )
 
     na = [r for r in results if r["metadata"]["category"] == "no_answer"]
     assert len(na) > 0
@@ -421,13 +440,18 @@ def test_rejects_hallucinated_chunk_ids(mock_settings: MagicMock) -> None:
     mock_llm.with_structured_output.return_value = mock_structured
     generator._llm = mock_llm
 
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 2,
-        "semantic_paraphrase": 0,
-        "table_lookup": 0,
-        "multi_hop": 0,
-        "no_answer": 0,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 2,
+                "semantic_paraphrase": 0,
+                "table_lookup": 0,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     # The hallucinated chunk_id question should be filtered out
     direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
@@ -451,7 +475,7 @@ def test_rejects_evidence_pointing_at_parent_chunks(
         "chunk_strategy": "section_table",
         "content": "Parent summary " + ("$1,000 revenue " * 30),
         "heading_path": ["1. Section"],
-        "child_chunk_ids": ["test_doc:chunk:2"],   # marks it as a parent
+        "child_chunk_ids": ["test_doc:chunk:2"],  # marks it as a parent
         "source_element_ids": ["e1", "e2"],
     }
     leaf = {
@@ -496,13 +520,18 @@ def test_rejects_evidence_pointing_at_parent_chunks(
     mock_llm.with_structured_output.return_value = mock_structured
     generator._llm = mock_llm
 
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 1,
-        "semantic_paraphrase": 0,
-        "table_lookup": 0,
-        "multi_hop": 0,
-        "no_answer": 0,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 1,
+                "semantic_paraphrase": 0,
+                "table_lookup": 0,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
     assert len(direct) == 0  # parent-pointing evidence rejected
@@ -569,13 +598,18 @@ def test_filters_parent_chunks_before_generation(
     generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
     generator._llm = mock_llm
 
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 1,
-        "semantic_paraphrase": 0,
-        "table_lookup": 0,
-        "multi_hop": 0,
-        "no_answer": 0,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 1,
+                "semantic_paraphrase": 0,
+                "table_lookup": 0,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     # The parent's chunk_id must NOT appear in any prompt sent to the LLM.
     assert all("test_doc:chunk:1" not in p for p in captured_prompts), (
@@ -604,7 +638,7 @@ def test_answer_is_grounded_numeric_rejects_magnitude_rounding() -> None:
     0.5 % tolerance the validator uses."""
     chunk = "Net cash provided by operating activities was $12,945,449 in 2023."
     assert _answer_is_grounded("$13 million", chunk, "numeric") is False
-    assert _answer_is_grounded("$1 million",  chunk, "numeric") is False
+    assert _answer_is_grounded("$1 million", chunk, "numeric") is False
 
 
 def test_answer_is_grounded_numeric_tolerates_minor_formatting() -> None:
@@ -617,9 +651,9 @@ def test_answer_is_grounded_numeric_tolerates_minor_formatting() -> None:
 def test_answer_is_grounded_string_substring() -> None:
     """String answer is grounded iff it appears as a substring of chunk
     (after normalization)."""
-    chunk = "AI Avatar Co., Ltd. (\"AI AVATAR Japan\") was incorporated in Tokyo."
+    chunk = 'AI Avatar Co., Ltd. ("AI AVATAR Japan") was incorporated in Tokyo.'
     assert _answer_is_grounded("AI Avatar Co., Ltd.", chunk, "string") is True
-    assert _answer_is_grounded("Tokyo Japan",          chunk, "string") is False
+    assert _answer_is_grounded("Tokyo Japan", chunk, "string") is False
 
 
 def test_answer_is_grounded_empty_inputs() -> None:
@@ -681,19 +715,24 @@ def test_validator_rejects_ungrounded_numeric_answers(
     generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
     generator._llm = mock_llm
 
-    results = generator.run([chunk], {"distribution": {
-        "direct_lookup": 2, "semantic_paraphrase": 0,
-        "table_lookup": 0, "multi_hop": 0, "no_answer": 0,
-    }})
+    results = generator.run(
+        [chunk],
+        {
+            "distribution": {
+                "direct_lookup": 2,
+                "semantic_paraphrase": 0,
+                "table_lookup": 0,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
     assert len(direct) == 1
     assert direct[0]["answer"] == "$12,945,449"
     # No needs_review status should leak into the output
-    assert all(
-        r["metadata"].get("validation_status") != "needs_review"
-        for r in results
-    )
+    assert all(r["metadata"].get("validation_status") != "needs_review" for r in results)
 
 
 @patch("src.core.dataset_generation.llm.get_settings")
@@ -714,13 +753,18 @@ def test_distribution_from_options(mock_settings: MagicMock) -> None:
     generator._llm = mock_llm
 
     # Only request table_lookup
-    results = generator.run(chunks, {"distribution": {
-        "direct_lookup": 0,
-        "semantic_paraphrase": 0,
-        "table_lookup": 5,
-        "multi_hop": 0,
-        "no_answer": 0,
-    }})
+    results = generator.run(
+        chunks,
+        {
+            "distribution": {
+                "direct_lookup": 0,
+                "semantic_paraphrase": 0,
+                "table_lookup": 5,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     categories = {ex["metadata"]["category"] for ex in results}
     assert categories == {"table_lookup"}
@@ -752,7 +796,7 @@ def test_verbatim_span_overrides_answer(mock_settings: MagicMock) -> None:
     correct_qa = GeneratedQA(
         verbatim_span="$12,345,678",
         question="What was revenue for Q4 2024?",
-        answer="$12.3 million",   # wrong — verbatim_span should override
+        answer="$12.3 million",  # wrong — verbatim_span should override
         answer_type="numeric",
         difficulty="easy",
         evidence_chunk_id="test_doc:chunk:1",
@@ -782,14 +826,22 @@ def test_verbatim_span_overrides_answer(mock_settings: MagicMock) -> None:
     generator = LlmDatasetGenerator(llm_config=_LLM_CONFIG)
     generator._llm = mock_llm
 
-    results = generator.run([chunk], {"distribution": {
-        "direct_lookup": 2, "semantic_paraphrase": 0,
-        "table_lookup": 0, "multi_hop": 0, "no_answer": 0,
-    }})
+    results = generator.run(
+        [chunk],
+        {
+            "distribution": {
+                "direct_lookup": 2,
+                "semantic_paraphrase": 0,
+                "table_lookup": 0,
+                "multi_hop": 0,
+                "no_answer": 0,
+            }
+        },
+    )
 
     direct = [r for r in results if r["metadata"]["category"] == "direct_lookup"]
     assert len(direct) == 1
-    assert direct[0]["answer"] == "$12,345,678"   # verbatim_span, not "$12.3 million"
+    assert direct[0]["answer"] == "$12,345,678"  # verbatim_span, not "$12.3 million"
 
 
 @patch("src.core.dataset_generation.llm.get_settings")

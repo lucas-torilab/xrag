@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.config.models import EnrichmentConfig, ProviderConfig
+from src.config.models import IndexingConfig, ProviderConfig
 from src.pipelines.indexing import run_indexing_pipeline
 
 
@@ -40,7 +40,6 @@ def test_run_indexing_pipeline(
     )
 
     assert result.chunk_count == 2
-    assert result.enrichment_steps == []
     assert result.embedding_provider == "openai"
     assert result.vector_store_provider == "chroma"
     assert result.collection_name == "test_col"
@@ -84,27 +83,27 @@ def test_run_indexing_pipeline_doc_mapped(
     assert result.chunk_count == 2
 
 
-@patch("src.pipelines.indexing.run_enrichment_pipeline")
 @patch("src.pipelines.indexing.build_vector_store")
 @patch("src.pipelines.indexing.build_embedding")
-def test_run_indexing_pipeline_uses_enriched_content(
+def test_run_indexing_pipeline_uses_pre_enriched_content(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
-    mock_run_enrichment_pipeline: MagicMock,
     tmp_path: Path,
 ) -> None:
-    """Embed content_with_weight when enrichment is enabled."""
-    chunks = [{"chunk_id": "c1", "content": "raw content"}]
-    chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    """Indexing embeds ``content_with_weight`` when chunk_prepare wrote it.
 
-    mock_run_enrichment_pipeline.return_value = [
+    Enrichment runs in chunk_prepare now, so indexing reads the field
+    straight off the chunk and never invokes the enrichment pipeline.
+    """
+    chunks = [
         {
             "chunk_id": "c1",
             "content": "raw content",
             "content_with_weight": "enriched retrieval text",
         }
     ]
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(chunks))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1, 0.2]]
@@ -113,17 +112,12 @@ def test_run_indexing_pipeline_uses_enriched_content(
     mock_vs = MagicMock()
     mock_build_vector_store.return_value = mock_vs
 
-    result = run_indexing_pipeline(
+    run_indexing_pipeline(
         input_path=chunks_path,
         embedding_config=ProviderConfig(provider="openai", options={}),
         vector_store_config=ProviderConfig(provider="chroma", options={}),
-        enrichment_config=EnrichmentConfig(
-            pipeline=["table_context"],
-            options={"table_context": {"table_context_size": 64}},
-        ),
     )
 
-    assert result.enrichment_steps == ["table_context"]
     mock_embedding.embed_texts.assert_called_once_with(["enriched retrieval text"], {})
 
 
@@ -133,14 +127,9 @@ def test_run_indexing_pipeline_skips_parents_when_enabled(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
-    """With EXCLUDE_PARENTS_FROM_INDEX=true, chunks with child_chunk_ids are skipped."""
-    from src.config import settings as settings_module
-
-    monkeypatch.setenv("EXCLUDE_PARENTS_FROM_INDEX", "true")
-    settings_module.get_settings.cache_clear()  # reload with env override
-
+    """With IndexingConfig.exclude_parents_from_index=True, chunks with
+    child_chunk_ids are skipped."""
     chunks = [
         {"chunk_id": "p1", "content": "Section heading", "child_chunk_ids": ["c1"]},
         {"chunk_id": "c1", "content": "Revenue was $10M"},
@@ -154,18 +143,16 @@ def test_run_indexing_pipeline_skips_parents_when_enabled(
     mock_build_embedding.return_value = mock_embedding
     mock_build_vector_store.return_value = MagicMock()
 
-    try:
-        result = run_indexing_pipeline(
-            input_path=chunks_path,
-            embedding_config=ProviderConfig(provider="openai", options={}),
-            vector_store_config=ProviderConfig(provider="chroma", options={}),
-        )
+    result = run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={}),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+        indexing_config=IndexingConfig(exclude_parents_from_index=True),
+    )
 
-        assert result.chunk_count == 2  # parent excluded
-        embed_args = mock_embedding.embed_texts.call_args[0][0]
-        assert embed_args == ["Revenue was $10M", "Expenses were $5M"]
-    finally:
-        settings_module.get_settings.cache_clear()
+    assert result.chunk_count == 2  # parent excluded
+    embed_args = mock_embedding.embed_texts.call_args[0][0]
+    assert embed_args == ["Revenue was $10M", "Expenses were $5M"]
 
 
 @patch("src.pipelines.indexing.build_vector_store")
@@ -201,18 +188,13 @@ def test_run_indexing_pipeline_excludes_parents_by_default(
 
 @patch("src.pipelines.indexing.build_vector_store")
 @patch("src.pipelines.indexing.build_embedding")
-def test_run_indexing_pipeline_includes_parents_when_env_false(
+def test_run_indexing_pipeline_includes_parents_when_config_false(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
-    """Opt-out path: EXCLUDE_PARENTS_FROM_INDEX=false re-includes parents."""
-    from src.config import settings as settings_module
-
-    monkeypatch.setenv("EXCLUDE_PARENTS_FROM_INDEX", "false")
-    settings_module.get_settings.cache_clear()
-
+    """Opt-out path: IndexingConfig.exclude_parents_from_index=False
+    re-includes parents."""
     chunks = [
         {"chunk_id": "p1", "content": "Parent summary", "child_chunk_ids": ["c1"]},
         {"chunk_id": "c1", "content": "Child content"},
@@ -225,17 +207,136 @@ def test_run_indexing_pipeline_includes_parents_when_env_false(
     mock_build_embedding.return_value = mock_embedding
     mock_build_vector_store.return_value = MagicMock()
 
-    try:
-        result = run_indexing_pipeline(
-            input_path=chunks_path,
-            embedding_config=ProviderConfig(provider="openai", options={}),
-            vector_store_config=ProviderConfig(provider="chroma", options={}),
-        )
-        assert result.chunk_count == 2  # parent included again
-        embed_args = mock_embedding.embed_texts.call_args[0][0]
-        assert embed_args == ["Parent summary", "Child content"]
-    finally:
-        settings_module.get_settings.cache_clear()
+    result = run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={}),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+        indexing_config=IndexingConfig(exclude_parents_from_index=False),
+    )
+    assert result.chunk_count == 2  # parent included again
+    embed_args = mock_embedding.embed_texts.call_args[0][0]
+    assert embed_args == ["Parent summary", "Child content"]
+
+
+@patch("src.pipelines.indexing.build_vector_store")
+@patch("src.pipelines.indexing.build_embedding")
+def test_run_indexing_pipeline_drops_short_section_leaves(
+    mock_build_embedding: MagicMock,
+    mock_build_vector_store: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """Section-type leaves shorter than min_section_body_chars are dropped.
+    Heading-only ('10. TAXATION') and parser-misclassified cover-page lines
+    ('Registration No. 333-') are noise — their text is already in the
+    heading_path of meaningful downstream content."""
+    chunks = [
+        {"chunk_id": "h1", "chunk_type": "section", "content": "10. TAXATION"},
+        {"chunk_id": "h2", "chunk_type": "section", "content": "Registration No. 333-"},
+        {
+            "chunk_id": "t1",
+            "chunk_type": "text",
+            "content": "Income tax for FY2024 was $2,500,000 across both jurisdictions.",
+        },
+        {
+            "chunk_id": "tiny_text",
+            "chunk_type": "text",
+            "content": "Hi",
+        },  # NOT dropped — only sections are short-filtered
+    ]
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(chunks))
+
+    mock_embedding = MagicMock()
+    mock_embedding.embed_texts.return_value = [[0.1], [0.2]]
+    mock_build_embedding.return_value = mock_embedding
+    mock_build_vector_store.return_value = MagicMock()
+
+    result = run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={}),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+        indexing_config=IndexingConfig(min_section_body_chars=30),
+    )
+
+    assert result.chunk_count == 2  # h1, h2 dropped; t1 + tiny_text kept
+    embed_args = mock_embedding.embed_texts.call_args[0][0]
+    assert "Income tax for FY2024" in embed_args[0]
+    assert embed_args[1] == "Hi"
+
+
+@patch("src.pipelines.indexing.build_vector_store")
+@patch("src.pipelines.indexing.build_embedding")
+def test_run_indexing_pipeline_merges_continuation_sections(
+    mock_build_embedding: MagicMock,
+    mock_build_vector_store: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """Sections suffixed with '(cont.)' or '(continued)' get their
+    children re-parented onto the original section, and the duplicate
+    parent is dropped."""
+    chunks = [
+        {
+            "chunk_id": "p1",
+            "chunk_type": "section",
+            "content": "1. ORGANIZATION ........................................",
+            "heading_path": ["1. ORGANIZATION"],
+            "child_chunk_ids": ["c1", "c2"],
+        },
+        {
+            "chunk_id": "c1",
+            "chunk_type": "text",
+            "content": "Founded in 2018, headquartered in Tokyo, Japan and Singapore.",
+            "parent_chunk_id": "p1",
+        },
+        {
+            "chunk_id": "c2",
+            "chunk_type": "text",
+            "content": "The Company operates through three primary subsidiaries worldwide.",
+            "parent_chunk_id": "p1",
+        },
+        {
+            "chunk_id": "p2",
+            "chunk_type": "section",
+            "content": "1. ORGANIZATION (cont.) ..................................",
+            "heading_path": ["1. ORGANIZATION (cont.)"],
+            "child_chunk_ids": ["c3"],
+        },
+        {
+            "chunk_id": "c3",
+            "chunk_type": "text",
+            "content": "Additional subsidiaries acquired during 2023 fiscal year ended.",
+            "parent_chunk_id": "p2",
+        },
+    ]
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(chunks))
+
+    mock_embedding = MagicMock()
+    mock_embedding.embed_texts.return_value = [[0.1], [0.2], [0.3]]
+    mock_build_embedding.return_value = mock_embedding
+
+    captured_chunks = {}
+
+    def capture(chunks, embeddings, options):
+        captured_chunks["all"] = list(chunks)
+
+    mock_vs = MagicMock()
+    mock_vs.add_chunks.side_effect = capture
+    mock_build_vector_store.return_value = mock_vs
+
+    result = run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={}),
+        vector_store_config=ProviderConfig(provider="chroma", options={}),
+        indexing_config=IndexingConfig(merge_continuation_sections=True),
+    )
+
+    # All 3 leaves are kept (parent + cont parent dropped by parent-exclusion)
+    assert result.chunk_count == 3
+    indexed = captured_chunks["all"]
+    by_id = {c["chunk_id"]: c for c in indexed}
+    # c3 was re-parented from p2 onto p1
+    assert by_id["c3"]["parent_chunk_id"] == "p1"
 
 
 @patch("src.pipelines.indexing.build_vector_store")
@@ -389,9 +490,7 @@ def test_run_indexing_pipeline_stamps_embedding_model(
     )
 
     stored_chunks = mock_vs.add_chunks.call_args[0][0]
-    assert all(
-        chunk["embedding_model"] == "text-embedding-3-small" for chunk in stored_chunks
-    )
+    assert all(chunk["embedding_model"] == "text-embedding-3-small" for chunk in stored_chunks)
 
 
 @patch("src.pipelines.indexing.build_vector_store")

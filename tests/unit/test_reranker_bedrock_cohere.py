@@ -38,6 +38,7 @@ def _fake_response(order: list[tuple[int, float]]):
 # resolve_model_arn
 # ---------------------------------------------------------------------------
 
+
 def test_resolve_model_arn_expands_bare_id() -> None:
     from src.core.reranker.bedrock_cohere import resolve_model_arn
 
@@ -63,6 +64,7 @@ def test_resolve_model_arn_requires_region_for_bare_id() -> None:
 # Client construction
 # ---------------------------------------------------------------------------
 
+
 def test_client_built_with_explicit_credentials() -> None:
     """Explicit key + secret are passed through to boto3.client."""
     _, _, mock_boto3_client = _make_reranker()
@@ -83,9 +85,7 @@ def test_client_includes_session_token_when_provided() -> None:
 
 def test_client_omits_credentials_when_unset() -> None:
     """When no explicit keys are passed, boto3 default credential chain is used."""
-    _, _, mock_boto3_client = _make_reranker(
-        aws_access_key_id=None, aws_secret_access_key=None
-    )
+    _, _, mock_boto3_client = _make_reranker(aws_access_key_id=None, aws_secret_access_key=None)
     _, kwargs = mock_boto3_client.call_args
     assert "aws_access_key_id" not in kwargs
     assert "aws_secret_access_key" not in kwargs
@@ -94,6 +94,7 @@ def test_client_omits_credentials_when_unset() -> None:
 # ---------------------------------------------------------------------------
 # Request shape
 # ---------------------------------------------------------------------------
+
 
 def test_rerank_sends_expected_request_shape() -> None:
     """queries/sources/rerankingConfiguration match the Bedrock rerank API."""
@@ -125,14 +126,13 @@ def test_rerank_prefers_content_with_weight() -> None:
     chunks = [{"chunk_id": "a", "content": "raw", "content_with_weight": "weighted"}]
     reranker.rerank("q", chunks, {})
     _, kwargs = client.rerank.call_args
-    assert kwargs["sources"][0]["inlineDocumentSource"]["textDocument"]["text"] == (
-        "weighted"
-    )
+    assert kwargs["sources"][0]["inlineDocumentSource"]["textDocument"]["text"] == ("weighted")
 
 
 # ---------------------------------------------------------------------------
 # Score mapping + ordering
 # ---------------------------------------------------------------------------
+
 
 def test_rerank_applies_scores_and_sorts() -> None:
     reranker, client, _ = _make_reranker()
@@ -167,6 +167,7 @@ def test_rerank_preserves_chunk_metadata() -> None:
 # ---------------------------------------------------------------------------
 # Empty input + failure policy
 # ---------------------------------------------------------------------------
+
 
 def test_rerank_empty_chunks_returns_empty() -> None:
     reranker, client, _ = _make_reranker()

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Batch-render preview.html for every eval run under experiments/eval/.
+# Batch-render eval_preview.html for every eval run under experiments/eval/.
 #
-# Idempotent: skips runs that already have preview.html. Pass --force / -f
+# Idempotent: skips runs that already have eval_preview.html. Pass --force / -f
 # to re-render all. Skips incomplete runs (those missing per_question.jsonl).
 #
 # Usage:
@@ -48,7 +48,7 @@ for run_dir in "$experiments_dir"/*/; do
         continue
     fi
 
-    if [[ -f "${run_dir}preview.html" && "$force" != "true" ]]; then
+    if [[ -f "${run_dir}eval_preview.html" && "$force" != "true" ]]; then
         skipped=$((skipped + 1))
         continue
     fi
@@ -58,4 +58,4 @@ for run_dir in "$experiments_dir"/*/; do
 done
 
 echo ""
-echo "Done. ${rendered} rendered · ${skipped} already had preview.html · ${incomplete} incomplete · ${total} total."
+echo "Done. ${rendered} rendered · ${skipped} already had eval_preview.html · ${incomplete} incomplete · ${total} total."

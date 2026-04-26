@@ -1,4 +1,5 @@
 """Hybrid retriever: BM25 + dense vector with Reciprocal Rank Fusion."""
+
 from __future__ import annotations
 
 import re
@@ -165,9 +166,9 @@ class HybridRetriever(BaseRetriever):
         query_tokens = _tokenize(query)
         bm25_scores = self._bm25.get_scores(query_tokens)
 
-        top_indices = sorted(
-            range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True
-        )[:bm25_n]
+        top_indices = sorted(range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True)[
+            :bm25_n
+        ]
 
         # Fall back to vector-only when no keyword overlap
         if all(bm25_scores[i] == 0.0 for i in top_indices):

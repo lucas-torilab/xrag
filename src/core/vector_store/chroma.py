@@ -9,7 +9,14 @@ from src.core.vector_store.base import BaseVectorStore
 
 
 class ChromaVectorStore(BaseVectorStore):
-    """ChromaDB vector store provider."""
+    """ChromaDB vector store provider.
+
+    Collection creation is lazy: ``__init__`` only opens the client.
+    ``add_chunks`` / ``query`` / ``get_all`` materialize the collection
+    on first use via ``get_or_create_collection``. This keeps
+    ``delete_collection`` honest — instantiating the store to delete
+    a collection does not first re-create it.
+    """
 
     def __init__(
         self,
@@ -20,10 +27,17 @@ class ChromaVectorStore(BaseVectorStore):
             self._client = chromadb.PersistentClient(path=persist_directory)
         else:
             self._client = chromadb.EphemeralClient()
-        self._collection = self._client.get_or_create_collection(
-            name=collection_name,
-            metadata={"hnsw:space": "cosine"},
-        )
+        self._collection_name = collection_name
+        self._collection: chromadb.Collection | None = None
+
+    def _get_collection(self) -> chromadb.Collection:
+        """Return the underlying Chroma collection, creating it on first use."""
+        if self._collection is None:
+            self._collection = self._client.get_or_create_collection(
+                name=self._collection_name,
+                metadata={"hnsw:space": "cosine"},
+            )
+        return self._collection
 
     def add_chunks(
         self,
@@ -47,7 +61,7 @@ class ChromaVectorStore(BaseVectorStore):
         metadatas = [m if m else None for m in metadatas_raw]
         has_any_metadata = any(m is not None for m in metadatas)
 
-        self._collection.upsert(
+        self._get_collection().upsert(
             ids=ids,
             embeddings=embeddings,
             documents=documents,
@@ -71,7 +85,7 @@ class ChromaVectorStore(BaseVectorStore):
         Returns:
             Chunk dicts with ``score``, ``chunk_id``, ``content``, and metadata fields.
         """
-        results = self._collection.query(
+        results = self._get_collection().query(
             query_embeddings=[query_embedding],
             n_results=top_k,
             include=["documents", "metadatas", "distances"],
@@ -99,7 +113,7 @@ class ChromaVectorStore(BaseVectorStore):
         Returns:
             List of chunk dicts with ``chunk_id``, ``content``, and metadata fields.
         """
-        results = self._collection.get(include=["documents", "metadatas"])
+        results = self._get_collection().get(include=["documents", "metadatas"])
         chunks: list[dict[str, Any]] = []
         for i, chunk_id in enumerate(results["ids"]):
             chunk: dict[str, Any] = {
@@ -111,6 +125,25 @@ class ChromaVectorStore(BaseVectorStore):
                 chunk.update(metadata)
             chunks.append(chunk)
         return chunks
+
+    def delete_collection(self) -> bool:
+        """Delete the configured collection from ChromaDB.
+
+        A subsequent ``add_chunks`` / ``query`` call will lazily
+        recreate the collection via ``get_or_create_collection``.
+
+        Args:
+            None.
+
+        Returns:
+            True if the collection existed and was deleted, False otherwise.
+        """
+        existing = {c.name for c in self._client.list_collections()}
+        if self._collection_name not in existing:
+            return False
+        self._client.delete_collection(name=self._collection_name)
+        self._collection = None
+        return True
 
 
 def _extract_metadata(chunk: dict[str, Any]) -> dict[str, str | int | float | bool]:

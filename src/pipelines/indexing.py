@@ -8,11 +8,10 @@ from typing import Any
 
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
-from src.config.models import EnrichmentConfig, ProviderConfig
+from src.config.models import IndexingConfig, ProviderConfig
 from src.config.settings import Settings, get_settings
 from src.core.embedding.base import BaseEmbedding
 from src.core.embedding.factory import build_embedding
-from src.core.enrichment.pipeline import run_enrichment_pipeline
 from src.core.vector_store.base import BaseVectorStore
 from src.core.vector_store.factory import build_vector_store
 from src.models.result import IndexingResult
@@ -34,6 +33,75 @@ def _is_parent(chunk: dict[str, Any]) -> bool:
     """
     child_ids = chunk.get("child_chunk_ids")
     return isinstance(child_ids, list) and len(child_ids) > 0
+
+
+_CONT_SUFFIXES = (" (cont.)", " (continued)")
+
+
+def _strip_continuation_suffix(heading: str) -> str | None:
+    """Return the base heading if ``heading`` ends with a continuation marker."""
+    h = (heading or "").rstrip()
+    for suffix in _CONT_SUFFIXES:
+        if h.endswith(suffix):
+            return h[: -len(suffix)].rstrip()
+    return None
+
+
+def _merge_continuation_sections(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge ``X (cont.)`` section parents back into the prior ``X`` parent.
+
+    The parser splits sections at page boundaries and the chunker emits each
+    half as its own section. The continuation half has the same logical
+    heading suffixed by ``(cont.)`` or ``(continued)``. Here we re-parent the
+    continuation's children to the original section and drop the duplicate
+    parent so family-aware dedup and ranking treat them as one unit.
+    """
+    by_id = {c.get("chunk_id"): c for c in chunks if c.get("chunk_id")}
+    seen_originals: dict[str, dict[str, Any]] = {}
+    drop_ids: set[str] = set()
+
+    for c in chunks:
+        if c.get("chunk_type") != "section":
+            continue
+        heading = (c.get("heading_path") or [""])[-1] if c.get("heading_path") else ""
+        base = _strip_continuation_suffix(heading)
+        if base is not None and base in seen_originals:
+            original = seen_originals[base]
+            for child_id in c.get("child_chunk_ids") or []:
+                child = by_id.get(child_id)
+                if child is None:
+                    continue
+                child["parent_chunk_id"] = original["chunk_id"]
+                original.setdefault("child_chunk_ids", []).append(child_id)
+            drop_ids.add(c["chunk_id"])
+        elif base is None:
+            # Only register canonical (non-cont) sections as merge targets.
+            seen_originals[heading] = c
+
+    if not drop_ids:
+        return chunks
+    return [c for c in chunks if c.get("chunk_id") not in drop_ids]
+
+
+def _is_indexable_leaf(chunk: dict[str, Any], cfg: IndexingConfig) -> bool:
+    """Decide whether a chunk should reach the vector store.
+
+    Two filters layered on top of ``flatten_chunks``:
+      1. ``exclude_parents_from_index`` — skip parents (see ``_is_parent``).
+      2. ``min_section_body_chars`` — skip section-type leaves whose body
+         is shorter than the threshold. These are typically heading-only
+         sections (``"10. TAXATION"``) or parser-misclassified cover-page
+         lines (addresses, dates, registration numbers); their text is
+         already in the heading_path of meaningful downstream chunks, so
+         indexing them just pollutes top-k with near-empty points.
+    """
+    if cfg.exclude_parents_from_index and _is_parent(chunk):
+        return False
+    if cfg.min_section_body_chars > 0 and chunk.get("chunk_type") == "section":
+        body = (chunk.get("content") or "").strip()
+        if len(body) < cfg.min_section_body_chars:
+            return False
+    return True
 
 
 def _build_embed_text(chunk: dict[str, Any]) -> str:
@@ -85,18 +153,23 @@ def run_indexing_pipeline(
     input_path: Path,
     embedding_config: ProviderConfig,
     vector_store_config: ProviderConfig,
-    enrichment_config: EnrichmentConfig | None = None,
     tenant_id: str = "default",
+    indexing_config: IndexingConfig | None = None,
     settings: Settings | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> IndexingResult:
     """Embed and index chunks into a vector store.
 
+    Enrichment fields (``summary_kwd``, ``question_kwd`` etc.) are
+    expected to already be present on chunks — they are produced by
+    ``run_chunk_prepare_pipeline`` when ``enrichment.pipeline`` is set.
+    Indexing reads them via ``_build_embed_text`` but does not generate
+    them.
+
     Args:
         input_path: Path to chunks.json from a chunk prepare run.
         embedding_config: Embedding provider config.
         vector_store_config: Vector store provider config.
-        enrichment_config: Optional ordered enrichment config.
         tenant_id: Multi-tenant scope tag stamped on every chunk's
             payload. Retrieval filters on this; default ``"default"``
             for single-tenant setups.
@@ -115,23 +188,33 @@ def run_indexing_pipeline(
     """
     payload = json.loads(input_path.read_text())
     chunks = flatten_chunks(payload)
-    if enrichment_config is not None and enrichment_config.pipeline:
-        chunks = run_enrichment_pipeline(chunks, enrichment_config)
 
     resolved_settings = settings or get_settings()
+    cfg = indexing_config or IndexingConfig()
 
-    # Exclude parent chunks from the vector store — RAGFlow's available_int=0
-    # pattern. Parents remain in the chunks.json artifact for context expansion.
-    if resolved_settings.exclude_parents_from_index:
-        chunks_for_vector = [c for c in chunks if not _is_parent(c)]
-        skipped = len(chunks) - len(chunks_for_vector)
-        if skipped:
+    # Step A: merge `(cont.)` sections back into the original section's
+    # parent so logical sections split by page boundaries become one unit
+    # before parent exclusion runs.
+    if cfg.merge_continuation_sections:
+        before = len(chunks)
+        chunks = _merge_continuation_sections(chunks)
+        merged_dropped = before - len(chunks)
+        if merged_dropped:
             logger.info(
-                "Excluding %d parent chunks from index (%d → %d)",
-                skipped, len(chunks), len(chunks_for_vector),
+                "Merged %d (cont.) section parents into originals",
+                merged_dropped,
             )
-    else:
-        chunks_for_vector = chunks
+
+    # Step B: filter to indexable leaves (parents + tiny header sections out).
+    chunks_for_vector = [c for c in chunks if _is_indexable_leaf(c, cfg)]
+    skipped = len(chunks) - len(chunks_for_vector)
+    if skipped:
+        logger.info(
+            "Excluding %d non-indexable chunks (parents + tiny headers): %d → %d",
+            skipped,
+            len(chunks),
+            len(chunks_for_vector),
+        )
 
     embedding = build_embedding(embedding_config)
     vector_store = build_vector_store(vector_store_config)
@@ -139,9 +222,7 @@ def run_indexing_pipeline(
     # Tag each persisted chunk with the embedding model used, so a later
     # retrieval run can detect index/query model drift and refuse to serve
     # stale vectors. See MVP 3 Gap 2b.
-    model_tag = str(
-        embedding_config.options.get("model") or embedding_config.provider
-    )
+    model_tag = str(embedding_config.options.get("model") or embedding_config.provider)
     for chunk in chunks_for_vector:
         chunk["embedding_model"] = model_tag
         chunk["tenant_id"] = tenant_id
@@ -160,9 +241,7 @@ def run_indexing_pipeline(
             TimeElapsedColumn(),
         ) as progress:
             embed_task = progress.add_task("Embedding chunks", total=len(texts))
-            store_task = progress.add_task(
-                "Storing chunks", total=len(chunks_for_vector)
-            )
+            store_task = progress.add_task("Storing chunks", total=len(chunks_for_vector))
             embeddings = _embed_in_batches(
                 embedding,
                 texts,
@@ -200,7 +279,6 @@ def run_indexing_pipeline(
     return IndexingResult(
         input_path=str(input_path),
         chunk_count=len(chunks_for_vector),
-        enrichment_steps=list(enrichment_config.pipeline) if enrichment_config is not None else [],
         embedding_provider=embedding_config.provider,
         vector_store_provider=vector_store_config.provider,
         collection_name=collection_name,

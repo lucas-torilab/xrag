@@ -139,9 +139,7 @@ def test_template_generator_respects_max_questions_per_chunk() -> None:
     table = _build_table_chunk()
     generator = TemplateDatasetGenerator()
 
-    examples = generator.run(
-        chunks=[section, table], options={"max_questions_per_chunk": 1}
-    )
+    examples = generator.run(chunks=[section, table], options={"max_questions_per_chunk": 1})
 
     assert len(examples) == 1
 
@@ -250,9 +248,7 @@ def test_cli_command_produces_output(tmp_path: Path) -> None:
     chunks_path = _build_chunks_json(tmp_path)
     runner = CliRunner()
 
-    command_result = runner.invoke(
-        app, ["eval", "create-dataset", "--input", str(chunks_path)]
-    )
+    command_result = runner.invoke(app, ["eval", "create-dataset", "--input", str(chunks_path)])
 
     assert command_result.exit_code == 0
     payload = json.loads(command_result.stdout)
@@ -265,10 +261,7 @@ def test_cli_command_accepts_config(tmp_path: Path) -> None:
     chunks_path = _build_chunks_json(tmp_path)
     config_path = tmp_path / "eval.yml"
     config_path.write_text(
-        "dataset_generation:\n"
-        "  provider: template\n"
-        "  options:\n"
-        "    max_questions_per_chunk: 1\n"
+        "dataset_generation:\n  provider: template\n  options:\n    max_questions_per_chunk: 1\n"
     )
     runner = CliRunner()
 
