@@ -1,0 +1,23 @@
+pipeline:
+  name: parse-pj-doc-local
+  mode: parser_only
+  # artifact_dir: data/dev/ir_document/parser_outputs   # override with --output-dir
+
+sources:
+  - path: "data/raw/ir_document/Pj_AVATAR_F_page_260205.docx"
+    doc_id: pj-doc
+
+parser:
+  provider: unstructured_local
+  options:
+    strategy: fast            # native python-docx; skips YOLOX + OCR
+    workers: 8                # process pool across sources
+    infer_table_structure: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}

@@ -6,7 +6,7 @@ cd "$REPO_ROOT"
 
 DEV_DIR="data/dev/ir_document"
 DOC_DIR="$DEV_DIR/pj-doc"
-PARSE_CONFIG="configs/parsers/parse-pj-doc.yml"
+PARSE_CONFIG="configs/parsers/parse-pj-doc-local.yml"
 
 
 PREPROCESS_CONFIG="configs/preprocess.yml"

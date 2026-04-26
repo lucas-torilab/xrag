@@ -8,7 +8,7 @@ cd "$REPO_ROOT"
 
 DEV_DIR="data/dev/ir_document"
 F1_DOC_DIR="$DEV_DIR/f1-doc"
-PARSE_CONFIG="configs/parsers/parse-f1-doc.yml"
+PARSE_CONFIG="configs/parsers/parse-f1-doc-local.yml"
 
 
 PREPROCESS_CONFIG="configs/preprocess.yml"

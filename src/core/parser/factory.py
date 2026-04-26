@@ -3,6 +3,7 @@ from __future__ import annotations
 from src.config.models import ProviderConfig
 from src.core.parser.base import BaseParser
 from src.core.parser.unstructured import UnstructuredParser
+from src.core.parser.unstructured_local import UnstructuredLocalParser
 
 
 def build_parser(config: ProviderConfig) -> BaseParser:
@@ -16,4 +17,6 @@ def build_parser(config: ProviderConfig) -> BaseParser:
     """
     if config.provider == "unstructured":
         return UnstructuredParser()
+    if config.provider == "unstructured_local":
+        return UnstructuredLocalParser()
     raise ValueError(f"unsupported parser provider: {config.provider}")

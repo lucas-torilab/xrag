@@ -5,6 +5,7 @@ import pytest
 from src.config.models import ProviderConfig
 from src.core.parser.factory import build_parser
 from src.core.parser.unstructured import UnstructuredParser
+from src.core.parser.unstructured_local import UnstructuredLocalParser
 
 
 def test_build_parser_returns_unstructured_parser() -> None:
@@ -12,6 +13,13 @@ def test_build_parser_returns_unstructured_parser() -> None:
     parser = build_parser(ProviderConfig(provider="unstructured", options={}))
 
     assert isinstance(parser, UnstructuredParser)
+
+
+def test_build_parser_returns_unstructured_local_parser() -> None:
+    """Build the local-library Unstructured parser when requested."""
+    parser = build_parser(ProviderConfig(provider="unstructured_local", options={}))
+
+    assert isinstance(parser, UnstructuredLocalParser)
 
 
 def test_build_parser_rejects_unknown_provider() -> None:
