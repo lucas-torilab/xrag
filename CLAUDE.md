@@ -121,9 +121,20 @@ Each pipeline returns a typed result from `src/models/result.py`.
 | `chunk review --input <chunks.json>` | Generate a self-contained HTML chunk browser (type filter, search, detail view with rendered tables) |
 | `dataset peek` | Inspect downloaded benchmark datasets (FinanceBench, etc.) |
 | `indexing --input <chunks.json>` | Embed chunks and upsert into vector store |
+| `ingest --config <yaml>` | Run parser → preprocess → chunk → index end-to-end from one config; leaves the vector-store collection ready for retrieve+generate |
 | `query` | One-shot RAG query against an indexed collection |
 | `eval create-dataset --input <chunks.json>` | Generate a QA testset from chunk artifacts (template provider) |
 | `eval run --dataset <financebench\|testset>` | End-to-end RAG eval: retrieve → generate → score (RAGAS + deterministic metrics) |
+
+### Programmatic ingestion (backend integration)
+
+The `ingest` CLI command is a thin shim over `run_ingest_pipeline` in
+`src/pipelines/ingest.py`. A backend service can import it directly and
+build `AppConfig` from a request body — no YAML required. Inputs and
+outputs are typed via `IngestRequest` / `IngestResult` in
+`src/models/ingest.py`; pass `on_event` to receive `IngestEvent`s
+(stage transitions, per-source progress, batch ticks) for streaming UX.
+See `docs/sub-plans/ingest-module-plan.md` for the full design.
 
 ## Coding Conventions
 

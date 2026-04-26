@@ -16,6 +16,7 @@ from src.config.loader import (
 from src.config.models import ProviderConfig
 from src.config.validator import validate_config
 from src.core.chunker.review import generate_chunk_review_html, load_chunks
+from src.models.ingest import IngestRequest
 from src.pipelines.chunk_eda import render_report, run_chunk_eda
 from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 from src.pipelines.convert import run_convert_pipeline
@@ -23,6 +24,7 @@ from src.pipelines.dataset_peek import peek_datasets
 from src.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
 from src.pipelines.eval_run import run_eval_pipeline
 from src.pipelines.indexing import run_indexing_pipeline
+from src.pipelines.ingest import run_ingest_pipeline
 from src.pipelines.parser import run_parser_pipeline
 from src.pipelines.parser_preprocess import run_parser_preprocess_pipeline
 from src.pipelines.parser_review import run_parser_review_pipeline
@@ -242,6 +244,88 @@ def indexing_command(
         vector_store_config=parsed_config.vector_store,
         enrichment_config=parsed_config.enrichment,
         tenant_id=parsed_config.pipeline.tenant_id,
+    )
+    if pretty:
+        typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
+    else:
+        typer.echo(json.dumps(result.model_dump(mode="json")))
+
+
+@app.command("ingest")
+def ingest_command(
+    config: Annotated[
+        Path,
+        typer.Option("--config", exists=True, dir_okay=False, help="Path to a YAML config file."),
+    ],
+    output_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--output-dir",
+            file_okay=False,
+            help="Optional explicit run directory. Defaults to pipeline.artifact_dir/<run_id>. "
+                 "Required when any stage is skipped (used to load the prior artifact).",
+        ),
+    ] = None,
+    tenant_id: Annotated[
+        str | None,
+        typer.Option(
+            "--tenant-id",
+            help="Multi-tenant scope tag stamped on every chunk payload. "
+                 "Overrides pipeline.tenant_id from the YAML config.",
+        ),
+    ] = None,
+    stage: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--stage",
+            help="Run only the listed stages (repeatable: --stage chunk --stage index). "
+                 "Valid: parser, preprocess, chunk, index. Stages execute in canonical "
+                 "order regardless of flag order. Overrides pipeline.stages from the YAML config.",
+        ),
+    ] = None,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict/--no-strict",
+            help="Fail fast when a per-source preprocess step errors out. "
+                 "When --no-strict (default), errors are collected into the "
+                 "result and the run continues with the remaining docs.",
+        ),
+    ] = False,
+    pretty: Annotated[bool, typer.Option(help="Pretty-print the pipeline result JSON.")] = False,
+) -> None:
+    """Run the configured ingestion stages: parser → preprocess → chunk → index.
+
+    Builds one shared run directory under ``pipeline.artifact_dir`` and
+    leaves the configured vector-store collection ready for retrieve and
+    generate. Same config file as ``rag-cli indexing`` — any
+    ``rag-*.yml`` works, retrieval/generation sections are simply ignored.
+
+    Use ``--stage`` to run a subset (e.g. ``--stage chunk --stage index``
+    on a prior run dir to re-chunk and re-index without re-parsing).
+    Skipped stages must have their artifacts on disk in ``--output-dir``.
+
+    Args:
+        config: Path to YAML config with parser, chunker, embedding,
+            and vector_store sections.
+        output_dir: Optional explicit run directory.
+        tenant_id: Optional override for ``pipeline.tenant_id``.
+        stage: Repeatable; selects which stages to run. Overrides
+            ``pipeline.stages`` from the YAML config.
+        strict: Fail fast on per-source preprocess errors when set.
+        pretty: Whether to pretty-print the JSON result.
+    """
+    parsed_config = load_rag_config(config)
+    if stage:
+        parsed_config.pipeline.stages = list(stage)
+    result = run_ingest_pipeline(
+        IngestRequest(
+            config=parsed_config,
+            config_path=config,
+            output_dir=output_dir,
+            tenant_id=tenant_id,
+            strict=strict,
+        )
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))

@@ -5,6 +5,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+IngestStage = Literal["parser", "preprocess", "chunk", "index"]
+"""The four ingestion stages, in canonical execution order."""
+
 
 class PipelineConfig(BaseModel):
     """Top-level pipeline execution settings."""
@@ -16,6 +19,16 @@ class PipelineConfig(BaseModel):
     artifact_dir: Path = Path("data/artifacts")
     tenant_id: str = "default"
     doc_ids: list[str] = Field(default_factory=list)
+    stages: list[IngestStage] = Field(
+        default_factory=lambda: ["parser", "preprocess", "chunk", "index"],
+        description=(
+            "Which ingest stages to run. Default = all four. Skipping a "
+            "stage means its output must already exist in the run "
+            "directory (point the orchestrator at a prior run via "
+            "``output_dir``). Stages always execute in canonical order; "
+            "list order is not respected."
+        ),
+    )
 
 
 class SourceConfig(BaseModel):
