@@ -16,6 +16,12 @@ from src.config.loader import (
 from src.config.models import ProviderConfig
 from src.config.validator import validate_config
 from src.core.chunker.review import generate_chunk_review_html, load_chunks
+from src.core.eval_dataset.review import (
+    generate_dataset_review_html,
+    load_chunks_index,
+    load_dataset,
+)
+from src.core.evaluation.preview import generate_eval_preview_html, load_run
 from src.models.ingest import IngestRequest
 from src.pipelines.chunk_eda import render_report, run_chunk_eda
 from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
@@ -534,6 +540,108 @@ def eval_create_dataset_command(
         config=gen_config,
     )
     typer.echo(json.dumps(result.model_dump(mode="json")))
+
+
+@eval_app.command("review")
+def eval_review_command(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            help="Path to a testset JSONL (or single-array JSON) file.",
+        ),
+    ],
+    chunks_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--chunks",
+            exists=True,
+            dir_okay=False,
+            help="Optional chunks.json. When supplied, evidence_chunk_ids in the "
+                 "detail view inline-resolve to chunk heading + content excerpts.",
+        ),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            dir_okay=False,
+            help="Output HTML file path. Defaults to <input_dir>/dataset_review.html.",
+        ),
+    ] = None,
+) -> None:
+    """Generate an interactive HTML browser for an eval dataset.
+
+    Use this to audit a testset (LLM-generated or curated) before
+    running ``eval run`` against it: scan questions, drill into the
+    answer + evidence, and sanity-check the distribution by difficulty
+    / reasoning_type / doc_id from the filter bar.
+
+    Pass ``--chunks chunks.json`` to inline the actual chunk content
+    next to each item's evidence_chunk_ids — the most useful audit
+    feature, since you can see whether the cited evidence really
+    answers the question.
+
+    Args:
+        input_path: Path to the testset file.
+        chunks_path: Optional chunks.json for evidence inlining.
+        output: Output HTML path. Defaults to a sibling of the input.
+    """
+    items, title = load_dataset(input_path)
+    chunks_by_id = load_chunks_index(chunks_path) if chunks_path is not None else None
+    out_path = output or input_path.parent / "dataset_review.html"
+    out_path.write_text(
+        generate_dataset_review_html(items, title=title, chunks_by_id=chunks_by_id),
+        encoding="utf-8",
+    )
+    typer.echo(f"Wrote {len(items)} items → {out_path}")
+
+
+@eval_app.command("preview")
+def eval_preview_command(
+    input_path: Annotated[
+        Path,
+        typer.Option(
+            "--input",
+            exists=True,
+            help="Eval-run dir (or eval_results.json / per_question.jsonl inside it).",
+        ),
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            dir_okay=False,
+            help="Output HTML file path. Defaults to <run-dir>/preview.html.",
+        ),
+    ] = None,
+) -> None:
+    """Render an eval run as an interactive React+JSX page.
+
+    Reads ``config.yml``, ``eval_results.json``, ``per_question.jsonl``,
+    and (when present) ``fail_cases.md`` from the run directory and emits
+    a self-contained HTML page: headline metrics, fail-bucket pivot
+    (mirrors CLAUDE.md "Fail-case analysis" taxonomy), per-question
+    table with search + filter + click-to-expand detail (gold evidence
+    vs retrieved top-10, with cross-doc highlighting).
+
+    Args:
+        input_path: Run dir or any file inside it.
+        output: Output HTML path; defaults to <run-dir>/preview.html.
+    """
+    payload = load_run(input_path)
+    run_dir = Path(payload["run_dir"])
+    out_path = output or run_dir / "preview.html"
+    out_path.write_text(
+        generate_eval_preview_html(payload, title=run_dir.name),
+        encoding="utf-8",
+    )
+    typer.echo(
+        f"Wrote {len(payload['per_question'])} questions → {out_path} "
+        f"(open in a browser)"
+    )
 
 
 @app.command("query")

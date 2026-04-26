@@ -50,6 +50,43 @@ Every RAG eval run that produces a new row MUST end with these steps:
 6. For an MVP-bump run, also update the **MVP N — best config** section
    at the top with the verified numbers table (predicted vs actual).
 
+### Fail-case analysis (alongside `summary.txt`)
+
+When an eval run reveals interesting failures — anything beyond a clean
+pass against phase targets — write a `fail_cases.md` into the same
+`experiments/eval/<config-stem>-YYYYMMDD-HHMM/` directory. It complements
+the auto-generated `summary.txt`: the summary is the headline, the
+fail-case file is the human story behind the numbers.
+
+Required structure:
+
+1. **Header** — run dir path, config used, testset, indexed corpus.
+2. **Headline metrics** repeated from `summary.txt` for context.
+3. **Fail-bucket taxonomy** — categorise every miss by *actual cause*,
+   not metric label. Distinguish:
+   - metric-definition false fails (e.g. `no_answer` correctly refused
+     but counted as `element_recall=0`)
+   - metric-tolerance false fails (e.g. numeric rounding within 0.5%)
+   - real generation errors (wrong cell, hallucinated refusal)
+   - real retrieval misses (evidence not in top-k)
+   - found-but-ranked-low cases (split into "answered correctly anyway"
+     vs "answered wrong").
+   Each bucket gets a row showing `n` and a "Real failure?" verdict.
+4. **Per-bucket evidence** — concrete Q / gt / ans triples pulled from
+   `per_question.jsonl` for at least 1–2 cases per bucket.
+5. **Proposed fixes ranked P0/P1/P2** with expected metric impact and
+   leverage notes. Distinguish metric-hygiene fixes (no model touch)
+   from generator-quality and retrieval changes.
+6. **Recommended next move** — one specific, smallest-first action.
+
+Verify all bucket counts against `per_question.jsonl` before writing
+(brief inline Python is fine). Net real failures = total questions
+minus all "No — metric drag" buckets — surface this number explicitly
+so future readers can compare runs.
+
+When a fail-case file already exists for a prior run, write a *new* one
+for the current run (not an edit). Cross-link in the body if useful.
+
 ### Two run modes — fast iteration vs promotion
 
 `eval run` defaults to **deterministic-only** metrics: `ret_hit`,
@@ -124,7 +161,9 @@ Each pipeline returns a typed result from `src/models/result.py`.
 | `ingest --config <yaml>` | Run parser → preprocess → chunk → index end-to-end from one config; leaves the vector-store collection ready for retrieve+generate |
 | `query` | One-shot RAG query against an indexed collection |
 | `eval create-dataset --input <chunks.json>` | Generate a QA testset from chunk artifacts (template provider) |
+| `eval review --input <testset.jsonl> [--chunks <chunks.json>]` | Self-contained HTML browser for auditing a testset (filters by difficulty / reasoning_type / doc_id, inlines evidence chunk content when `--chunks` supplied) |
 | `eval run --dataset <financebench\|testset>` | End-to-end RAG eval: retrieve → generate → score (RAGAS + deterministic metrics) |
+| `eval preview --input <run-dir>` | React+JSX page for an eval run: headline metrics, fail-bucket pivot (mirrors fail-case taxonomy), `fail_cases.md` block, per-question table with click-to-expand. See [`docs/preview_command.md`](docs/preview_command.md) for all preview/review commands. |
 
 ### Programmatic ingestion (backend integration)
 

@@ -54,6 +54,8 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.ruff.lint.per-file-ignores]
 # HTML/JS template strings contain long lines that cannot be wrapped
 "src/core/chunker/review.py" = ["E501"]
+"src/core/eval_dataset/review.py" = ["E501"]
+"src/core/evaluation/preview.py" = ["E501"]
 # news.py is a standalone script, not part of the package
 "news.py" = ["E501", "B904"]
 
