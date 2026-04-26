@@ -67,6 +67,71 @@ Lengths are in characters.
 
 ---
 
+## Step 4 follow-up — MVP 3 stack with `table_summary` enricher (full A/B)
+
+Three rows added to isolate the contributions of `table_summary` and the cohere reranker against the Step 4 baseline. Same chunker (`section_table`), same chunks (pj-doc), same testset (39 questions).
+
+### Setup matrix
+
+| # | Enrichment | Retrieval | Reranker |
+|---|---|---|---|
+| 01 | none | simple (vector) | n/a |
+| 04 | `[table_summary, auto_keywords, auto_questions]` | hybrid | cohere rerank-v3.5 |
+| 04b | `[table_summary, auto_keywords, auto_questions]` | hybrid | OFF |
+| 05 | `[auto_keywords, auto_questions]` (no summary) | hybrid | OFF |
+
+All on gpt-4.1-nano for enrichment + generation, `text-embedding-3-small` for embeddings, `dedup_family: true` in hybrid.
+
+### Quality
+
+| # | element_hit | element_recall | element_mrr_at_10 | num_match | substring | top_k_redundancy |
+|---|---:|---:|---:|---:|---:|---:|
+| 01 baseline (no enrich, simple)         | 1.000 | 1.000 | 0.833 | 0.852 | 0.718 | 0.431 |
+| 04 summary + rerank                     | 1.000 | 1.000 | 0.889 | 0.926 | 0.769 | **0.285** |
+| 04b summary, no rerank                  | 1.000 | 1.000 | **0.887** | 0.926 | 0.795 | 0.290 |
+| 05 **no summary**, no rerank            | 1.000 | 1.000 | 0.884 | **0.963** | 0.795 | 0.295 |
+
+### Latency
+
+| # | Retrieval p95 | E2E p95 |
+|---|---:|---:|
+| 01 baseline (simple) | **437ms** | **1689ms** |
+| 04 summary + rerank | 4300ms | 5313ms |
+| 04b summary, no rerank | 649ms | 2032ms |
+| 05 no summary, no rerank | **450ms** | **1785ms** |
+
+### Run artifacts
+
+| # | Run dir | Config |
+|---|---|---|
+| 04 | [rag-ir-mvp3-table-summary-20260425-0920](../experiments/eval/rag-ir-mvp3-table-summary-20260425-0920/) | [`rag-ir-mvp3-table-summary.yml`](../configs/rag-ir-mvp3-table-summary.yml) |
+| 04b | [rag-ir-mvp3-table-summary-norerank-20260425-1313](../experiments/eval/rag-ir-mvp3-table-summary-norerank-20260425-1313/) | (deleted; same as 04 with reranker disabled) |
+| 05 | [rag-ir-mvp3-no-summary-20260425-1606](../experiments/eval/rag-ir-mvp3-no-summary-20260425-1606/) | [`rag-ir-mvp3-no-summary.yml`](../configs/rag-ir-mvp3-no-summary.yml) |
+
+### Findings
+
+1. **`table_summary` did NOT help on this testset.** Clean A/B at the same retrieval stack (rows 04b vs 05) shows `num_match` *regressed* by −0.037 with the summary on, MRR was effectively flat (−0.003), substring tied. Earlier "row 04 vs row 01" delta was *real* but attributable to the hybrid retrieval stack (BM25 + RRF + dedup_family), not the summary.
+2. **Cohere reranker did NOT help on this testset.** Rows 04 vs 04b show `num_match` flat (0.926 = 0.926), MRR +0.002, substring *worse* −0.026 with rerank on. Rerank costs +3651ms p95 retrieval latency for negative quality movement on a 39-q testset.
+3. **The hybrid retrieval stack alone (BM25 + vector + RRF + dedup_family)** is the lever responsible for the gains over the simple-retrieval baseline. Row 05 (no summary, no rerank, just hybrid) lifts num_match from 0.852 to 0.963 vs row 01 — a +0.111 gain attributable purely to the retriever change. Substring also +0.077, MRR +0.051. With ~no latency cost vs simple (450ms vs 437ms p95).
+4. **Likely cause for the summary regression**: hallucinated numbers in summaries (observed in the inspection — chunk:56 "hundreds of millions" vs actual $8K–$438K; chunk:129 "$672M" vs actual ~$672K) shift the embedding into the wrong neighborhood. The LLM at prompt time still reads correct HTML, but it gets the *wrong table* fed in because retrieval ranked elsewhere. `auto_questions` (HyQE) is doing better natural-language anchoring without the numeric hallucination risk because the questions are query-shaped and don't have to commit to specific magnitudes.
+5. **`top_k_redundancy` improvements** (0.431 → 0.285–0.295 across rows 04/04b/05) are entirely from `dedup_family: true`, not from any enrichment.
+
+### Practical takeaways
+
+- **Adopt the row 05 stack as the new default** for inner-loop runs: hybrid retrieval + auto_keywords + auto_questions + dedup_family, no reranker, no `table_summary`. Cheapest stack with the best quality on this testset.
+- **Don't ship `table_summary` as written.** It costs ~$0.05 per ingest in extra LLM calls and *regresses* quality. The hallucinated-numbers issue (TODO #13 — improve HTML→markdown converter) is an upstream cause; summary may earn its keep once that fix lands. For now, leave the enricher available but off by default.
+- **Reranker stays available for promotion** — there's no signal it helps on this corpus, but a different testset (financebench, or a future testset_v1 with adversarial cross-doc questions) might tell a different story. Don't delete; keep `enable: false` as the default.
+- **The single most valuable change tested in Step 4 follow-up was switching from `simple` to `hybrid` retrieval.** Likely the right MVP-promotable change for the project, modulo confirming on a non-section-table-biased testset.
+
+### Caveats / limitations of this finding
+
+- 39-question testset, AVATAR doc only. Variance is high — single-percentage-point deltas are not signal.
+- Testset was generated against `section_table` chunks WITHOUT enrichment, so it has a structural bias toward retrieving the original chunks. Enrichment may be helping in ways this testset can't measure.
+- `retrieval_hit` and `retrieval_recall` are 0.000 on rows 04/04b/05 because chunks now carry `doc_id=pj-doc` while the testset evidence references `avatar_comments_doc:chunk:N`. Element-level metrics (and content-based metrics) are unaffected; this is a doc_id rename artifact, not a real failure.
+- `table_summary` may help when paired with cleaner table HTML (TODO #13). Re-evaluate after the markdown converter fix lands.
+
+---
+
 ## Key findings (Step 4 baseline)
 
 1. **`section_table` wins on every quality column it can be compared

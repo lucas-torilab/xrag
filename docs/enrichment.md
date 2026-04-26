@@ -11,12 +11,21 @@ normalized/elements.json
   -> embeddings + vector store
 ```
 
-The current implementation is intentionally narrow and follows the approved
-RAGFlow-aligned scope for three features only:
+The current implementation is intentionally narrow. The **default**
+recipe (`configs/enrichment/all.yml`) is two RAGFlow-aligned enrichers:
 
-- `table_context`
 - `auto_keywords`
 - `auto_questions`
+
+Two more are available **opt-in** (not in the default pipeline):
+
+- `table_context` — sentence-trimmed pre/post text refresh for tables.
+  The chunker already populates pre_text / post_text, so this is only
+  useful when downstream LLM enrichers want a cleaner prompt input.
+- `table_summary` — LLM-generated one-paragraph table summary.
+  Currently regresses `num_match` on the pj-doc testset (see
+  [`docs/indexing/table-summary-ablation.md`](indexing/table-summary-ablation.md)).
+  Re-evaluate after TODO #13 (HTML→markdown converter) lands.
 
 Original chunk `content` remains unchanged. Enrichment writes additional
 RAGFlow-style fields such as:

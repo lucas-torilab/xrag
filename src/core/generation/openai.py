@@ -37,11 +37,29 @@ def _format_docs(docs: list[Document]) -> str:
 def _chunks_to_documents(chunks: list[dict[str, Any]]) -> list[Document]:
     """Convert chunk dicts into LangChain Documents for structured tracing.
 
-    For table chunks, prefer ``table_text_markdown`` (pre-rendered pipe table)
-    over the default ``content`` so the LLM sees aligned columns — flattened
-    cell text causes the model to misalign numbers with periods. This mirrors
-    RAGFlow's pattern of returning ``content_with_weight`` (raw HTML) to the
-    LLM while BM25/embedding see the stripped version.
+    Table chunks are rendered for the LLM in this priority:
+
+    1. ``table_html`` — raw HTML from the parser. Preserves multi-row
+       headers, rowspans, and cell alignment perfectly. Default today
+       because the current ``table_html_to_markdown`` converter emits
+       structurally-correct-but-noisy markdown (10+ pad columns per row,
+       split currency cells, repeated header rows on multi-row date
+       headers). HTML costs ~2-3× the tokens of clean markdown but is
+       cleaner-on-the-wire than what we synthesize.
+    2. ``table_text_markdown`` — the converter's output. Used when the
+       parser didn't emit HTML.
+    3. ``table_text`` — flattened cell concatenation. Last-resort.
+    4. ``content`` — chunker-built blob. Final fallback.
+
+    See `docs/chunker.md` and the TODO at the end of this docstring for
+    the planned converter improvement that will let us flip the default
+    back to markdown.
+
+    TODO: improve ``src/core/common/converter.py:table_html_to_markdown``
+    to drop empty pad columns, merge currency cells (``$ | 4,431,280``
+    → ``$4,431,280``), and collapse duplicate multi-row date headers.
+    Then flip the priority above so markdown wins by default and HTML
+    is the fallback.
     """
     documents: list[Document] = []
     for chunk in chunks:
@@ -50,11 +68,17 @@ def _chunks_to_documents(chunks: list[dict[str, Any]]) -> list[Document]:
             if key in chunk and chunk[key] is not None:
                 metadata[key] = chunk[key]
 
-        if chunk.get("chunk_type") == "table" and chunk.get("table_text_markdown"):
-            page_content = chunk["table_text_markdown"]
+        if chunk.get("chunk_type") == "table":
+            table_body = (
+                chunk.get("table_html")
+                or chunk.get("table_text_markdown")
+                or chunk.get("table_text")
+                or chunk.get("content", "")
+            )
             heading = " > ".join(chunk.get("heading_path") or [])
-            if heading:
-                page_content = f"Section: {heading}\n\n{page_content}"
+            page_content = (
+                f"Section: {heading}\n\n{table_body}" if heading else table_body
+            )
             pre = chunk.get("pre_text") or ""
             post = chunk.get("post_text") or ""
             if pre:

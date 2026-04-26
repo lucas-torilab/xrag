@@ -441,6 +441,18 @@ Add 5–10 questions the auto-gen pipeline can't produce:
 
 ---
 
+## Follow-up TODOs (track separately, not Step 1–4)
+
+- **Improve HTML→markdown converter** for tables and switch the LLM
+  prompt-time default back to markdown. Today the LLM sees raw
+  `table_html` because the markdown converter emits 10+ empty pad
+  columns per row, split currency cells, and repeated multi-row date
+  headers. Once the converter is fixed (drop pad columns, merge
+  currency cells, collapse repeated headers), flip the priority in
+  `src/core/generation/openai.py:_chunks_to_documents` so markdown
+  wins by default and HTML is the fallback. Saves ~2–3× tokens per
+  retrieved table.
+
 ## What's NOT in scope
 
 - **Token-level IoU evaluator** ([Chroma-style][chroma]) —

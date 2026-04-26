@@ -1,0 +1,81 @@
+pipeline:
+  name: enrichment-table-summary
+  mode: full
+  artifact_dir: data/artifacts
+
+sources:
+  - path: "data/raw/ir_document/Pj_AVATAR_F_page_260205.docx"
+    doc_id: pj-doc
+
+parser:
+  provider: unstructured
+  options:
+    mode: on_demand_job
+    template_id: hi_res_and_enrichment
+    poll_interval_seconds: 5
+    save_raw_output: true
+
+artifact_store:
+  provider: local_fs
+  options: {}
+
+chunker:
+  provider: section_table
+  options: {}
+
+enrichment:
+  pipeline:
+    - table_summary
+  options:
+    table_summary:
+      model: gpt-4.1-nano
+      temperature: 0.0
+      target_words: 50-100
+      # prompt_template is optional. When omitted, uses the in-code
+      # default from src.core.enrichment.llm._TABLE_SUMMARY_PROMPT_TEMPLATE.
+      # When set, MUST include all five placeholders:
+      #   {heading}, {pre_text}, {table_body}, {post_text}, {target_words}
+      # Validation runs at enrichment-step start (raises ValueError
+      # if any placeholder is missing).
+      #
+      # prompt_template: |
+      #   <context>
+      #   <section>{heading}</section>
+      #   <pre>{pre_text}</pre>
+      #   <table>{table_body}</table>
+      #   <post>{post_text}</post>
+      #   </context>
+      #   Write ONE paragraph ({target_words} words) that situates this
+      #   table for retrieval. Where applicable, include: (a) what the
+      #   table shows, (b) the period or fiscal year(s), (c) entities
+      #   or major accounts, (d) one or two headline totals with units.
+      #   Use language a user would type as a search query. Answer with
+      #   the summary paragraph and nothing else.
+
+embedding:
+  provider: openai
+  options:
+    model: text-embedding-3-small
+
+vector_store:
+  provider: chroma
+  options:
+    collection_name: enrichment_table_summary
+    persist_directory: data/chroma_db
+
+retrieval:
+  provider: simple
+  options:
+    top_k: 5
+
+generation:
+  provider: openai
+  options:
+    model: gpt-4.1-mini
+    temperature: 0.1
+
+tracing:
+  provider: langsmith
+  options:
+    project: ir_v2
+    session: enrichment-table-summary

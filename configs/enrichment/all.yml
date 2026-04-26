@@ -24,19 +24,33 @@ chunker:
   options: {}
 
 enrichment:
+  # Default recipe: auto_keywords + auto_questions over the chunker's
+  # already-wrapped content (pre/post text + table cells). This is the
+  # stack that scored row 05 in BENCHMARK-chunk.md (num_match 0.963 on
+  # the 39-q AVATAR testset).
+  #
+  # `table_summary` is intentionally NOT here. The pj-doc ablation
+  # (docs/indexing/table-summary-ablation.md) showed it regressed
+  # num_match by −0.037 vs this stack — likely due to numeric
+  # hallucinations in summaries reading the messy table_html. Opt in
+  # standalone via `configs/enrichment/table-summary.yml` or
+  # `configs/rag-ir-mvp3-table-summary.yml` for experiments; revisit
+  # after TODO #13 (HTML→markdown converter cleanup) lands.
+  #
+  # `table_context` is also opt-in: the chunker already populates
+  # pre_text / post_text, so `table_context`'s neighbor-walking is
+  # only useful when you want sentence-trimmed token-budgeted refresh
+  # for downstream LLM enrichers. See configs/enrichment/table-context.yml.
   pipeline:
-    - table_context
     - auto_keywords
     - auto_questions
   options:
-    table_context:
-      table_context_size: 64
     auto_keywords:
-      model: gpt-4.1-mini
+      model: gpt-4.1-nano
       temperature: 0.2
       topn: 3
     auto_questions:
-      model: gpt-4.1-mini
+      model: gpt-4.1-nano
       temperature: 0.2
       topn: 3
 

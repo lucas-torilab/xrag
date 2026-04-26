@@ -28,7 +28,7 @@ class AutoKeywordsEnricher(BaseEnricher):
         if topn <= 0:
             return chunks
 
-        model = str(options.get("model", "gpt-4.1-mini"))
+        model = str(options.get("model", "gpt-4.1-nano"))
         temperature = float(options.get("temperature", 0.2))
         progress_every = max(1, int(options.get("progress_every", 10)))
         client = OpenAIEnrichmentClient(model=model, temperature=temperature)

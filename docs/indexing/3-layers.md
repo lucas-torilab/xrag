@@ -99,7 +99,48 @@ matches.
 > includes heading context. See the comment block on
 > `_build_embed_text`.
 
-### 1.2 `table_context` (Layer 1 + Layer 2)
+### 1.2 `table_summary` (Layer 1, Option B for tables — opt-in, NOT default)
+
+Source: [`src/core/enrichment/table_summary.py`](../../src/core/enrichment/table_summary.py).
+
+> **Status (post-ablation):** `table_summary` is **opt-in**, not in
+> the default `configs/enrichment/all.yml` recipe. The pj-doc
+> ablation in [`table-summary-ablation.md`](table-summary-ablation.md)
+> showed it regressed `num_match` by −0.037 on the 39-question
+> AVATAR testset, likely because the summarizer hallucinated
+> numeric magnitudes from the noisy `table_html`. Re-evaluate after
+> TODO #13 (improve HTML→markdown converter) lands.
+
+For every `chunk_type=table` chunk, prompt an LLM (default
+`gpt-4.1-nano`, temperature 0) for a **declarative one-paragraph
+summary** that anchors the table on:
+
+1. What it shows ("balance sheet", "cash flow statement").
+2. Period / fiscal year(s).
+3. Entities or major accounts involved.
+4. One or two headline totals with units.
+
+Result lands on `chunk["summary_kwd"]` (string) and `chunk["summary_tks"]`
+(BM25-tokenized form).
+
+When the enricher is on, the summary is the **primary signal** for
+table-chunk embeddings under Option B. `_build_embed_text` for tables
+prefers `summary_kwd + question_kwd + heading_path`, leaving raw cells
+off the embedding entirely — they reach the LLM only at prompt time
+via `table_html` / `table_text_markdown`. When the enricher is off
+(default), Option B falls through to `question_kwd + heading_path`
+from `auto_questions`, which on the same testset performed *better*
+(num_match 0.963 vs 0.926).
+
+Cache key: `(model, temp, target_words, prompt_template, heading,
+table_body, pre, post)`. One LLM call per table chunk on cold cache.
+~24 calls for AVATAR (~$0.05 with `gpt-4.1-nano`).
+
+The prompt input reads `chunk.pre_text` / `chunk.post_text` directly
+from the chunker's output — no separate neighbor walk inside
+`table_summary`.
+
+### 1.3 `table_context` (optional refresher — no longer default)
 
 Source: [`src/core/enrichment/table_context.py`](../../src/core/enrichment/table_context.py).
 
@@ -137,12 +178,16 @@ Logic:
    neighbors; this step replaces them with chunk-level, sentence-trimmed,
    token-budgeted neighbors.)
 
-**Layer-1 effect**: the table chunk's vector is computed against the
-heading + pre-context + table + post-context blob, not the raw cell
-text alone. Mirrors deterministic, document-local contextual retrieval
-(no LLM call).
+**Layer-1 effect under Option B**: `table_context` is no longer in the
+default `configs/enrichment/all.yml` pipeline because the chunker
+already populates `pre_text` / `post_text` and `table_summary` reads
+those directly. `table_context` is still useful standalone (via
+`configs/enrichment/table-context.yml`) when you want the sentence-
+trimmed, token-budgeted refresh of pre/post — for example when
+running `auto_keywords` / `auto_questions` against tables and you want
+a cleaner prompt input than the chunker's element-level neighbors.
 
-### 1.3 `auto_questions` (the Layer-1 swap)
+### 1.4 `auto_questions` (the Layer-1 swap)
 
 Source: [`src/core/enrichment/auto_questions.py`](../../src/core/enrichment/auto_questions.py).
 
