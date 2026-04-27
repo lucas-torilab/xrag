@@ -15,7 +15,7 @@ cd "$(dirname "$0")/../.."
 
 STAMP="$(date +%Y%m%d-%H%M)"
 
-uv run python -m src.cli eval run \
+uv run python -m xrag.cli eval run \
   --dataset testset \
   --input data/artifacts/ir_document/eval-llm-100/testset.jsonl \
   --config configs/rag-ir-mvp2.yml \

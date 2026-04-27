@@ -32,7 +32,7 @@ esac
 
 # Single-run shortcut.
 if [[ -n "$single_dir" ]]; then
-    uv run python -m src.cli eval preview --input "$single_dir"
+    uv run python -m xrag.cli eval preview --input "$single_dir"
     exit 0
 fi
 
@@ -53,7 +53,7 @@ for run_dir in "$experiments_dir"/*/; do
         continue
     fi
 
-    uv run python -m src.cli eval preview --input "${run_dir%/}"
+    uv run python -m xrag.cli eval preview --input "${run_dir%/}"
     rendered=$((rendered + 1))
 done
 

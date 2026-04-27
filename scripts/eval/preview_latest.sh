@@ -65,10 +65,10 @@ PY
 echo "Latest run: $LATEST"
 
 if [[ -n "$OUTPUT" ]]; then
-  uv run python -m src.cli eval preview --input "$LATEST" --output "$OUTPUT"
+  uv run python -m xrag.cli eval preview --input "$LATEST" --output "$OUTPUT"
   RENDERED="$OUTPUT"
 else
-  uv run python -m src.cli eval preview --input "$LATEST"
+  uv run python -m xrag.cli eval preview --input "$LATEST"
   RENDERED="$LATEST/eval_preview.html"
 fi
 

@@ -38,7 +38,7 @@ the AVATAR IR document. Enables an apples-to-apples comparison on the LLM-genera
 Most collections are already indexed. The new `avatar_comments_doc_ragflow` collection needs to be created once:
 
 ```bash
-uv run python -m src.cli indexing \
+uv run python -m xrag.cli indexing \
   --input data/artifacts/ir_document/chunked-ragflow/chunks.json \
   --config configs/rag-ir-baseline-ragflow.yml
 ```

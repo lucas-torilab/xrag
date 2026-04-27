@@ -43,7 +43,7 @@ if [[ "${SKIP_PARSER:-0}" == "1" ]]; then
 else
   echo
   echo "[1/4] parser            running (Unstructured API — several minutes)..."
-  uv run python -m src.cli parser \
+  uv run python -m xrag.cli parser \
     --config "$PARSE_CONFIG" \
     --output-dir "$F1_DOC_DIR"
   if [[ ! -f "$PARSED_JSON" ]]; then
@@ -58,7 +58,7 @@ fi
 # ----------------------------------------------------------------------
 echo
 echo "[2/4] parser preprocess  running..."
-uv run python -m src.cli parser preprocess \
+uv run python -m xrag.cli parser preprocess \
   --input "$PARSED_JSON" \
   --output-dir "$F1_DOC_DIR/normalized" \
   --config "$PREPROCESS_CONFIG"
@@ -70,7 +70,7 @@ echo "      → $F1_DOC_DIR/normalized/review.html"
 # ----------------------------------------------------------------------
 echo
 echo "[3/4] chunk prepare      running..."
-uv run python -m src.cli chunk prepare \
+uv run python -m xrag.cli chunk prepare \
   --input "$NORMALIZED_JSON" \
   --output-dir "$F1_DOC_DIR/chunked" \
   --config "$CHUNK_CONFIG"
@@ -81,7 +81,7 @@ echo "      → $CHUNKS_JSON"
 # ----------------------------------------------------------------------
 echo
 echo "[4/4] chunk review       generating HTML..."
-uv run python -m src.cli chunk review \
+uv run python -m xrag.cli chunk review \
   --input "$CHUNKS_JSON" \
   --output "$F1_DOC_DIR/chunked/chunks_review.html"
 
@@ -119,13 +119,13 @@ print("Next steps:")
 print("  • Review chunks visually:")
 print(f"      open $F1_DOC_DIR/chunked/chunks_review.html")
 print("  • Index into the dev qdrant collection (Step 1 acceptance for the real F-1 doc):")
-print("      uv run python -m src.cli indexing \\\\")
+print("      uv run python -m xrag.cli indexing \\\\")
 print(f"        --input $CHUNKS_JSON \\\\")
 print("        --config data/dev/ir_document/configs/rag-dev-multi.yml \\\\")
 print("        --tenant-id dev")
 PY
 
 
-# uv run python -m src.cli parser \
+# uv run python -m xrag.cli parser \
 #     --config data/dev/ir_document/configs/parsers/parse-f1-doc.yml
 
