@@ -1,8 +1,7 @@
 """Tenant-bound view of :class:`xrag.client.xrag.Xrag`.
 
-Returned by :meth:`xrag.client.xrag.Xrag.for_tenant`. The resource
-objects created from this view prefer the bound tenant over any
-per-call tenant argument.
+Returned by :meth:`xrag.client.xrag.Xrag.for_tenant`; resource methods on this
+view reject per-call ``tenant_id`` arguments.
 """
 
 from __future__ import annotations

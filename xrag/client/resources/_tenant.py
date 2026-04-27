@@ -8,10 +8,9 @@ from xrag.errors import XragValidationError
 def resolve_tenant(bound: str | None, passed: str | None) -> str:
     """Return the tenant id for one resource call.
 
-    Per spec §5.4 — methods on a tenant-bound resource (from
-    ``client.for_tenant(...)``) reject explicit ``tenant_id`` arguments.
-    On the bare client, the per-call value wins, falling back to
-    ``"default"`` when omitted.
+    Tenant-bound resources (from ``client.for_tenant(...)``) reject explicit
+    ``tenant_id`` arguments. On the bare client, the per-call value wins and
+    falls back to ``"default"``.
 
     Raises:
         XragValidationError: ``tenant_id`` was passed to a bound resource.

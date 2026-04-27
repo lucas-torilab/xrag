@@ -12,10 +12,8 @@ _VALID_SCORE_TYPES = frozenset(get_args(ScoreType))
 def to_scored_chunk(payload: dict[str, Any], *, default_score_type: str = "hybrid") -> ScoredChunk:
     """Build a :class:`ScoredChunk` from a retriever payload.
 
-    The helper accepts the payload variants used across xrag retrievers
-    and normalizes them into the public model. Extra fields that do not
-    have first-class slots on :class:`ScoredChunk` are carried through in
-    ``metadata``.
+    Normalises the payload variants used across xrag retrievers; fields without
+    first-class slots on :class:`ScoredChunk` are folded into ``metadata``.
     """
     chunk_id = str(payload.get("chunk_id") or payload.get("id") or "")
     document_id = str(payload.get("document_id") or payload.get("doc_id") or "")
@@ -26,7 +24,6 @@ def to_scored_chunk(payload: dict[str, Any], *, default_score_type: str = "hybri
         score_type = "hybrid"
 
     base_metadata = dict(payload.get("metadata") or {})
-    # Carry through useful sibling fields that aren't first-class on ScoredChunk.
     for k in ("section_title", "page_start", "page_end", "chunk_type", "parent_id"):
         if k in payload and k not in base_metadata:
             base_metadata[k] = payload[k]

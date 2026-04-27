@@ -37,18 +37,12 @@ class RetrievalsResource:
         hybrid: bool | None = None,
         config_overrides: RetrievalConfig | None = None,
     ) -> RetrievalResult:
-        """Search an indexed collection and return scored chunks.
-
-        The client reuses cached providers where possible. Only the
-        blocking retrieval work runs in a worker thread.
-        """
+        """Search an indexed collection and return scored chunks."""
         effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         request_id = "req_" + uuid.uuid4().hex[:24]
 
-        # ---- cheap setup, runs in the event loop -----------------------------
-        # Retriever is cached on the client by (collection, hybrid|simple) —
-        # avoids rebuilding the BM25 index on every call.
-        use_hybrid = hybrid is not False  # default True; explicit False disables
+        # default True; explicit False forces vector-only.
+        use_hybrid = hybrid is not False
         retriever = self._client._get_retriever(collection, hybrid=use_hybrid)
 
         retrieval_cfg = (
@@ -65,11 +59,9 @@ class RetrievalsResource:
         }
         retrieval_cfg.options = options
 
-        # Per-call rerank toggle. None ⇒ default OFF (mvp3 finding).
         wants_rerank = bool(rerank) if rerank is not None else False
         reranker = self._client._get_reranker() if wants_rerank else None
 
-        # ---- only the blocking call goes to the thread pool ------------------
         from xrag.pipelines.helpers import run_retrieval
 
         t0 = time.perf_counter()

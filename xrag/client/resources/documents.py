@@ -36,38 +36,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Page size for the scroll loop in export_chunks. Small enough to
-# bound memory at ~256 chunks at any moment, large enough to amortise
-# Qdrant round-trip overhead across pages.
 _EXPORT_PAGE_SIZE = 256
-
-# Batch size for embedding + storing in index_chunks. Matches OpenAI's
-# practical safe maximum (2048 max, 100 for balanced throughput/memory).
 _INDEX_EMBED_BATCH = 100
-
-
 _LOCK_FILENAME = ".xrag_ingest.lock"
 
 
 def _should_keep_artifacts(*, was_ephemeral: bool, keep: bool | None, success: bool) -> bool:
-    """Return whether ingest artifacts should be kept.
-
-    The decision follows the v0.2 ingest cleanup policy for ephemeral
-    and caller-managed artifact directories.
-    """
+    """Return whether ingest artifacts should be kept after a run."""
     if keep is True:
         return True
     if keep is False:
-        if success:
-            return False
-        # On failure: ephemeral is wiped (caller asked for ephemeral),
-        # explicit path is kept (caller owns it; xrag won't blow away
-        # state they may want to inspect).
-        return not was_ephemeral
-    # keep is None — default policy
+        # Explicit path is caller-owned; preserve it on failure even with keep=False.
+        return False if success else not was_ephemeral
     if was_ephemeral:
-        return not success  # keep on failure (debugging), delete on success
-    return True  # explicit path: never auto-delete
+        return not success
+    return True
 
 
 @contextlib.contextmanager
@@ -120,8 +103,7 @@ def _ingest_lock(
     try:
         yield
     finally:
-        # Best-effort cleanup — release on success and failure alike so
-        # a crashed run doesn't permanently block the artifacts dir.
+        # Release on both success and failure so a crashed run doesn't permanently block the dir.
         with contextlib.suppress(OSError):
             lock_path.unlink(missing_ok=True)
 
@@ -176,31 +158,23 @@ class DocumentsResource:
         """Ingest one document and return its resulting document record.
 
         Args:
-            keep_artifacts: Cleanup-policy override per spec §5.4.
-                ``None`` ⇒ default (ephemeral dirs deleted on success,
-                kept on failure; explicit paths never auto-deleted).
-                ``True`` ⇒ never auto-delete. ``False`` ⇒ delete on
-                success (ephemeral dirs are deleted on failure too).
-                When the dir is kept, ``Document.metadata['artifacts_dir']``
-                holds the path; absent when the dir was cleaned up.
+            keep_artifacts: ``None`` keeps ephemeral dirs only on failure and
+                always preserves explicit paths. ``True`` never auto-deletes.
+                ``False`` deletes on success and wipes ephemeral dirs on failure.
+                When kept, ``Document.metadata['artifacts_dir']`` holds the path.
         """
         effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         document_id = "doc_" + uuid.uuid4().hex[:24]
 
-        # Validate per-call enrichment override (None ⇒ client default).
         if enrichment is not None:
-            self._client._validate_enrichment(enrichment)  # raises XragValidationError
+            self._client._validate_enrichment(enrichment)
 
-        # Caller-supplied external_id must be unique within (tenant, collection)
-        # in this client's in-process registry. Persistent uniqueness lives
-        # in the wire-API consumer's registry — this is a best-effort guard.
         self._client._check_external_id_conflict(
             tenant_id=effective_tenant,
             collection=collection,
             external_id=external_id,
         )
 
-        # Spool the source if needed — run_ingest needs a path on disk.
         source_path = await asyncio.to_thread(
             self._materialize_source,
             source,
@@ -208,8 +182,6 @@ class DocumentsResource:
             name,
         )
 
-        # Resolve once. Per-call temp dir means keep_artifacts cleanup
-        # applies to this call alone; explicit path stays as-is.
         effective_artifacts_dir, was_ephemeral = self._client._resolve_artifact_dir(artifacts_dir)
 
         def _do() -> Document:
@@ -267,36 +239,23 @@ class DocumentsResource:
             if not keep:
                 shutil.rmtree(effective_artifacts_dir, ignore_errors=True)
             elif success and doc is not None:
-                # Annotate the returned doc so callers can locate the
-                # preserved artifacts without remembering their input.
-                # Per spec §5.4 — only set when kept.
                 doc.metadata = {
                     **doc.metadata,
                     "artifacts_dir": str(effective_artifacts_dir),
                 }
 
-        # New chunks landed in the collection — drop the stale BM25 cache.
+        # Stale BM25 cache after new chunks landed.
         self._client._invalidate_retrievers(collection)
         return doc  # type: ignore[return-value]
-        # New chunks landed in the collection — drop the stale BM25 cache.
-        self._client._invalidate_retrievers(collection)
-        return doc
 
     async def get(self, document_id: str, *, tenant_id: str | None = None) -> Document:
         """Look up a document in this client's in-memory registry.
 
-        Resolves only against ``Xrag._doc_registry`` — this is process-
-        local state populated by ``ingest`` / ``index_chunks`` on this
-        same client instance. A fresh ``Xrag(...)`` after a process
-        restart will not find documents previously ingested even if
-        their chunks still exist in Qdrant. Persistent registries belong
-        in the wire-API consumer (e.g. llm-agent's
-        ``app/core/rag/registry/``).
+        The registry is process-local and populated by ``ingest`` / ``index_chunks``
+        on this same client; persistent storage belongs to the wire-API consumer.
 
         Raises:
-            XragDocumentNotFound: ``document_id`` is unknown to this
-                client (not in registry, or registered under another
-                tenant).
+            XragDocumentNotFound: ``document_id`` is unknown to this client.
         """
         effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         doc = self._client._doc_registry.get(document_id)
@@ -316,11 +275,9 @@ class DocumentsResource:
     ) -> ChunksPage:
         """List chunks for a document, paginated by Qdrant scroll cursor.
 
-        The document must be present in this client's in-memory registry
-        — same caveat as :meth:`get`. The chunks themselves come from
-        Qdrant via cursor-paginated scroll; pass ``next_cursor`` back as
-        ``cursor=`` to fetch the following page. ``next_cursor=None``
-        signals end of pages.
+        Pass ``next_cursor`` back as ``cursor=`` to fetch the following page;
+        ``next_cursor=None`` signals end of pages. Document resolution shares
+        the registry caveat from :meth:`get`.
 
         Raises:
             XragDocumentNotFound: Document not registered on this client.
@@ -346,7 +303,7 @@ class DocumentsResource:
         return ChunksPage(
             chunks=[payload_to_chunk(p) for p in payloads],
             next_cursor=str(next_offset) if next_offset is not None else None,
-            total=None,  # Qdrant scroll doesn't return total — caller iterates
+            total=None,
         )
 
     async def delete(
@@ -357,15 +314,10 @@ class DocumentsResource:
     ) -> None:
         """Delete a document's chunks from Qdrant and drop its registry entry.
 
-        Resolves ``document_id`` against this client's in-memory registry
-        — same caveat as :meth:`get`. After a process restart, deleting a
-        previously-ingested document via ``Xrag.documents.delete`` is not
-        possible from this surface; callers must drop into the vector
-        store directly (``vs.delete_by_filter({...})``) or rebuild the
-        registry from a persistent source.
-
-        On vector-store failure the registry entry is preserved so the
-        caller can retry.
+        Resolution shares the registry caveat from :meth:`get`; after a
+        process restart, callers must drop into the vector store directly
+        (``vs.delete_by_filter({...})``) or rebuild the registry. On
+        vector-store failure the registry entry is preserved for retry.
 
         Raises:
             XragDocumentNotFound: Document not registered on this client.
@@ -382,10 +334,8 @@ class DocumentsResource:
             vs.delete_by_filter,
             {"tenant_id": effective_tenant, "document_id": document_id},
         )
-        # Remove from registry only after the delete succeeds — a half-
-        # failed delete keeps the entry so the caller can retry.
+        # Pop only after the delete succeeds so a partial failure can be retried.
         self._client._doc_registry.pop(document_id, None)
-        # Cached BM25 corpus still references the deleted points.
         self._client._invalidate_retrievers(doc.collection)
 
     async def index_chunks(
@@ -424,15 +374,12 @@ class DocumentsResource:
 
         effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
 
-        # external_id collision check (in-process registry only — see
-        # Xrag._check_external_id_conflict for caveats).
         self._client._check_external_id_conflict(
             tenant_id=effective_tenant,
             collection=collection,
             external_id=external_id,
         )
 
-        # ---- 1. Load and validate -----------------------------------------
         if isinstance(chunks, (str, Path)):
             p = Path(chunks)
             if not p.exists():
@@ -443,10 +390,6 @@ class DocumentsResource:
                     f"chunks file failed validation with {len(report.errors)} error(s)",
                     detail=report.errors,
                 )
-            # chunks_from_internal_json auto-detects envelope, bare list,
-            # or functional-pipeline by-doc dict — and routes every shape
-            # through payload_to_chunk so internal field names alias
-            # cleanly onto the public Chunk model.
             chunk_list: list[Chunk] = chunks_from_internal_json(p)
         else:
             report = validate_chunks(chunks)
@@ -460,10 +403,8 @@ class DocumentsResource:
         if not chunk_list:
             raise XragValidationError("chunk list is empty", code="chunks_empty")
 
-        # ---- 2. Resolve document_id ----------------------------------------
         doc_id = document_id or "doc_" + uuid.uuid4().hex[:24]
 
-        # ---- 3. Cached provider lookup (cheap in event loop) ---------------
         embedding = self._client._get_embedding()
         vs = self._client._get_vector_store(collection)
         embed_cfg = self._client._embedding_cfg
@@ -473,7 +414,6 @@ class DocumentsResource:
             raw_model = embed_cfg.options.get("model")
             model_tag = f"{raw_model}" if isinstance(raw_model, str) else embed_cfg.provider
 
-        # ---- 4. Embed + store in worker thread (blocking I/O) --------------
         chunk_count = await asyncio.to_thread(
             _embed_and_store,
             embedding,
@@ -485,7 +425,6 @@ class DocumentsResource:
             model_tag,
         )
 
-        # ---- 5. Register and return ----------------------------------------
         now = datetime.now(UTC)
         doc = Document(
             id=doc_id,
@@ -500,7 +439,6 @@ class DocumentsResource:
             metadata=dict(metadata or {}),
         )
         self._client._doc_registry[doc_id] = doc
-        # New chunks landed in the collection — drop the stale BM25 cache.
         self._client._invalidate_retrievers(collection)
         return doc
 
@@ -552,8 +490,6 @@ class DocumentsResource:
             out_path,
             include_embeddings,
         )
-
-    # ----------------------------------------------------------------- export internals
 
     @staticmethod
     def _scroll_to_list(
@@ -616,7 +552,6 @@ class DocumentsResource:
                         chunk = payload_to_chunk(p, include_embedding=include_embeddings)
                         prefix = "    " if first else ",\n    "
                         f.write(prefix)
-                        # model_dump_json is faster than json.dumps(model_dump())
                         f.write(chunk.model_dump_json())
                         first = False
                         count += 1
@@ -625,17 +560,12 @@ class DocumentsResource:
 
                 f.write("\n  ]\n}\n")
         except Exception:
-            # Best-effort cleanup of the partial tmp file before re-raising.
             tmp_path.unlink(missing_ok=True)
             raise
 
-        # Atomic rename — on POSIX this replaces the destination in one
-        # syscall. Path.replace() is the documented portable form.
         tmp_path.replace(out_path)
         logger.debug("exported %d chunks to %s", count, out_path)
         return out_path
-
-    # -------------------------------------------------------------- internals
 
     def _materialize_source(
         self,
@@ -645,8 +575,7 @@ class DocumentsResource:
     ) -> Path:
         """Return a local file path for the ingest source.
 
-        Bytes and file-like objects are spooled into
-        ``upload_dir/<tenant>/`` first.
+        Bytes and file-like objects are spooled into ``upload_dir/<tenant>/``.
         """
         upload_dir = self._client._upload_dir / tenant_id
         upload_dir.mkdir(parents=True, exist_ok=True)
@@ -664,7 +593,6 @@ class DocumentsResource:
             target.write_bytes(bytes(source))
             return target
 
-        # Treat as binary file-like.
         target = upload_dir / (name or f"upload_{uuid.uuid4().hex[:12]}.bin")
         with target.open("wb") as fh:
             while True:

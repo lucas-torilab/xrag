@@ -50,11 +50,8 @@ class RagResource:
         effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         request_id = "req_" + uuid.uuid4().hex[:24]
 
-        # ---- cheap setup, runs in the event loop -----------------------------
-        # rag.ask currently always uses hybrid retrieval — there's no
-        # reason to expose a per-call hybrid toggle on the RAG path.
         retriever = self._client._get_retriever(collection, hybrid=True)
-        generator = self._client._get_generator()  # auto-builds tracer too
+        generator = self._client._get_generator()
 
         retrieval_cfg = self._client._retrieval_defaults.model_copy(deep=True)
         options = dict(retrieval_cfg.options or {})
@@ -69,7 +66,6 @@ class RagResource:
         wants_rerank = bool(rerank) if rerank is not None else False
         reranker = self._client._get_reranker() if wants_rerank else None
 
-        # ---- blocking I/O on the thread pool --------------------------------
         from xrag.pipelines.helpers import run_retrieval
 
         gen_options = dict(self._client._generation_cfg.options or {})
