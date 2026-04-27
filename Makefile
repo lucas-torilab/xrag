@@ -10,7 +10,7 @@ format:
 	uv run ruff format .
 
 check: lint
-	python3 -m compileall src
+	python3 -m compileall xrag examples tools
 
 unit-test:
 	uv run pytest tests/unit -q

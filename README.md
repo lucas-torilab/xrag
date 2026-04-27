@@ -492,10 +492,22 @@ uv sync --all-extras --group dev
 
 ```bash
 make lint
+make check
 make unit-test
 ```
 
 After changing behavior, run a live CLI command that exercises the changed path.
+
+## CI/CD
+
+GitHub Actions now verifies the same core paths contributors should run locally:
+
+- `lint`: Ruff lint and format checks on a locked dev environment
+- `unit-test`: full-extras unit tests plus a real `python -m xrag.cli --help` smoke check
+- `package`: wheel + sdist build plus `twine check`
+- `contract`: installed-wheel compatibility against Python `3.11` and `3.12`, with both the pinned LangChain `0.2.17` floor and the `0.3` line
+
+Tag pushes matching `v*` reuse the verified package artifacts and publish them to the GitHub Release instead of rebuilding a second time during release.
 
 ## License
 
