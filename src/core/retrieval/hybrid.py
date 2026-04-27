@@ -10,6 +10,7 @@ from rank_bm25 import BM25Okapi
 
 from src.core.embedding.base import BaseEmbedding
 from src.core.retrieval.base import BaseRetriever
+from src.core.retrieval.drift import assert_embedding_model_match
 from src.core.vector_store.base import BaseVectorStore
 
 _TOKEN_RE = re.compile(r"\w+")
@@ -91,6 +92,7 @@ class HybridRetriever(BaseRetriever):
         self._bm25: BM25Okapi | None = None
         self._bm25_chunks: list[dict[str, Any]] = []
         self._bm25_lock = threading.Lock()
+        self._drift_checked = False
 
     def warmup(self) -> None:
         """Pre-pay first-query init costs so concurrent workers start warm.
@@ -155,6 +157,9 @@ class HybridRetriever(BaseRetriever):
         # --- Dense vector leg ---
         query_embedding = self._embedding.embed_query(query, options)
         vector_results = self._vector_store.query(query_embedding, top_k=vec_n, options=options)
+        if not self._drift_checked:
+            assert_embedding_model_match(vector_results, self._embedding.model_name)
+            self._drift_checked = True
         vector_ids = [c["chunk_id"] for c in vector_results]
         vector_map = {c["chunk_id"]: c for c in vector_results}
 

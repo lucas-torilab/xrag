@@ -47,9 +47,12 @@ def run_rag_query(
     Returns:
         Structured RAG query result.
     """
-    embedding_config = config.embedding or ProviderConfig(
-        provider="openai", options={"model": "text-embedding-3-small"}
-    )
+    if config.embedding is None:
+        raise ValueError(
+            "config.embedding is required: must match the model used at index time. "
+            "Silently defaulting would risk drifting against the indexed vectors."
+        )
+    embedding_config = config.embedding
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
     retrieval_config = config.retrieval or RetrievalConfig(provider="simple", options={"top_k": 5})
     generation_config = config.generation or ProviderConfig(
@@ -98,9 +101,12 @@ def run_rag_query_batch(
     Returns:
         List of RAG query results.
     """
-    embedding_config = config.embedding or ProviderConfig(
-        provider="openai", options={"model": "text-embedding-3-small"}
-    )
+    if config.embedding is None:
+        raise ValueError(
+            "config.embedding is required: must match the model used at index time. "
+            "Silently defaulting would risk drifting against the indexed vectors."
+        )
+    embedding_config = config.embedding
     vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
     retrieval_config = config.retrieval or RetrievalConfig(provider="simple", options={"top_k": 5})
     generation_config = config.generation or ProviderConfig(

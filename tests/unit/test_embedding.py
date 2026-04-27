@@ -54,3 +54,37 @@ def test_openai_embedding_embed_query(mock_cls: MagicMock) -> None:
 
     assert result == [0.5, 0.6]
     mock_instance.embed_query.assert_called_once_with("test query")
+
+
+@patch("src.core.embedding.openai.OpenAIEmbeddings")
+def test_openai_embedding_passes_dimensions_when_configured(mock_cls: MagicMock) -> None:
+    """``dimensions`` option threads through to OpenAIEmbeddings for Matryoshka shrinking."""
+    mock_cls.return_value = MagicMock()
+    build_embedding(
+        ProviderConfig(
+            provider="openai",
+            options={"model": "text-embedding-3-small", "dimensions": 512},
+        )
+    )
+    call_kwargs = mock_cls.call_args[1]
+    assert call_kwargs["model"] == "text-embedding-3-small"
+    assert call_kwargs["dimensions"] == 512
+
+
+@patch("src.core.embedding.openai.OpenAIEmbeddings")
+def test_openai_embedding_omits_dimensions_when_not_configured(mock_cls: MagicMock) -> None:
+    """No ``dimensions`` option → not forwarded; model keeps natural dim."""
+    mock_cls.return_value = MagicMock()
+    build_embedding(ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"}))
+    call_kwargs = mock_cls.call_args[1]
+    assert "dimensions" not in call_kwargs
+
+
+@patch("src.core.embedding.openai.OpenAIEmbeddings")
+def test_openai_embedding_exposes_model_name(mock_cls: MagicMock) -> None:
+    """``model_name`` returns the configured model — used by the drift check."""
+    mock_cls.return_value = MagicMock()
+    embedding = build_embedding(
+        ProviderConfig(provider="openai", options={"model": "text-embedding-3-large"})
+    )
+    assert embedding.model_name == "text-embedding-3-large"

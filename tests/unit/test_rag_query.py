@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.config.models import (
     AppConfig,
     PipelineConfig,
@@ -109,3 +111,36 @@ def test_run_rag_query_batch(
     first_result = json.loads(lines[0])
     assert first_result["query"] == "Q1"
     assert first_result["answer"] == "answer"
+
+
+def test_run_rag_query_requires_embedding_config() -> None:
+    """Missing ``config.embedding`` raises — silent fallback would risk drift."""
+    config = AppConfig(
+        pipeline=PipelineConfig(name="test"),
+        sources=[SourceConfig(path=Path("dummy.pdf"), doc_id="test")],
+        parser=ProviderConfig(provider="unstructured", options={}),
+        embedding=None,
+        vector_store=ProviderConfig(provider="chroma", options={}),
+        retrieval=RetrievalConfig(provider="simple", options={"top_k": 3}),
+        generation=ProviderConfig(provider="openai", options={}),
+    )
+    with pytest.raises(ValueError, match="config.embedding is required"):
+        run_rag_query(query="Q?", config=config)
+
+
+def test_run_rag_query_batch_requires_embedding_config(tmp_path: Path) -> None:
+    """Same guard on the batch entry point."""
+    input_path = tmp_path / "q.jsonl"
+    input_path.write_text(json.dumps({"question": "Q1"}) + "\n")
+    output_path = tmp_path / "out.jsonl"
+    config = AppConfig(
+        pipeline=PipelineConfig(name="test"),
+        sources=[SourceConfig(path=Path("dummy.pdf"), doc_id="test")],
+        parser=ProviderConfig(provider="unstructured", options={}),
+        embedding=None,
+        vector_store=ProviderConfig(provider="chroma", options={}),
+        retrieval=RetrievalConfig(provider="simple", options={"top_k": 3}),
+        generation=ProviderConfig(provider="openai", options={}),
+    )
+    with pytest.raises(ValueError, match="config.embedding is required"):
+        run_rag_query_batch(input_path=input_path, output_path=output_path, config=config)

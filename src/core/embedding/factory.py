@@ -16,5 +16,6 @@ def build_embedding(config: ProviderConfig) -> BaseEmbedding:
     """
     if config.provider == "openai":
         model = config.options.get("model", "text-embedding-3-small")
-        return OpenAIEmbedding(model=model)
+        dimensions = config.options.get("dimensions")
+        return OpenAIEmbedding(model=model, dimensions=dimensions)
     raise ValueError(f"unsupported embedding provider: {config.provider}")

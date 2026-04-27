@@ -6,6 +6,16 @@ from abc import ABC, abstractmethod
 class BaseEmbedding(ABC):
     """Abstract embedding interface."""
 
+    @property
+    def model_name(self) -> str | None:
+        """Identifier used to detect index/query embedder drift.
+
+        Concrete providers should return the same string the indexer
+        stamps onto each chunk's ``embedding_model`` payload; ``None``
+        opts the provider out of the drift check.
+        """
+        return None
+
     @abstractmethod
     def embed_texts(self, texts: list[str], options: dict[str, object]) -> list[list[float]]:
         """Embed a batch of document texts into vectors.
