@@ -34,6 +34,50 @@ def test_caches_start_empty() -> None:
     assert c._generator is None
     assert c._tracer is None
     assert c._vector_stores == {}
+    assert c._retrievers == {}
+
+
+def test_retriever_cached_per_collection_and_provider() -> None:
+    """Two distinct (collection, hybrid|simple) keys → two builds; same
+    key → exactly one. This is the BM25-index-rebuild fix.
+    """
+    c = _client()
+    built: list[tuple[str, str]] = []
+
+    def fake_build_retriever(cfg, _embedding, vector_store):
+        # vector_store is a fake too — provided by the patched
+        # build_vector_store below.
+        built.append((vector_store["collection"], cfg.provider))
+        return ("retriever", vector_store["collection"], cfg.provider)
+
+    def fake_build_vector_store(cfg):
+        return {"collection": cfg.options["collection_name"]}
+
+    def fake_build_embedding(_cfg):
+        return ("embedding-singleton",)
+
+    with (
+        patch("xrag.core.embedding.factory.build_embedding", side_effect=fake_build_embedding),
+        patch(
+            "xrag.core.vector_store.factory.build_vector_store", side_effect=fake_build_vector_store
+        ),
+        patch("xrag.core.retrieval.factory.build_retriever", side_effect=fake_build_retriever),
+    ):
+        h1 = c._get_retriever("alpha", hybrid=True)
+        h2 = c._get_retriever("alpha", hybrid=True)
+        s1 = c._get_retriever("alpha", hybrid=False)
+        s2 = c._get_retriever("alpha", hybrid=False)
+        h_beta = c._get_retriever("beta", hybrid=True)
+
+    # Same (collection, provider) → identical instance
+    assert h1 is h2
+    assert s1 is s2
+    # Different provider for the same collection → distinct instance
+    assert h1 is not s1
+    # Different collection → distinct instance
+    assert h1 is not h_beta
+    # Exactly three builds (alpha-hybrid, alpha-simple, beta-hybrid)
+    assert built == [("alpha", "hybrid"), ("alpha", "simple"), ("beta", "hybrid")]
 
 
 def test_embedding_built_once_and_reused() -> None:

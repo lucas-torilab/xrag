@@ -56,19 +56,16 @@ class RetrievalsResource:
         request_id = "req_" + uuid.uuid4().hex[:24]
 
         # ---- cheap setup, runs in the event loop -----------------------------
-        from xrag.core.retrieval.factory import build_retriever
-
-        embedding = self._client._get_embedding()
-        vector_store = self._client._get_vector_store(collection)
+        # Retriever is cached on the client by (collection, hybrid|simple) —
+        # avoids rebuilding the BM25 index on every call.
+        use_hybrid = hybrid is not False  # default True; explicit False disables
+        retriever = self._client._get_retriever(collection, hybrid=use_hybrid)
 
         retrieval_cfg = (
             config_overrides.model_copy(deep=True)
             if config_overrides
             else self._client._retrieval_defaults.model_copy(deep=True)
         )
-        if hybrid is False:
-            retrieval_cfg = retrieval_cfg.model_copy(update={"provider": "simple"})
-
         options = dict(retrieval_cfg.options or {})
         options["top_k"] = top_k
         options["filter"] = {
@@ -81,8 +78,6 @@ class RetrievalsResource:
         # Per-call rerank toggle. None ⇒ default OFF (mvp3 finding).
         wants_rerank = bool(rerank) if rerank is not None else False
         reranker = self._client._get_reranker() if wants_rerank else None
-
-        retriever = build_retriever(retrieval_cfg, embedding, vector_store)
 
         # ---- only the blocking call goes to the thread pool ------------------
         from xrag.pipelines.helpers import run_retrieval

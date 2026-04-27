@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from xrag.core.embedding.base import BaseEmbedding
     from xrag.core.generation.base import BaseGenerator
     from xrag.core.reranker.base import BaseReranker
+    from xrag.core.retrieval.base import BaseRetriever
     from xrag.core.tracing.base import BaseTracer
     from xrag.core.vector_store.base import BaseVectorStore
     from xrag.models.document import Document
@@ -121,6 +122,15 @@ class Xrag:
         self._generator: BaseGenerator | None = None
         self._tracer: BaseTracer | None = None
         self._vector_stores: dict[str, BaseVectorStore] = {}
+        # Retrievers are cached per (collection, retriever_provider). The
+        # hybrid retriever lazily builds a BM25 index over the *whole*
+        # collection on its first retrieve() call (reads every chunk,
+        # tokenizes, instantiates BM25Okapi) — re-running that per request
+        # would dominate latency for any non-trivial corpus. Per-call
+        # tunables (top_k, filter, bm25/vector candidate counts) are
+        # passed through retrieve()'s options dict and don't require
+        # rebuilding the retriever.
+        self._retrievers: dict[tuple[str, str], BaseRetriever] = {}
 
     # -------------------------------------------------------------- factories
 
@@ -298,6 +308,38 @@ class Xrag:
             tracer.setup()
             self._tracer = tracer
         return self._tracer
+
+    def _get_retriever(self, collection: str, *, hybrid: bool) -> BaseRetriever:
+        """Return a cached retriever for ``(collection, hybrid|simple)``.
+
+        First call for a key triggers ``build_retriever`` (cheap) and on
+        first ``retrieve()`` triggers ``HybridRetriever._ensure_bm25``
+        (expensive — scrolls the full collection). Subsequent calls
+        hit the warm cache and the warm BM25 index.
+        """
+        provider = "hybrid" if hybrid else "simple"
+        key = (collection, provider)
+        cached = self._retrievers.get(key)
+        if cached is not None:
+            return cached
+
+        from xrag.core.retrieval.factory import build_retriever
+
+        embedding = self._get_embedding()
+        vector_store = self._get_vector_store(collection)
+        # Construction-time defaults come from retrieval_defaults; per-call
+        # overrides (top_k, filter, ...) flow through retrieve()'s options
+        # at query time and don't need a fresh retriever instance.
+        ctor_cfg = self._retrieval_defaults.model_copy(deep=True)
+        ctor_cfg = ctor_cfg.model_copy(update={"provider": provider})
+        logger.debug(
+            "xrag client: building retriever for collection %r provider %r (cold)",
+            collection,
+            provider,
+        )
+        retriever = build_retriever(ctor_cfg, embedding, vector_store)
+        self._retrievers[key] = retriever
+        return retriever
 
     # -------------------------------------------------------------- internals
 
