@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from tools.evaluation.base import BaseEvaluator
 from xrag.config.models import ProviderConfig
-from xrag.core.evaluation.base import BaseEvaluator
 
 
 def build_evaluator(config: ProviderConfig) -> BaseEvaluator:
@@ -18,7 +18,7 @@ def build_evaluator(config: ProviderConfig) -> BaseEvaluator:
     """
     if config.provider == "ragas":
         try:
-            from xrag.core.evaluation.ragas_eval import RagasEvaluator
+            from tools.evaluation.ragas_eval import RagasEvaluator
         except ImportError as e:  # pragma: no cover — extras-gating
             raise ImportError(
                 "RAGAS evaluation support requires the [eval] extra. "

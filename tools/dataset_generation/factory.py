@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from tools.dataset_generation.base import BaseDatasetGenerator
+from tools.dataset_generation.template import TemplateDatasetGenerator
 from xrag.config.models import LlmConfig, ProviderConfig
-from xrag.core.dataset_generation.base import BaseDatasetGenerator
-from xrag.core.dataset_generation.template import TemplateDatasetGenerator
 
 
 def build_dataset_generator(
@@ -20,7 +20,7 @@ def build_dataset_generator(
     if config.provider == "template":
         return TemplateDatasetGenerator()
     if config.provider == "llm":
-        from xrag.core.dataset_generation.llm import LlmDatasetGenerator
+        from tools.dataset_generation.llm import LlmDatasetGenerator
 
         if llm_config is None:
             raise ValueError("llm dataset generator requires an llm config section")

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from tools.eval_dataset.base import BaseEvalDataset
+from tools.eval_dataset.financebench import FinanceBenchDataset
+from tools.eval_dataset.testset import TestsetDataset
 from xrag.config.models import ProviderConfig
-from xrag.core.eval_dataset.base import BaseEvalDataset
-from xrag.core.eval_dataset.financebench import FinanceBenchDataset
-from xrag.core.eval_dataset.testset import TestsetDataset
 
 
 def build_eval_dataset(config: ProviderConfig) -> BaseEvalDataset:

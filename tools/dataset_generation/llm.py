@@ -21,10 +21,10 @@ from typing import Any, Literal
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
+from tools.dataset_generation.base import BaseDatasetGenerator
+from tools.dataset_generation.template import _validate_examples
 from xrag.config.models import LlmConfig
 from xrag.config.settings import get_settings
-from xrag.core.dataset_generation.base import BaseDatasetGenerator
-from xrag.core.dataset_generation.template import _validate_examples
 
 logger = logging.getLogger(__name__)
 

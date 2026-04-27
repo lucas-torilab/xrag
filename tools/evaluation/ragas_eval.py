@@ -14,8 +14,8 @@ from ragas.metrics import (
     faithfulness,
 )
 
+from tools.evaluation.base import BaseEvaluator
 from xrag.config.settings import get_settings
-from xrag.core.evaluation.base import BaseEvaluator
 
 
 class _SuppressShortGenWarning(logging.Filter):

@@ -9,6 +9,19 @@ from typing import Annotated
 
 import typer
 
+from tools.eval_dataset.review import (
+    generate_dataset_review_html,
+    load_chunks_index,
+    load_dataset,
+)
+from tools.evaluation.preview import generate_eval_preview_html, load_run
+from tools.pipelines.chunk_eda import render_report, run_chunk_eda
+from tools.pipelines.dataset_peek import peek_datasets
+from tools.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
+from tools.pipelines.eval_run import run_eval_pipeline
+from tools.pipelines.parser_review import run_parser_review_pipeline
+from tools.pipelines.rag_baseline import run_baseline_rag
+from tools.review.chunker_review import generate_chunk_review_html, load_chunks
 from xrag.config.loader import (
     load_chunker_config,
     load_config,
@@ -19,28 +32,15 @@ from xrag.config.loader import (
 )
 from xrag.config.models import ProviderConfig
 from xrag.config.validator import validate_config
-from xrag.core.chunker.review import generate_chunk_review_html, load_chunks
 from xrag.core.common.logging import setup_logging
-from xrag.core.eval_dataset.review import (
-    generate_dataset_review_html,
-    load_chunks_index,
-    load_dataset,
-)
-from xrag.core.evaluation.preview import generate_eval_preview_html, load_run
 from xrag.core.vector_store.factory import build_vector_store
 from xrag.models.ingest import IngestRequest
-from xrag.pipelines.chunk_eda import render_report, run_chunk_eda
 from xrag.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 from xrag.pipelines.convert import run_convert_pipeline
-from xrag.pipelines.dataset_peek import peek_datasets
-from xrag.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
-from xrag.pipelines.eval_run import run_eval_pipeline
 from xrag.pipelines.indexing import run_indexing_pipeline
 from xrag.pipelines.ingest import run_ingest
 from xrag.pipelines.parser import run_parser_pipeline
 from xrag.pipelines.parser_preprocess import run_parser_preprocess_pipeline
-from xrag.pipelines.parser_review import run_parser_review_pipeline
-from xrag.pipelines.rag_baseline import run_baseline_rag
 from xrag.pipelines.rag_query import run_rag, run_rag_batch
 
 app = typer.Typer(help="Config-driven RAG CLI")

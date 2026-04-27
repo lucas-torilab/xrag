@@ -6,8 +6,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from tools.dataset_generation.factory import build_dataset_generator
 from xrag.config.models import DatasetGenerationConfig, ProviderConfig
-from xrag.core.dataset_generation.factory import build_dataset_generator
 from xrag.models.result import EvalCreateDatasetResult
 from xrag.pipelines.helpers import flatten_chunks
 

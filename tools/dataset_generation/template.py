@@ -6,8 +6,8 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
+from tools.dataset_generation.base import BaseDatasetGenerator
 from xrag.config.settings import get_settings
-from xrag.core.dataset_generation.base import BaseDatasetGenerator
 
 _PERIOD_PATTERN = re.compile(
     r"(?:January|February|March|April|May|June|July|August|September"

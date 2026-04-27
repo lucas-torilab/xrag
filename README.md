@@ -144,12 +144,21 @@ Full design: [`docs/sub-plans/xrag-public-api.md`](docs/sub-plans/xrag-public-ap
 
 - `xrag[parser-unstructured]` — `unstructured` + OCR (PDF, scanned docs)
 - `xrag[rerank-cohere]` — Cohere v3.5 reranker
-- `xrag[eval]` — RAGAS scoring (judge-LLM metrics)
 - `xrag[cli]` — Typer-based CLI (`rag-cli` entry point)
 - `xrag[chroma]` — Chroma backend (alternative to Qdrant)
 - `xrag[all]` — everything
 
-The core wheel installs only the engine: `pydantic`, `openai`, `langchain (>=0.2.17, <0.4)`, `qdrant-client`, `rank-bm25`, `python-docx`.
+The core wheel installs only the engine: `pydantic`, `openai`, `langchain (>=0.2.17, <0.4)`, `qdrant-client`, `rank-bm25`, `python-docx`, plus a few small utility deps.
+
+### Dev-only tooling (`tools/`)
+
+Eval scoring (RAGAS), dataset generation, and HTML viewers live under `tools/` at the repo root. They are **not** packaged into the wheel — wheel consumers don't need them. Running them requires a source clone plus the dev dependency group:
+
+```bash
+uv sync --all-extras --group dev
+```
+
+`make eval`, `make unit-test`, `python -m xrag.cli eval ...` and similar dev commands rely on `tools/` being on `sys.path` (pytest is configured for this).
 
 ## Key defaults
 
@@ -163,10 +172,11 @@ The core wheel installs only the engine: `pydantic`, `openai`, `langchain (>=0.2
 
 ## Project layout
 
-- [`xrag/cli.py`](xrag/cli.py): Typer CLI entrypoint.
+- [`xrag/cli.py`](xrag/cli.py): Typer CLI entrypoint (gated behind `[cli]` extra).
 - [`xrag/config/`](xrag/config/): YAML config and settings.
-- [`xrag/core/`](xrag/core/): parser, chunker, enrichment, dataset, embedding, retrieval, generation, and tracing subsystems.
-- [`xrag/pipelines/`](xrag/pipelines/): orchestration for CLI workflows.
+- [`xrag/core/`](xrag/core/): parser, chunker, enrichment, embedding, retrieval, reranker, generation, and tracing subsystems.
+- [`xrag/pipelines/`](xrag/pipelines/): library pipelines — `parser`, `parser_preprocess`, `chunk_prepare`, `indexing`, `ingest`, `rag_query`. (Eval/dataset/HTML-viewer pipelines live under [`tools/`](tools/).)
+- [`tools/`](tools/): **dev-only** — eval scoring, dataset generation, HTML viewers, eval datasets. Excluded from the wheel.
 - [`configs/`](configs/): runtime YAML configs.
 - [`docs/`](docs/README.md): user docs, plans, surveys, and terminology.
 - [`data/`](data/): local inputs and generated artifacts.

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from xrag.core.eval_dataset.base import BaseEvalDataset, EvalQuestion
+from tools.eval_dataset.base import BaseEvalDataset, EvalQuestion
 
 
 class TestsetDataset(BaseEvalDataset):
