@@ -3,8 +3,11 @@ from __future__ import annotations
 from xrag.config.models import ProviderConfig
 from xrag.config.settings import get_settings
 from xrag.core.reranker.base import BaseReranker
-from xrag.core.reranker.bedrock_cohere import BedrockCohereReranker
-from xrag.core.reranker.cohere import CohereReranker
+
+_COHERE_HINT = (
+    "Cohere reranker support requires the [rerank-cohere] extra. "
+    "Install with `pip install 'xrag[rerank-cohere]'`."
+)
 
 
 def build_reranker(config: ProviderConfig) -> BaseReranker:
@@ -25,12 +28,20 @@ def build_reranker(config: ProviderConfig) -> BaseReranker:
     if config.provider == "cohere":
         if not settings.cohere_api_key:
             raise ValueError("cohere reranker requires COHERE_API_KEY in settings/.env")
+        try:
+            from xrag.core.reranker.cohere import CohereReranker
+        except ImportError as e:  # pragma: no cover — extras-gating
+            raise ImportError(_COHERE_HINT) from e
         return CohereReranker(
             api_key=settings.cohere_api_key,
             model=config.options.get("model", "rerank-v3.5"),
             strict=config.options.get("strict", False),
         )
     if config.provider == "aws_bedrock_cohere":
+        try:
+            from xrag.core.reranker.bedrock_cohere import BedrockCohereReranker
+        except ImportError as e:  # pragma: no cover — extras-gating
+            raise ImportError(_COHERE_HINT) from e
         return BedrockCohereReranker(
             model=config.options.get("model", "cohere.rerank-v3-5:0"),
             region=config.options.get("region") or settings.aws_region,
