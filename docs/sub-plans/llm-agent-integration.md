@@ -4,7 +4,7 @@
 **Author:** Claude (planning pass, 2026-04-27)
 **Companion docs:** [`api/apis_design.md`](api/apis_design.md), [`api/phase1.md`](api/phase1.md), [`api/phase1_review.md`](api/phase1_review.md), [`api/system.md`](api/system.md), [`ingest-module-plan.md`](ingest-module-plan.md), [`../../llm-agent/docs/langchain-compat-audit.md`](../../../llm-agent/docs/langchain-compat-audit.md)
 **Target consumer repo:** `/data/lucas/projects/rag/llm-agent` (FastAPI + Django ORM + RabbitMQ; Python 3.11; uv)
-**Engine repo:** `henryle97/fin-rag` (this repo, ir_v2/)
+**Engine repo:** `henryle97/xrag` (this repo, ir_v2/; renamed from `henryle97/fin-rag` on 2026-04-27)
 
 ---
 
