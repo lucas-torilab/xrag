@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 from xrag.config.models import SourceConfig
 from xrag.errors import XragDocumentNotFound, XragError, XragValidationError
-from xrag.models.document import ChunksPage, Document, DocumentStatus
+from xrag.models.document import Chunk, ChunksPage, Document, DocumentStatus
 
 if TYPE_CHECKING:
     from xrag.client.base import Xrag
@@ -37,6 +37,25 @@ _BACKLOG_HINT = (
     "ships in a follow-up release; see docs/sub-plans/xrag-public-api.md "
     "§5.5.1 / §5.5.4 for the design"
 )
+
+# Payload keys that appear on every Qdrant point and must NOT leak back
+# into Chunk.metadata (they're already first-class fields on Chunk or
+# scoped at the collection level).
+_PAYLOAD_FIRST_CLASS = frozenset(
+    {"chunk_id", "id", "content", "text", "tenant_id", "document_id", "doc_id"}
+)
+
+
+def _chunk_from_payload(payload: dict[str, Any]) -> Chunk:
+    """Map a Qdrant payload (as returned by scroll/query) into the
+    public :class:`Chunk` shape."""
+    return Chunk(
+        id=str(payload.get("chunk_id") or payload.get("id") or ""),
+        text=str(payload.get("content") or payload.get("text") or ""),
+        metadata={k: v for k, v in payload.items() if k not in _PAYLOAD_FIRST_CLASS},
+        parent_id=payload.get("parent_id"),
+        chunk_type=payload.get("chunk_type"),
+    )
 
 
 class DocumentsResource:
@@ -131,21 +150,74 @@ class DocumentsResource:
 
     async def list_chunks(
         self,
-        document_id: str,  # noqa: ARG002
+        document_id: str,
         *,
-        tenant_id: str = "default",  # noqa: ARG002
-        cursor: str | None = None,  # noqa: ARG002
-        limit: int = 50,  # noqa: ARG002
+        tenant_id: str = "default",
+        cursor: str | None = None,
+        limit: int = 50,
     ) -> ChunksPage:
-        raise NotImplementedError(f"documents.list_chunks {_BACKLOG_HINT}")
+        """Paginated scroll over chunks belonging to ``document_id``.
+
+        v0.2.0 looks up ``collection`` from this client's in-memory
+        registry (i.e. the doc must have been ingested by *this* Xrag
+        instance). Persistent registries live in the wire-API consumer.
+
+        Pages of ``limit`` chunks; pass the returned ``next_cursor``
+        back as ``cursor=`` to fetch the next page. ``next_cursor=None``
+        on the response means no more pages.
+        """
+        effective_tenant = self._bound_tenant or tenant_id
+        if limit < 1 or limit > 1000:
+            raise XragValidationError("limit must be in [1, 1000]", code="limit_out_of_range")
+
+        doc = self._client._doc_registry.get(document_id)
+        if doc is None or doc.tenant_id != effective_tenant:
+            raise XragDocumentNotFound(
+                f"document {document_id!r} not found for tenant {effective_tenant!r}"
+            )
+
+        vs = self._client._get_vector_store(doc.collection)
+        payloads, next_offset = await asyncio.to_thread(
+            vs.scroll,
+            filter={"tenant_id": effective_tenant, "document_id": document_id},
+            limit=limit,
+            offset=cursor,
+        )
+        return ChunksPage(
+            chunks=[_chunk_from_payload(p) for p in payloads],
+            next_cursor=str(next_offset) if next_offset is not None else None,
+            total=None,  # Qdrant scroll doesn't return total — caller iterates
+        )
 
     async def delete(
         self,
-        document_id: str,  # noqa: ARG002
+        document_id: str,
         *,
-        tenant_id: str = "default",  # noqa: ARG002
+        tenant_id: str = "default",
     ) -> None:
-        raise NotImplementedError(f"documents.delete {_BACKLOG_HINT}")
+        """Delete every chunk belonging to ``document_id`` from its
+        collection, then drop the in-memory registry entry.
+
+        Filter-based delete on the cached vector store — single Qdrant
+        round trip, no scroll/materialise of points first. Idempotent:
+        deleting an already-deleted doc raises XragDocumentNotFound
+        (registry is the source of truth).
+        """
+        effective_tenant = self._bound_tenant or tenant_id
+        doc = self._client._doc_registry.get(document_id)
+        if doc is None or doc.tenant_id != effective_tenant:
+            raise XragDocumentNotFound(
+                f"document {document_id!r} not found for tenant {effective_tenant!r}"
+            )
+
+        vs = self._client._get_vector_store(doc.collection)
+        await asyncio.to_thread(
+            vs.delete_by_filter,
+            {"tenant_id": effective_tenant, "document_id": document_id},
+        )
+        # Remove from registry only after the delete succeeds — a half-
+        # failed delete keeps the entry so the caller can retry.
+        self._client._doc_registry.pop(document_id, None)
 
     async def index_chunks(
         self,

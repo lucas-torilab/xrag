@@ -57,6 +57,52 @@ class BaseVectorStore(ABC):
         """
         raise NotImplementedError
 
+    def scroll(
+        self,
+        *,
+        filter: dict[str, Any] | None = None,
+        limit: int = 50,
+        offset: Any = None,
+    ) -> tuple[list[dict[str, Any]], Any]:
+        """Cursor-paginated scan over stored chunks (no vector returned).
+
+        Args:
+            filter: Payload filter (same shape as ``query`` options['filter']).
+            limit: Max chunks to return in this page.
+            offset: Opaque cursor returned by a prior call. ``None`` starts
+                from the beginning.
+
+        Returns:
+            ``(chunks, next_offset)``. ``next_offset is None`` ⇒ no more pages.
+
+        Raises:
+            NotImplementedError: Provider does not support cursor-paginated
+                scrolling. Default in the base class so non-Qdrant providers
+                fail explicitly rather than silently misbehaving.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement scroll(); "
+            "use a Qdrant-backed store for documents.list_chunks / export_chunks"
+        )
+
+    def delete_by_filter(self, filter: dict[str, Any]) -> None:
+        """Delete every point matching the payload filter.
+
+        Required for ``documents.delete``. Default raises so non-Qdrant
+        backends opt in deliberately rather than silently failing.
+
+        Args:
+            filter: Non-empty payload filter (e.g. ``{"document_id": "doc_..."}``).
+
+        Raises:
+            ValueError: ``filter`` is empty (refuse to delete the world).
+            NotImplementedError: Provider has no filter-delete support.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement delete_by_filter(); "
+            "use a Qdrant-backed store for documents.delete"
+        )
+
     @abstractmethod
     def delete_collection(self) -> bool:
         """Delete the configured collection from the backend.

@@ -164,6 +164,46 @@ class QdrantVectorStore(BaseVectorStore):
                 break
         return results
 
+    def scroll(
+        self,
+        *,
+        filter: dict[str, Any] | None = None,
+        limit: int = 50,
+        offset: Any = None,
+    ) -> tuple[list[dict[str, Any]], Any]:
+        """Cursor-paginated scroll. ``offset=None`` starts from the
+        beginning; the second element of the returned tuple is the
+        opaque cursor for the next page (``None`` ⇒ done).
+        """
+        qdrant_filter = _build_qdrant_filter(filter)
+        points, next_offset = self._client.scroll(
+            collection_name=self._collection_name,
+            scroll_filter=qdrant_filter,
+            limit=limit,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
+        )
+        chunks = [dict(p.payload or {}) for p in points]
+        return chunks, next_offset
+
+    def delete_by_filter(self, filter: dict[str, Any]) -> None:
+        """Delete every point matching ``filter`` (refuses an empty
+        filter — would otherwise wipe the collection)."""
+        if not filter:
+            raise ValueError(
+                "delete_by_filter requires a non-empty filter; use delete_collection() "
+                "to drop the entire collection"
+            )
+        from qdrant_client.models import FilterSelector
+
+        qdrant_filter = _build_qdrant_filter(filter)
+        self._client.delete(
+            collection_name=self._collection_name,
+            points_selector=FilterSelector(filter=qdrant_filter),
+            wait=True,
+        )
+
     def delete_collection(self) -> bool:
         """Delete the configured collection from Qdrant.
 

@@ -122,7 +122,9 @@ async def _bench_search(client: Xrag, queries: list[str], *, top_k: int, rerank:
     print("Cold provider construction:")
     print(f"  build embedding:        {t_embed:7.1f} ms")
     print(f"  build vector_store:     {t_vs:7.1f} ms")
-    print(f"  build retriever:        {t_retr:7.1f} ms  (BM25 corpus is built on the first retrieve)")
+    print(
+        f"  build retriever:        {t_retr:7.1f} ms  (BM25 corpus is built on the first retrieve)"
+    )
     if rerank:
         print(f"  build reranker:         {t_rr:7.1f} ms")
     cold_construct_total = t_embed + t_vs + t_retr + t_rr
@@ -151,10 +153,7 @@ async def _bench_search(client: Xrag, queries: list[str], *, top_k: int, rerank:
     if warm:
         print(f"Warm ({len(warm)} subsequent calls): {_fmt_dist(warm)}")
         warm_mean = statistics.mean(warm)
-        print(
-            f"\n  Cold-vs-warm ratio (first / warm-mean): "
-            f"{t_first / warm_mean:5.1f}×"
-        )
+        print(f"\n  Cold-vs-warm ratio (first / warm-mean): {t_first / warm_mean:5.1f}×")
         print(
             f"  Provider-cache savings per call (vs no-cache): "
             f"~{cold_construct_total:.0f} ms (one-time-amortised across {len(warm) + 1} calls)"
@@ -189,9 +188,7 @@ async def main() -> None:
     args = parser.parse_args()
 
     if not Path(QDRANT_PATH).exists():
-        raise SystemExit(
-            f"{QDRANT_PATH} missing — run scripts/eval/ir_mvp3_all_docs.sh first"
-        )
+        raise SystemExit(f"{QDRANT_PATH} missing — run scripts/eval/ir_mvp3_all_docs.sh first")
     if not os.environ.get("OPENAI_API_KEY"):
         raise SystemExit("OPENAI_API_KEY required (used for query embedding)")
     if args.rerank and not os.environ.get("COHERE_API_KEY"):
