@@ -127,7 +127,10 @@ jobs:
         run: /tmp/wheel-test/bin/python -c "import xrag; print(xrag.__version__); assert callable(xrag.run_ingest)"
       - name: Run contract tests against installed wheel
         working-directory: /tmp
-        run: /tmp/wheel-test/bin/pytest ${{ github.workspace }}/tests/contract/ -v --tb=short
+        # Override pyproject's `pythonpath = ["."]` so pytest doesn't shadow
+        # the installed wheel with the source xrag/ tree (no _version.py
+        # there, so xrag.__version__ would resolve to the fallback).
+        run: /tmp/wheel-test/bin/pytest -o pythonpath= ${{ github.workspace }}/tests/contract/ -v --tb=short
 
   release:
     name: publish release artifacts
