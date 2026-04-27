@@ -24,6 +24,11 @@ from xrag.errors import (
     XragError,
     XragValidationError,
 )
+from xrag.models.chunk_adapters import (
+    chunk_to_payload,
+    chunks_from_internal_json,
+    payload_to_chunk,
+)
 from xrag.models.document import Chunk, ChunksPage, Document, DocumentStatus
 
 if TYPE_CHECKING:
@@ -39,13 +44,6 @@ _EXPORT_PAGE_SIZE = 256
 # Batch size for embedding + storing in index_chunks. Matches OpenAI's
 # practical safe maximum (2048 max, 100 for balanced throughput/memory).
 _INDEX_EMBED_BATCH = 100
-
-# Payload keys that appear on every Qdrant point and must NOT leak back
-# into Chunk.metadata (they're already first-class fields on Chunk or
-# scoped at the collection level).
-_PAYLOAD_FIRST_CLASS = frozenset(
-    {"chunk_id", "id", "content", "text", "tenant_id", "document_id", "doc_id"}
-)
 
 
 _LOCK_FILENAME = ".xrag_ingest.lock"
@@ -130,30 +128,6 @@ def _ingest_lock(
             lock_path.unlink(missing_ok=True)
 
 
-def _chunk_to_payload(
-    chunk: Chunk,
-    *,
-    tenant_id: str,
-    document_id: str,
-    model_tag: str | None,
-) -> dict[str, Any]:
-    """Convert a public :class:`Chunk` into a Qdrant payload."""
-    payload: dict[str, Any] = {
-        "chunk_id": chunk.id,
-        "content": chunk.text,
-        "tenant_id": tenant_id,
-        "document_id": document_id,
-    }
-    payload.update(chunk.metadata)
-    if chunk.chunk_type is not None:
-        payload["chunk_type"] = chunk.chunk_type
-    if chunk.parent_id is not None:
-        payload["parent_chunk_id"] = chunk.parent_id
-    if model_tag is not None:
-        payload["embedding_model"] = model_tag
-    return payload
-
-
 def _embed_and_store(
     embedding: Any,
     vs: Any,
@@ -171,7 +145,9 @@ def _embed_and_store(
         all_embeddings.extend(embedding.embed_texts(batch, embed_opts))
 
     payloads = [
-        _chunk_to_payload(c, tenant_id=tenant_id, document_id=document_id, model_tag=model_tag)
+        chunk_to_payload(
+            c, tenant_id=tenant_id, document_id=document_id, model_tag=model_tag
+        )
         for c in chunks
     ]
     for i in range(0, len(payloads), _INDEX_EMBED_BATCH):
@@ -181,28 +157,6 @@ def _embed_and_store(
             {},
         )
     return len(chunks)
-
-
-def _chunk_from_payload(payload: dict[str, Any], *, include_embedding: bool = False) -> Chunk:
-    """Convert a Qdrant payload into a public :class:`Chunk`.
-
-    When ``include_embedding`` is true, any returned vector is preserved
-    under ``metadata.__embedding__``.
-    """
-    metadata = {
-        k: v
-        for k, v in payload.items()
-        if k not in _PAYLOAD_FIRST_CLASS and k != "__embedding__"
-    }
-    if include_embedding and "__embedding__" in payload:
-        metadata["__embedding__"] = payload["__embedding__"]
-    return Chunk(
-        id=str(payload.get("chunk_id") or payload.get("id") or ""),
-        text=str(payload.get("content") or payload.get("text") or ""),
-        metadata=metadata,
-        parent_id=payload.get("parent_id"),
-        chunk_type=payload.get("chunk_type"),
-    )
 
 
 class DocumentsResource:
@@ -396,7 +350,7 @@ class DocumentsResource:
             offset=cursor,
         )
         return ChunksPage(
-            chunks=[_chunk_from_payload(p) for p in payloads],
+            chunks=[payload_to_chunk(p) for p in payloads],
             next_cursor=str(next_offset) if next_offset is not None else None,
             total=None,  # Qdrant scroll doesn't return total — caller iterates
         )
@@ -497,13 +451,11 @@ class DocumentsResource:
                     f"chunks file failed validation with {len(report.errors)} error(s)",
                     detail=report.errors,
                 )
-            raw_payload = json.loads(p.read_text(encoding="utf-8"))
-            raw_list = (
-                raw_payload.get("chunks", raw_payload)
-                if isinstance(raw_payload, dict)
-                else raw_payload
-            )
-            chunk_list: list[Chunk] = [Chunk.model_validate(c) for c in raw_list]
+            # chunks_from_internal_json auto-detects envelope, bare list,
+            # or functional-pipeline by-doc dict — and routes every shape
+            # through payload_to_chunk so internal field names alias
+            # cleanly onto the public Chunk model.
+            chunk_list: list[Chunk] = chunks_from_internal_json(p)
         else:
             report = validate_chunks(chunks)
             if not report.ok:
@@ -512,8 +464,7 @@ class DocumentsResource:
                     detail=report.errors,
                 )
             chunk_list = [
-                c if isinstance(c, Chunk) else Chunk.model_validate(c)
-                for c in chunks
+                c if isinstance(c, Chunk) else payload_to_chunk(c) for c in chunks
             ]
 
         if not chunk_list:
@@ -628,7 +579,7 @@ class DocumentsResource:
                 with_vectors=include_embeddings,
             )
             for p in payloads:
-                chunks.append(_chunk_from_payload(p, include_embedding=include_embeddings))
+                chunks.append(payload_to_chunk(p, include_embedding=include_embeddings))
             if offset is None:
                 break
         return chunks
@@ -674,7 +625,7 @@ class DocumentsResource:
                         with_vectors=include_embeddings,
                     )
                     for p in payloads:
-                        chunk = _chunk_from_payload(p, include_embedding=include_embeddings)
+                        chunk = payload_to_chunk(p, include_embedding=include_embeddings)
                         prefix = "    " if first else ",\n    "
                         f.write(prefix)
                         # model_dump_json is faster than json.dumps(model_dump())

@@ -238,6 +238,61 @@ def test_index_chunks_from_string_path(tmp_path: Path) -> None:
     assert doc.chunk_count == 1
 
 
+def test_index_chunks_from_multi_doc_internal_json(tmp_path: Path) -> None:
+    """index_chunks now accepts the functional pipeline's by-doc dict
+    shape directly — no manual converter step needed."""
+    p = tmp_path / "chunks.json"
+    p.write_text(
+        json.dumps(
+            {
+                "f1-doc": [
+                    {
+                        "chunk_id": "f1:section",
+                        "content": "section root",
+                        "child_chunk_ids": ["f1:leaf1"],  # parent — filtered
+                    },
+                    {
+                        "chunk_id": "f1:leaf1",
+                        "content": "leaf chunk text",
+                        "doc_id": "f1-doc",
+                        "chunk_type": "section",
+                        "heading_path": ["A", "B"],
+                    },
+                ],
+                "pj-doc": [
+                    {
+                        "chunk_id": "pj:leaf1",
+                        "content": "another doc's chunk",
+                        "doc_id": "pj-doc",
+                        "chunk_type": "section",
+                    }
+                ],
+            }
+        )
+    )
+    c = _client()
+    fake_vs = _FakeVS()
+    with (
+        patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
+        patch.object(c, "_get_vector_store", return_value=fake_vs),
+    ):
+        doc = asyncio.run(c.documents.index_chunks(p, collection="ir", tenant_id="dev"))
+    # Parent filtered; 2 leaves indexed.
+    assert doc.chunk_count == 2
+    stored_ids = [chunk["chunk_id"] for call in fake_vs.add_calls for chunk in call["chunks"]]
+    assert set(stored_ids) == {"f1:leaf1", "pj:leaf1"}
+    # Internal extras land in metadata.
+    f1_payload = next(
+        chunk for call in fake_vs.add_calls for chunk in call["chunks"]
+        if chunk["chunk_id"] == "f1:leaf1"
+    )
+    assert f1_payload["heading_path"] == ["A", "B"]
+    # Reserved keys do not leak — but document_id IS auto-injected, so it
+    # equals the *new* document_id, not the original "f1-doc" alias.
+    assert f1_payload["tenant_id"] == "dev"
+    assert f1_payload["document_id"] == doc.id
+
+
 def test_index_chunks_file_not_found_raises() -> None:
     c = _client()
     with pytest.raises(XragValidationError, match="not found"):

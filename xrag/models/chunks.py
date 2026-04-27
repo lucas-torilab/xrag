@@ -23,14 +23,16 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from xrag.models.chunk_adapters import reserved_metadata_keys
 from xrag.models.document import Chunk
 
 _MAX_ID_LEN = 128
 _MAX_TEXT_LEN = 32 * 1024
 
-_RESERVED_METADATA_KEYS = frozenset(
-    {"chunk_id", "id", "content", "text", "tenant_id", "document_id", "doc_id"}
-)
+# Single source of truth for reserved-keys lives in chunk_adapters; the
+# validator only flags user-supplied metadata that would collide with
+# auto-injected fields.
+_RESERVED_METADATA_KEYS = reserved_metadata_keys()
 
 
 class ChunkValidationError(BaseModel):
@@ -220,12 +222,21 @@ def validate_chunks(chunks: list[Any] | Any) -> ValidationReport:
 
 
 def validate_chunks_file(path: Path) -> ValidationReport:
-    """Validate a chunks JSON envelope file (as written by ``export_chunks``).
+    """Validate a chunks JSON file in any shape xrag itself produces.
 
-    Accepts either the full envelope ``{"schema_version": "1", "chunks": [...]}``
-    or a bare ``[...]`` array. Checks ``schema_version`` then delegates to
-    :func:`validate_chunks`.
+    Accepts:
+
+    * v0.2 envelope ``{"schema_version": "1", "chunks": [...]}`` —
+      ``schema_version`` is checked.
+    * Bare list ``[...]`` — public chunk dicts only.
+    * Functional-pipeline multi-doc dict ``{"<doc_id>": [...], ...}`` —
+      shape detected via :func:`xrag.models.chunk_adapters.flatten_chunks_payload`.
+
+    Checks the envelope's ``schema_version`` (when present) then delegates
+    to :func:`validate_chunks` against the flattened dict-list.
     """
+    from xrag.models.chunk_adapters import flatten_chunks_payload
+
     try:
         payload: Any = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -244,8 +255,10 @@ def validate_chunks_file(path: Path) -> ValidationReport:
         )
 
     schema_errors: list[ChunkValidationError] = []
-
-    if isinstance(payload, dict):
+    # Schema_version is only meaningful for the v0.2 envelope shape — a
+    # raw multi-doc dict from the functional pipeline doesn't carry one
+    # and shouldn't be flagged for its absence.
+    if isinstance(payload, dict) and "chunks" in payload:
         version = payload.get("schema_version")
         if version != "1":
             schema_errors.append(
@@ -256,17 +269,17 @@ def validate_chunks_file(path: Path) -> ValidationReport:
                     code="chunks_schema_version",
                 )
             )
-        chunks_data: Any = payload.get("chunks", [])
-    elif isinstance(payload, list):
-        chunks_data = payload
-    else:
+
+    try:
+        chunks_data = flatten_chunks_payload(payload)
+    except ValueError as exc:
         return ValidationReport(
             ok=False,
             errors=[
                 ChunkValidationError(
                     index=-1,
                     field=None,
-                    message="JSON root must be an object with 'chunks' key or a plain array",
+                    message=str(exc),
                     code="chunks_invalid_root",
                 )
             ],

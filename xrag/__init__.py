@@ -52,6 +52,7 @@ from xrag.errors import (
 )
 
 # Document / Chunk / Retrieval / RAG models (v0.2)
+from xrag.models.chunk_adapters import chunks_from_internal_json
 from xrag.models.chunks import (
     ChunkValidationError,
     ValidationReport,
@@ -137,6 +138,7 @@ __all__ = [
     "validate_chunks",
     "validate_chunks_file",
     "chunks_json_schema",
+    "chunks_from_internal_json",
     "ScoredChunk",
     "RetrievalRequest",
     "RetrievalResult",
