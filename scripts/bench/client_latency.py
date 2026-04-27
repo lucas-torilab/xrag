@@ -159,6 +159,60 @@ async def _bench_search(client: Xrag, queries: list[str], *, top_k: int, rerank:
             f"~{cold_construct_total:.0f} ms (one-time-amortised across {len(warm) + 1} calls)"
         )
 
+    # Phase 4: per-component breakdown of a warm search.
+    # Times each leg of HybridRetriever.retrieve directly so we can see
+    # where the warm budget actually goes (embed query, Qdrant search,
+    # BM25 scoring, RRF fusion).
+    print("\n--- Warm-search component breakdown ---")
+    embedding = client._get_embedding()
+    retriever = client._get_retriever(COLLECTION, hybrid=True)
+    vector_store = client._get_vector_store(COLLECTION)
+
+    t_embed_query: list[float] = []
+    t_vector_query: list[float] = []
+    t_bm25_score: list[float] = []
+    t_rrf_fuse: list[float] = []
+    t_total: list[float] = []
+
+    from xrag.core.retrieval.hybrid import _rrf_fuse, _tokenize
+
+    for q in queries[1:]:
+        t_call = time.perf_counter()
+
+        t0 = time.perf_counter()
+        q_vec = embedding.embed_query(q, {})
+        t_embed_query.append((time.perf_counter() - t0) * 1000)
+
+        t0 = time.perf_counter()
+        vector_results = vector_store.query(
+            q_vec, top_k=50, options={"filter": {"tenant_id": TENANT_ID}}
+        )
+        t_vector_query.append((time.perf_counter() - t0) * 1000)
+
+        t0 = time.perf_counter()
+        # BM25 scoring against the warm corpus (already built).
+        tokens = _tokenize(q)
+        bm25_scores = retriever._bm25.get_scores(tokens) if retriever._bm25 else []
+        bm25_top = sorted(
+            range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True
+        )[:50]
+        bm25_ids = [retriever._bm25_chunks[i]["chunk_id"] for i in bm25_top]
+        t_bm25_score.append((time.perf_counter() - t0) * 1000)
+
+        t0 = time.perf_counter()
+        vector_ids = [c["chunk_id"] for c in vector_results]
+        rrf = _rrf_fuse([vector_ids, bm25_ids], k=60)
+        sorted(rrf, key=lambda cid: rrf[cid], reverse=True)[:top_k]
+        t_rrf_fuse.append((time.perf_counter() - t0) * 1000)
+
+        t_total.append((time.perf_counter() - t_call) * 1000)
+
+    print(f"  embed_query   : {_fmt_dist(t_embed_query)}")
+    print(f"  qdrant_query  : {_fmt_dist(t_vector_query)}")
+    print(f"  bm25_score    : {_fmt_dist(t_bm25_score)}")
+    print(f"  rrf_fuse      : {_fmt_dist(t_rrf_fuse)}")
+    print(f"  total (sum)   : {_fmt_dist(t_total)}")
+
 
 async def _bench_ask(client: Xrag, queries: list[str], *, top_k: int) -> None:
     print(f"\n=== rag.ask (n={len(queries)}, top_k={top_k}) ===")
