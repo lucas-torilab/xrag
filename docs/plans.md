@@ -357,6 +357,7 @@ Details for this phase live in `docs/sub-plans/eval-dataset-generation-plan.md`.
 - use `parser`, not `ingest`, as the subsystem and command name
 - keep implementation grouped under `src/core/`
 - use provider-based extension with `base.py` and `factory.py`
+- base `xrag` install includes hosted Unstructured API support and lightweight local parsing; heavy local PDF/OCR parsing lives behind an extra
 - use Python `3.11+`, `uv`, `typer`, `pydantic`, `pydantic-settings`, `langchain`, and `ruff`
 - use separate docs for major component plans
 

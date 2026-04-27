@@ -23,6 +23,10 @@ _MP_CONTEXT = mp.get_context("spawn")
 
 _DOCX_SUFFIXES = {".docx", ".doc"}
 _PDF_SUFFIXES = {".pdf"}
+_PDF_EXTRA_HINT = (
+    "Local PDF parsing requires the [parser-unstructured-local-pdf] extra. "
+    "Install with `pip install 'xrag[parser-unstructured-local-pdf]'`."
+)
 
 
 def _partition_one(path_str: str, strategy: str, infer_table_structure: bool) -> list[dict]:
@@ -42,7 +46,10 @@ def _partition_one(path_str: str, strategy: str, infer_table_structure: bool) ->
             infer_table_structure=infer_table_structure,
         )
     elif suffix in _PDF_SUFFIXES:
-        from unstructured.partition.pdf import partition_pdf
+        try:
+            from unstructured.partition.pdf import partition_pdf
+        except ImportError as e:  # pragma: no cover - extras gating
+            raise ImportError(_PDF_EXTRA_HINT) from e
 
         elements = partition_pdf(
             filename=path_str,

@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 
 _DEFAULT_EMBEDDING = "openai:text-embedding-3-small"
-_DEFAULT_PARSER = "unstructured:fast"
+_DEFAULT_PARSER = "unstructured"
 _DEFAULT_CHUNKER = "section_table"
 _DEFAULT_ENRICHMENT: tuple[str, ...] = ("auto_keywords", "auto_questions")
 _KNOWN_ENRICHMENT_STAGES: frozenset[str] = frozenset(
@@ -605,7 +605,7 @@ class Xrag:
 
     @staticmethod
     def _parse_parser(spec: str) -> ProviderConfig:
-        """Parse parser strings like ``"unstructured:fast"``."""
+        """Parse parser strings like ``"unstructured"`` or ``"unstructured_local:fast"``."""
         if ":" not in spec:
             return ProviderConfig(provider=spec, options={})
         provider, _, strategy = spec.partition(":")

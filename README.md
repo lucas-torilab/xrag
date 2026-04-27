@@ -13,7 +13,7 @@ RAG ingest + retrieval engine for documents with text and tables. Section/table-
 
 ```toml
 # pyproject.toml — install from a tagged release
-"xrag[parser-unstructured,rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
+"xrag[rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
 ```
 
 For local development:
@@ -185,7 +185,7 @@ client = Xrag(
     generation="openai:gpt-4.1-nano",
     enrichment=("auto_keywords", "auto_questions"),
     reranker=None,
-    parser="unstructured:fast",
+    parser="unstructured",
     chunker="section_table",
     retrieval_defaults=RetrievalConfig(
         provider="hybrid",
@@ -242,9 +242,12 @@ You must set exactly one of `qdrant_url` or `qdrant_path`.
 
 #### Ingest Configuration
 
-- `parser: str = "unstructured:fast"`
+- `parser: str = "unstructured"`
   Parser configuration used by `client.documents.ingest(...)`.
-  Default is the Unstructured parser with the `fast` strategy.
+  Default is the hosted Unstructured API parser.
+  Use `unstructured_local:fast` for lightweight local parsing.
+  Add `xrag[parser-unstructured-local-pdf]` only when you want local PDF/OCR
+  parsing.
 - `chunker: str = "section_table"`
   Chunking strategy used during ingest.
   Default is the section/table-aware chunker.
@@ -449,20 +452,29 @@ Full design: [`docs/sub-plans/xrag-public-api.md`](docs/sub-plans/xrag-public-ap
 
 ## Optional dependency extras
 
-- `xrag[parser-unstructured]` — `unstructured` + OCR (PDF, scanned docs)
+- `xrag[parser-unstructured-local-pdf]` — local PDF/image/OCR parsing with Unstructured
 - `xrag[rerank-cohere]` — Cohere v3.5 reranker
 - `xrag[cli]` — Typer-based CLI (`rag-cli` entry point)
 - `xrag[chroma]` — Chroma backend (alternative to Qdrant)
 - `xrag[all]` — everything
 
-The core wheel installs only the engine: `pydantic`, `openai`, `langchain (>=0.2.17, <0.4)`, `qdrant-client`, `rank-bm25`, `python-docx`, plus a few small utility deps.
+The base `xrag` install includes the hosted Unstructured API path, parser
+preprocess support, and lightweight local parsing such as DOCX/text/HTML.
+Add `xrag[parser-unstructured-local-pdf]` only if you want local PDF/image/OCR
+parsing on the same machine.
 
 ### Dev-only tooling (`tools/`)
 
 Eval scoring (RAGAS), dataset generation, and HTML viewers live under `tools/` at the repo root. They are **not** packaged into the wheel — wheel consumers don't need them. Running them requires a source clone plus the dev dependency group:
 
 ```bash
-uv sync --all-extras --group dev
+uv sync --group dev --extra cli --extra chroma --extra rerank-cohere
+```
+
+Add the heavy local PDF parser stack only when you need it:
+
+```bash
+uv sync --group dev --extra cli --extra chroma --extra rerank-cohere --extra parser-unstructured-local-pdf
 ```
 
 `make eval`, `make unit-test`, `python -m xrag.cli eval ...` and similar dev commands rely on `tools/` being on `sys.path` (pytest is configured for this).

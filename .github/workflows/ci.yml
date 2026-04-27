@@ -52,8 +52,8 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
-      - name: Install with all extras + dev group
-        run: uv sync --locked --all-extras --group dev
+      - name: Install with dev group + runtime extras used by unit tests
+        run: uv sync --locked --group dev --extra cli --extra chroma --extra rerank-cohere
       - name: pytest tests/unit
         run: uv run pytest tests/unit -q --tb=short
       - name: Smoke test CLI

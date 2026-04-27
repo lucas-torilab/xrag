@@ -170,32 +170,28 @@ dependencies = [
     "langchain-openai>=0.1.22,<0.4",
     "qdrant-client>=1.12.0",
     "rank-bm25>=0.2.2",
-    "python-docx>=1.2.0",
+    "unstructured[docx]>=0.22.0",
     "boto3>=1.34.0",
 ]
 
 [project.optional-dependencies]
-parser-unstructured = [
-    "unstructured>=0.22.0",
-    "unstructured-client>=0.34.0",
-    "unstructured-inference>=1.6.7",
-    "unstructured-pytesseract>=0.3.15",
-    "pdf2image>=1.17.0",
-    "pdfminer-six>=20260107",
-    "pi-heif>=1.3.0",
-    "pillow-heif>=1.3.0",
-]
+parser-unstructured-local-pdf = ["unstructured[pdf]>=0.22.0"]
+parser-unstructured-local = ["xrag[parser-unstructured-local-pdf]"]
+parser-unstructured = ["xrag[parser-unstructured-local-pdf]"]
 rerank-cohere = ["cohere>=5.11.0"]
 eval = ["ragas>=0.2.0", "pyarrow>=23.0.1"]
 cli = ["typer>=0.12.3"]
 chroma = ["chromadb>=0.6.0"]
-all = ["xrag[parser-unstructured,rerank-cohere,eval,cli,chroma]"]
+all = ["xrag[parser-unstructured-local-pdf,rerank-cohere,eval,cli,chroma]"]
 
 [dependency-groups]
 dev = ["pytest>=8.3.0", "ruff>=0.11.13", "pre-commit>=3.8.0"]
 ```
 
-llm-agent installs `xrag[parser-unstructured,rerank-cohere]` — skips ragas/typer/chromadb. Saves ~1GB image bloat.
+llm-agent installs `xrag[rerank-cohere]` for the hosted Unstructured API path.
+Base installs keep lightweight local parsing. Only local PDF/OCR workers add
+`xrag[parser-unstructured-local-pdf]`, which avoids dragging `torch` and CUDA
+wheels into every consumer environment.
 
 ### 3.5 Carve non-library code out of the wheel
 
@@ -229,7 +225,7 @@ This test is the gate for tagging v0.1.0.
 uv build                               # → dist/xrag-0.1.0-py3-none-any.whl
 uv venv --python 3.12 /tmp/xrag-test
 /tmp/xrag-test/bin/uv pip install \
-    "/data/lucas/projects/rag/ir_v2/dist/xrag-0.1.0-py3-none-any.whl[parser-unstructured,rerank-cohere]"
+    "/data/lucas/projects/rag/ir_v2/dist/xrag-0.1.0-py3-none-any.whl[rerank-cohere]"
 /tmp/xrag-test/bin/python -c "from xrag import run_rag_query, run_ingest_pipeline; print('ok')"
 ```
 
@@ -242,7 +238,7 @@ Run the contract test against the **installed wheel**, not the source tree, to c
 - Tag `v0.1.0`, push tag.
 - README install snippet:
   ```toml
-  "xrag[parser-unstructured,rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
+  "xrag[rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
   ```
 
 ### 3.10 CI setup (new)
@@ -283,7 +279,7 @@ With D3 (Python 3.11 floor for xrag) and D4 (langchain dual-compat), there are *
 ### 4.2 Add `xrag` dep
 
 ```toml
-"xrag[parser-unstructured,rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
+"xrag[rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
 ```
 
 For local dev, document `uv pip install -e ../ir_v2` in `llm-agent/CLAUDE.md`.
@@ -431,7 +427,7 @@ Trivial — purely additive.
 |---|---|
 | xrag uses a langchain API that *looks* identical on 0.2 and 0.3 but behaves differently (e.g. pydantic v1 vs v2 internals) | xrag CI matrix runs Python {3.11, 3.12} × langchain {0.2.17, 0.3.x} — all four cells must pass the contract test. |
 | A future xrag commit accidentally introduces 3.12-only syntax | Ruff `target-version = "py311"` enforces — `UP006` / `UP007` / etc. flag PEP 695 generics on lint. Caught pre-merge. |
-| `xrag` wheel image bloat (`unstructured-inference` ~500MB) | mvp3 config uses `strategy: fast` (no YOLOX). Audit whether `unstructured-inference` is reachable from the fast path; if not, demote to a separate `parser-unstructured-yolox` extra. |
+| Local parser dependencies pull `torch` and large CUDA wheels into every environment | Keep hosted Unstructured API support and lightweight local parsing in the base install, and gate local PDF/OCR parsing behind `xrag[parser-unstructured-local-pdf]`. |
 | Two-repo iteration tax | Editable install (`uv pip install -e ../ir_v2`) for local dev. Tagged versions only for PR/CI. CHANGELOG in xrag. |
 | `xrag` private API import in llm-agent | Lint rule: only `from xrag import X` at module level; no `from xrag.core.* import *`. Reviewer-enforced; no automated check yet. |
 | Resource files missed in package_data | Wheel-install contract test (§3.7) catches this — runs against installed wheel, not source. |

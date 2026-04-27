@@ -158,7 +158,7 @@ client = Xrag(
     generation="openai:gpt-4.1-nano",
     enrichment=("auto_keywords", "auto_questions"),
     reranker=None,
-    parser="unstructured:fast",
+    parser="unstructured",
     chunker="section_table",
     retrieval_defaults=RetrievalConfig(
         provider="hybrid",
@@ -203,7 +203,11 @@ Set exactly one of them.
 #### Ingest behavior
 
 - `parser`
-  Parser provider configuration for `documents.ingest`
+  Parser provider configuration for `documents.ingest`.
+  Default is the hosted `unstructured` API parser.
+  `unstructured_local:fast` works for the lightweight local path in the base
+  install. Add `xrag[parser-unstructured-local-pdf]` only for local PDF/OCR
+  parsing.
 - `chunker`
   Chunking strategy for `documents.ingest`
 - `enrichment`
