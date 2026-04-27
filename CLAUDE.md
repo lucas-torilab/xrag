@@ -195,7 +195,7 @@ See `docs/sub-plans/ingest-module-plan.md` for the full design.
 
 ## Coding Conventions
 
-- Python 3.12, ruff line-length 100, double quotes, 4-space indent
+- Python 3.11+, ruff line-length 100, double quotes, 4-space indent
 - Pydantic models (not dataclasses) for config and domain data
 - Google-style docstrings on all functions and classes
 - Conventional Commits: `feat(parser):`, `fix(config):`, `test(chunker):`, `docs(plans):`
