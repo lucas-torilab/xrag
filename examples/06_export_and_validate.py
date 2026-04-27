@@ -17,7 +17,8 @@ from pathlib import Path
 
 from xrag import Chunk, Xrag, validate_chunks_file
 
-COLLECTION = "ir_prechunked"
+SOURCE_COLLECTION = "ir_prechunked"
+TARGET_COLLECTION = "ir_prechunked_v2"
 ROOT = Path("data/dev/xrag_examples/06_export_and_validate")
 SNAPSHOT = ROOT / "snapshot.json"
 
@@ -36,10 +37,10 @@ async def main() -> None:
         generation="openai:gpt-4.1-nano",
     )
     try:
-        await client.documents.index_chunks(_seed_chunks(), collection=COLLECTION)
+        await client.documents.index_chunks(_seed_chunks(), collection=SOURCE_COLLECTION)
 
         out = await client.documents.export_chunks(
-            collection=COLLECTION,
+            collection=SOURCE_COLLECTION,
             output=SNAPSHOT,
         )
         print(f"exported snapshot to {out}")
@@ -54,12 +55,11 @@ async def main() -> None:
             f"({len(report.warnings)} warnings)"
         )
 
-        # Re-index into the same collection — Qdrant upserts on conflict,
-        # so the round-trip demonstrates "what landed = what we read back"
-        # without needing a second collection (which local-file Qdrant
-        # can't open concurrently within one process).
-        doc = await client.documents.index_chunks(SNAPSHOT, collection=COLLECTION)
-        print(f"re-indexed {doc.chunk_count} chunks (round-trip)")
+        # Re-index into a DIFFERENT collection in the same Qdrant store.
+        # Works because the underlying QdrantClient is shared per-Xrag —
+        # two collections, one client, one local-file lock.
+        doc = await client.documents.index_chunks(SNAPSHOT, collection=TARGET_COLLECTION)
+        print(f"re-indexed {doc.chunk_count} chunks into {TARGET_COLLECTION}")
     finally:
         client.close()
 

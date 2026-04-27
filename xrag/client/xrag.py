@@ -24,6 +24,8 @@ from xrag.config.models import (
 from xrag.errors import XragValidationError
 
 if TYPE_CHECKING:
+    from qdrant_client import QdrantClient
+
     from xrag.client.resources.documents import DocumentsResource
     from xrag.client.resources.rag import RagResource
     from xrag.client.resources.retrievals import RetrievalsResource
@@ -120,13 +122,19 @@ class Xrag:
         # Provider cache — built lazily on first use, reused for the
         # lifetime of the client. Saves the per-call cost of constructing
         # OpenAI / Qdrant / Cohere HTTP clients (~70–300 ms on warm-cache
-        # search/ask calls). Vector stores are keyed by collection name
-        # because the underlying client is per-collection.
+        # search/ask calls).
         self._embedding: BaseEmbedding | None = None
         self._reranker: BaseReranker | None = None
         self._generator: BaseGenerator | None = None
         self._tracer: BaseTracer | None = None
+        # Vector stores are keyed by collection name; they all share the
+        # underlying ``QdrantClient`` so one HTTP/connection pool serves
+        # every collection in this Xrag instance. Local-mode (file lock
+        # per path) only works because of this sharing.
         self._vector_stores: dict[str, BaseVectorStore] = {}
+        # QdrantClient cache, keyed by (kind, location) — one entry per
+        # Xrag in url-mode or path-mode.
+        self._qdrant_clients: dict[tuple[str, str], QdrantClient] = {}
         # Retrievers are cached per (collection, retriever_provider). The
         # hybrid retriever lazily builds a BM25 index over the *whole*
         # collection on its first retrieve() call (reads every chunk,
@@ -278,21 +286,61 @@ class Xrag:
         cached = self._vector_stores.get(collection)
         if cached is not None:
             return cached
-        from xrag.core.vector_store.factory import build_vector_store
+        from xrag.core.vector_store.qdrant import QdrantVectorStore
 
-        options: dict[str, object] = {
-            "collection_name": collection,
-            "distance": "cosine",
-        }
-        if self._qdrant_path is not None:
-            options["path"] = str(self._qdrant_path)
-        else:
-            options["url"] = self._qdrant_url
-        cfg = ProviderConfig(provider="qdrant", options=options)
-        logger.debug("xrag client: building vector store for collection %r (cold)", collection)
-        vs = build_vector_store(cfg)
+        # Per-collection vector store, but the underlying QdrantClient is
+        # shared per-Xrag — single HTTP/connection pool serves every
+        # collection, and local-file mode (which holds a per-path file
+        # lock) can serve more than one collection in the same process.
+        client = self._get_qdrant_client()
+        logger.debug(
+            "xrag client: building vector store for collection %r (cold)",
+            collection,
+        )
+        vs = QdrantVectorStore(
+            collection_name=collection,
+            client=client,
+            distance="cosine",
+        )
         self._vector_stores[collection] = vs
         return vs
+
+    def _get_qdrant_client(self) -> QdrantClient:
+        """Return the cached :class:`QdrantClient` for this Xrag's location.
+
+        Built lazily on first call, reused for the rest of the client's
+        lifetime. One client per Xrag (per ``url`` or ``path``); collections
+        ride on top.
+        """
+        from qdrant_client import QdrantClient
+
+        if self._qdrant_path is not None:
+            key: tuple[str, str] = ("path", str(self._qdrant_path))
+        else:
+            key = ("url", str(self._qdrant_url))
+
+        cached = self._qdrant_clients.get(key)
+        if cached is not None:
+            return cached
+
+        from xrag.config.settings import get_settings
+
+        settings = get_settings()
+        if self._qdrant_path is not None:
+            path = str(self._qdrant_path)
+            if path == ":memory:":
+                client = QdrantClient(location=":memory:")
+            else:
+                client = QdrantClient(path=path)
+        else:
+            client = QdrantClient(
+                url=self._qdrant_url,
+                api_key=settings.qdrant_api_key,
+                prefer_grpc=False,
+            )
+        logger.debug("xrag client: built shared QdrantClient (%s=%s)", *key)
+        self._qdrant_clients[key] = client
+        return client
 
     def _get_reranker(self) -> BaseReranker | None:
         """Return the cached reranker, or ``None`` if not configured.
@@ -515,14 +563,24 @@ class Xrag:
     def close(self) -> None:
         """Release cached providers and close open connections.
 
-        Safe to call more than once.
+        Safe to call more than once. Vector stores are dropped first
+        (they hold borrowed references to the shared QdrantClient), then
+        each shared QdrantClient is closed exactly once.
         """
+        # Drop borrowed-client vector stores; their close() is a no-op.
         for vs in self._vector_stores.values():
             try:
                 vs.close()
             except Exception:
                 pass
         self._vector_stores.clear()
+        # Now close each shared QdrantClient once.
+        for client in self._qdrant_clients.values():
+            try:
+                client.close()
+            except Exception:
+                pass
+        self._qdrant_clients.clear()
         self._retrievers.clear()
         for provider in (self._embedding, self._reranker, self._generator, self._tracer):
             if provider is not None and hasattr(provider, "close"):

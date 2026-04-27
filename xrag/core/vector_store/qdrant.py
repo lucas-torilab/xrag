@@ -53,16 +53,27 @@ class QdrantVectorStore(BaseVectorStore):
         path: str | None = None,
         prefer_grpc: bool = False,
         distance: str = "cosine",
+        client: QdrantClient | None = None,
     ) -> None:
-        if path is not None:
-            if path == ":memory:":
-                self._client = QdrantClient(location=":memory:")
-            else:
-                self._client = QdrantClient(path=path)
-        elif url is not None:
-            self._client = QdrantClient(url=url, api_key=api_key, prefer_grpc=prefer_grpc)
+        if client is not None:
+            # Caller-managed client (typically the per-Xrag shared instance).
+            # We borrow it for the lifetime of this store and skip closing it
+            # on ``close()`` — the owner handles teardown.
+            self._client = client
+            self._owns_client = False
         else:
-            self._client = QdrantClient(location=":memory:")
+            if path is not None:
+                if path == ":memory:":
+                    self._client = QdrantClient(location=":memory:")
+                else:
+                    self._client = QdrantClient(path=path)
+            elif url is not None:
+                self._client = QdrantClient(
+                    url=url, api_key=api_key, prefer_grpc=prefer_grpc
+                )
+            else:
+                self._client = QdrantClient(location=":memory:")
+            self._owns_client = True
         self._collection_name = collection_name
         self._distance = _resolve_distance(distance)
 
@@ -235,13 +246,14 @@ class QdrantVectorStore(BaseVectorStore):
         return True
 
     def close(self) -> None:
-        """Close the underlying QdrantClient and release the local file lock.
+        """Close the underlying QdrantClient if this store owns it.
 
-        Required between ``delete_collection`` and a subsequent indexer
-        run that re-opens the same on-disk path — local Qdrant uses
-        ``portalocker`` and refuses concurrent process holders.
+        When the client was passed in via the constructor (per-Xrag
+        shared instance), the owner is responsible for teardown — calling
+        ``close()`` here is a no-op so sibling stores keep working.
         """
-        self._client.close()
+        if self._owns_client:
+            self._client.close()
 
     def _ensure_collection(self, vector_size: int) -> None:
         """Create the target collection (with payload indexes) if it does not already exist."""
