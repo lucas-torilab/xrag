@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-uv run python -m src.cli eval run \
+uv run python -m xrag.cli eval run \
   --dataset financebench \
   --filter-doc AMD_2022_10K \
   --config configs/rag-financebench.yml \

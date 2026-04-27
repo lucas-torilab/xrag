@@ -23,7 +23,7 @@
 
 ## Coding Style & Naming Conventions
 
-- Target Python `3.12`.
+- Target Python `3.11+`.
 - Use 4-space indentation and ASCII unless a file already requires Unicode.
 - Prefer small, explicit modules over large utility files.
 - Use `snake_case` for files, functions, and variables; `PascalCase` for classes.

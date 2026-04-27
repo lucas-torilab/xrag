@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from src.config.models import AppConfig, PipelineConfig, ProviderConfig, SourceConfig
-from src.models.result import ParseBundle
-from src.pipelines.parser import run_parser_pipeline
+from xrag.config.models import AppConfig, PipelineConfig, ProviderConfig, SourceConfig
+from xrag.models.result import ParseBundle
+from xrag.pipelines.parser import run_parser_pipeline
 
 
 class FakeParser:
@@ -64,7 +64,7 @@ def test_run_parser_pipeline_writes_raw_output(
     stale_documents.parent.mkdir(parents=True, exist_ok=True)
     stale_documents.write_text("{}")
 
-    monkeypatch.setattr("src.pipelines.parser.build_parser", lambda _: FakeParser())
+    monkeypatch.setattr("xrag.pipelines.parser.build_parser", lambda _: FakeParser())
 
     result = run_parser_pipeline(
         config=config,

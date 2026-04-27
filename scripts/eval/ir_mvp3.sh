@@ -19,7 +19,7 @@ cd "$(dirname "$0")/../.."
 # Gap 0c: RAGFlow-style parent exclusion at index time.
 export EXCLUDE_PARENTS_FROM_INDEX=true
 
-uv run python -m src.cli eval run \
+uv run python -m xrag.cli eval run \
   --dataset testset \
   --input data/artifacts/ir_document/eval-llm/testset.jsonl \
   --config configs/rag-ir-mvp3.yml \

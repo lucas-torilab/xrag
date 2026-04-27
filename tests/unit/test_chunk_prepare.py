@@ -6,9 +6,9 @@ from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
-from src.cli import app
-from src.config.models import EnrichmentConfig, ProviderConfig
-from src.pipelines.chunk_prepare import run_chunk_prepare_pipeline
+from xrag.cli import app
+from xrag.config.models import EnrichmentConfig, ProviderConfig
+from xrag.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 
 
 def test_run_chunk_prepare_pipeline_builds_section_text_and_table_chunks(tmp_path: Path) -> None:
@@ -335,7 +335,7 @@ def test_section_table_chunker_skips_parenthetical_caption_as_heading(
     assert "Stated in U.S. Dollars" in all_text
 
 
-@patch("src.pipelines.chunk_prepare.run_enrichment_pipeline")
+@patch("xrag.pipelines.chunk_prepare.run_enrichment_pipeline")
 def test_run_chunk_prepare_pipeline_runs_enrichment_when_configured(
     mock_run_enrichment: MagicMock,
     tmp_path: Path,
@@ -371,7 +371,7 @@ def test_run_chunk_prepare_pipeline_runs_enrichment_when_configured(
     assert all(chunk["summary_kwd"] == "fake summary" for chunk in payload)
 
 
-@patch("src.pipelines.chunk_prepare.run_enrichment_pipeline")
+@patch("xrag.pipelines.chunk_prepare.run_enrichment_pipeline")
 def test_run_chunk_prepare_pipeline_skips_enrichment_when_pipeline_empty(
     mock_run_enrichment: MagicMock,
     tmp_path: Path,

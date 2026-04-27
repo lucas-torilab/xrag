@@ -9,14 +9,14 @@
 # Output:   experiments/eval/rag-ir-baseline-ragflow-YYYYMMDD-HHMM/
 #
 # Requires pre-indexed ragflow chunks:
-#   uv run python -m src.cli indexing \
+#   uv run python -m xrag.cli indexing \
 #     --input data/artifacts/ir_document/chunked-ragflow/chunks.json \
 #     --config configs/rag-ir-baseline-ragflow.yml
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-uv run python -m src.cli eval run \
+uv run python -m xrag.cli eval run \
   --dataset testset \
   --input data/artifacts/ir_document/eval-llm/testset.jsonl \
   --config configs/rag-ir-baseline-ragflow.yml \

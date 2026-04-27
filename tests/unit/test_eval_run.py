@@ -5,12 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from src.config.models import ProviderConfig
-from src.core.eval_dataset.base import EvalQuestion
-from src.core.eval_dataset.factory import build_eval_dataset
-from src.core.eval_dataset.financebench import FinanceBenchDataset
-from src.core.eval_dataset.testset import TestsetDataset
-from src.pipelines.eval_run import (
+from tools.eval_dataset.base import EvalQuestion
+from tools.eval_dataset.factory import build_eval_dataset
+from tools.eval_dataset.financebench import FinanceBenchDataset
+from tools.eval_dataset.testset import TestsetDataset
+from tools.pipelines.eval_run import (
     _aggregate_context_metrics,
     _aggregate_deterministic_metrics,
     _compute_deterministic_metrics,
@@ -18,7 +17,8 @@ from src.pipelines.eval_run import (
     _family_key,
     _numeric_match,
 )
-from src.pipelines.helpers import count_context_chars
+from xrag.config.models import ProviderConfig
+from xrag.pipelines.helpers import count_context_chars
 
 
 def _build_financebench_jsonl(tmp_path: Path) -> Path:

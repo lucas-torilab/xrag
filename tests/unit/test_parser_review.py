@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from src.cli import app
-from src.pipelines.parser_review import run_parser_review_pipeline
+from tools.pipelines.parser_review import run_parser_review_pipeline
+from xrag.cli import app
 
 
 def test_run_parser_review_pipeline_writes_html(tmp_path: Path) -> None:

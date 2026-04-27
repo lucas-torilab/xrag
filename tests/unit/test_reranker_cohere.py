@@ -11,7 +11,7 @@ def _make_reranker(model: str = "rerank-v3.5", strict: bool = False):
     with patch("cohere.Client") as mock_client_cls:
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
-        from src.core.reranker.cohere import CohereReranker
+        from xrag.core.reranker.cohere import CohereReranker
 
         reranker = CohereReranker(api_key="test-key", model=model, strict=strict)
     return reranker, mock_client
@@ -118,7 +118,7 @@ def test_rerank_api_failure_logs_warning(caplog) -> None:
 
     reranker, client = _make_reranker(model="rerank-v3.5")
     client.rerank.side_effect = RuntimeError("cohere down")
-    with caplog.at_level(logging.WARNING, logger="src.core.reranker.cohere"):
+    with caplog.at_level(logging.WARNING, logger="xrag.core.reranker.cohere"):
         reranker.rerank("q", [{"chunk_id": "a", "content": "x"}], {})
     assert any("cohere rerank failed" in rec.message for rec in caplog.records)
     assert any("rerank-v3.5" in rec.message for rec in caplog.records)

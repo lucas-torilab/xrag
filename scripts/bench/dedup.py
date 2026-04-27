@@ -1,4 +1,4 @@
-"""Micro-benchmark for ``src.core.retrieval.dedup.dedup_by_family``.
+"""Micro-benchmark for ``xrag.core.retrieval.dedup.dedup_by_family``.
 
 Runs a few realistic scenarios end-to-end and prints mean / p50 / p95 / p99
 timings plus throughput. Uses only the standard library so it can be run
@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from src.core.retrieval.dedup import dedup_by_family
+from xrag.core.retrieval.dedup import dedup_by_family
 
 
 def _make_hits(

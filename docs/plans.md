@@ -40,7 +40,7 @@ The config decides whether a run is:
 
 ## Engineering Defaults
 
-- Python `3.12`
+- Python `3.11+`
 - `uv` for dependency and environment management
 - `typer` for CLI construction
 - `pydantic` for typed models and validation
@@ -292,7 +292,7 @@ These models should remain provider-agnostic.
 ### Phase 1: Repo foundation
 
 - create `pyproject.toml`
-- set Python `3.12`
+- set Python `3.11+`
 - set up `uv`
 - set up `ruff`
 - add package structure under `src/`
@@ -354,7 +354,7 @@ Details for this phase live in `docs/sub-plans/eval-dataset-generation-plan.md`.
 - use `parser`, not `ingest`, as the subsystem and command name
 - keep implementation grouped under `src/core/`
 - use provider-based extension with `base.py` and `factory.py`
-- use Python `3.12`, `uv`, `typer`, `pydantic`, `pydantic-settings`, `langchain`, and `ruff`
+- use Python `3.11+`, `uv`, `typer`, `pydantic`, `pydantic-settings`, `langchain`, and `ruff`
 - use separate docs for major component plans
 
 ## Out of Scope for the Master Plan

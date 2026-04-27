@@ -4,14 +4,14 @@ from unittest.mock import patch
 
 import pytest
 
-from src.config.models import ProviderConfig
+from xrag.config.models import ProviderConfig
 
 
 def test_build_reranker_cohere_requires_api_key() -> None:
     """Factory raises when cohere provider is selected but COHERE_API_KEY is unset."""
-    from src.core.reranker.factory import build_reranker
+    from xrag.core.reranker.factory import build_reranker
 
-    with patch("src.core.reranker.factory.get_settings") as mock_get_settings:
+    with patch("xrag.core.reranker.factory.get_settings") as mock_get_settings:
         mock_get_settings.return_value.cohere_api_key = None
         with pytest.raises(ValueError, match="COHERE_API_KEY"):
             build_reranker(ProviderConfig(provider="cohere", options={}))
@@ -19,10 +19,10 @@ def test_build_reranker_cohere_requires_api_key() -> None:
 
 def test_build_reranker_cohere_uses_configured_model_and_strict() -> None:
     """Factory passes model + strict options through to CohereReranker."""
-    from src.core.reranker.factory import build_reranker
+    from xrag.core.reranker.factory import build_reranker
 
     with (
-        patch("src.core.reranker.factory.get_settings") as mock_get_settings,
+        patch("xrag.core.reranker.factory.get_settings") as mock_get_settings,
         patch("cohere.Client"),
     ):
         mock_get_settings.return_value.cohere_api_key = "test-key"
@@ -38,7 +38,7 @@ def test_build_reranker_cohere_uses_configured_model_and_strict() -> None:
 
 def test_build_reranker_unknown_provider_raises() -> None:
     """Unknown reranker provider raises ValueError."""
-    from src.core.reranker.factory import build_reranker
+    from xrag.core.reranker.factory import build_reranker
 
     with pytest.raises(ValueError, match="unsupported reranker provider"):
         build_reranker(ProviderConfig(provider="mystery", options={}))
@@ -46,10 +46,10 @@ def test_build_reranker_unknown_provider_raises() -> None:
 
 def test_build_reranker_bedrock_cohere_uses_settings_region_as_fallback() -> None:
     """Factory falls back to AWS_REGION from settings when options omits region."""
-    from src.core.reranker.factory import build_reranker
+    from xrag.core.reranker.factory import build_reranker
 
     with (
-        patch("src.core.reranker.factory.get_settings") as mock_get_settings,
+        patch("xrag.core.reranker.factory.get_settings") as mock_get_settings,
         patch("boto3.client") as mock_boto3_client,
     ):
         mock_settings = mock_get_settings.return_value
@@ -64,10 +64,10 @@ def test_build_reranker_bedrock_cohere_uses_settings_region_as_fallback() -> Non
 
 def test_build_reranker_bedrock_cohere_options_region_overrides_settings() -> None:
     """options.region wins over AWS_REGION when both are set."""
-    from src.core.reranker.factory import build_reranker
+    from xrag.core.reranker.factory import build_reranker
 
     with (
-        patch("src.core.reranker.factory.get_settings") as mock_get_settings,
+        patch("xrag.core.reranker.factory.get_settings") as mock_get_settings,
         patch("boto3.client") as mock_boto3_client,
     ):
         mock_settings = mock_get_settings.return_value

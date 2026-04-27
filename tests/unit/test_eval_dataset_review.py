@@ -6,12 +6,12 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from src.cli import app
-from src.core.eval_dataset.review import (
+from tools.eval_dataset.review import (
     generate_dataset_review_html,
     load_chunks_index,
     load_dataset,
 )
+from xrag.cli import app
 
 
 def _sample_items() -> list[dict]:

@@ -16,10 +16,10 @@ unit-test:
 	uv run pytest tests/unit -q
 
 parser:
-	uv run python -m src.cli parser --config configs/baseline.yml --pretty
+	uv run python -m xrag.cli parser --config configs/baseline.yml --pretty
 
 parser-smoke:
-	uv run python -m src.cli parser --config configs/baseline.yml --output-dir data/artifacts/smoke-test --pretty
+	uv run python -m xrag.cli parser --config configs/baseline.yml --output-dir data/artifacts/smoke-test --pretty
 
 precommit-install:
 	uv run pre-commit install

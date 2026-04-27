@@ -4,14 +4,16 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.config.models import (
+import pytest
+
+from xrag.config.models import (
     AppConfig,
     PipelineConfig,
     ProviderConfig,
     RetrievalConfig,
     SourceConfig,
 )
-from src.pipelines.rag_query import run_rag_query, run_rag_query_batch
+from xrag.pipelines.rag_query import run_rag, run_rag_batch
 
 
 def _build_app_config() -> AppConfig:
@@ -27,11 +29,11 @@ def _build_app_config() -> AppConfig:
     )
 
 
-@patch("src.pipelines.rag_query.build_generator")
-@patch("src.pipelines.rag_query.build_retriever")
-@patch("src.pipelines.rag_query.build_vector_store")
-@patch("src.pipelines.rag_query.build_embedding")
-def test_run_rag_query(
+@patch("xrag.pipelines.rag_query.build_generator")
+@patch("xrag.pipelines.rag_query.build_retriever")
+@patch("xrag.pipelines.rag_query.build_vector_store")
+@patch("xrag.pipelines.rag_query.build_embedding")
+def test_run_rag(
     mock_build_emb: MagicMock,
     mock_build_vs: MagicMock,
     mock_build_ret: MagicMock,
@@ -53,7 +55,7 @@ def test_run_rag_query(
     mock_build_gen.return_value = mock_generator
 
     config = _build_app_config()
-    result = run_rag_query(query="What is revenue?", config=config)
+    result = run_rag(query="What is revenue?", config=config)
 
     assert result.query == "What is revenue?"
     assert result.answer == "$10 million"
@@ -62,11 +64,11 @@ def test_run_rag_query(
     assert result.context_chunk_ids == ["c1"]
 
 
-@patch("src.pipelines.rag_query.build_generator")
-@patch("src.pipelines.rag_query.build_retriever")
-@patch("src.pipelines.rag_query.build_vector_store")
-@patch("src.pipelines.rag_query.build_embedding")
-def test_run_rag_query_batch(
+@patch("xrag.pipelines.rag_query.build_generator")
+@patch("xrag.pipelines.rag_query.build_retriever")
+@patch("xrag.pipelines.rag_query.build_vector_store")
+@patch("xrag.pipelines.rag_query.build_embedding")
+def test_run_rag_batch(
     mock_build_emb: MagicMock,
     mock_build_vs: MagicMock,
     mock_build_ret: MagicMock,
@@ -95,7 +97,7 @@ def test_run_rag_query_batch(
     output_path = tmp_path / "results.jsonl"
 
     config = _build_app_config()
-    results = run_rag_query_batch(
+    results = run_rag_batch(
         input_path=input_path,
         output_path=output_path,
         config=config,
@@ -109,3 +111,36 @@ def test_run_rag_query_batch(
     first_result = json.loads(lines[0])
     assert first_result["query"] == "Q1"
     assert first_result["answer"] == "answer"
+
+
+def test_run_rag_requires_embedding_config() -> None:
+    """Missing ``config.embedding`` raises — silent fallback would risk drift."""
+    config = AppConfig(
+        pipeline=PipelineConfig(name="test"),
+        sources=[SourceConfig(path=Path("dummy.pdf"), doc_id="test")],
+        parser=ProviderConfig(provider="unstructured", options={}),
+        embedding=None,
+        vector_store=ProviderConfig(provider="chroma", options={}),
+        retrieval=RetrievalConfig(provider="simple", options={"top_k": 3}),
+        generation=ProviderConfig(provider="openai", options={}),
+    )
+    with pytest.raises(ValueError, match="config.embedding is required"):
+        run_rag(query="Q?", config=config)
+
+
+def test_run_rag_batch_requires_embedding_config(tmp_path: Path) -> None:
+    """Same guard on the batch entry point."""
+    input_path = tmp_path / "q.jsonl"
+    input_path.write_text(json.dumps({"question": "Q1"}) + "\n")
+    output_path = tmp_path / "out.jsonl"
+    config = AppConfig(
+        pipeline=PipelineConfig(name="test"),
+        sources=[SourceConfig(path=Path("dummy.pdf"), doc_id="test")],
+        parser=ProviderConfig(provider="unstructured", options={}),
+        embedding=None,
+        vector_store=ProviderConfig(provider="chroma", options={}),
+        retrieval=RetrievalConfig(provider="simple", options={"top_k": 3}),
+        generation=ProviderConfig(provider="openai", options={}),
+    )
+    with pytest.raises(ValueError, match="config.embedding is required"):
+        run_rag_batch(input_path=input_path, output_path=output_path, config=config)

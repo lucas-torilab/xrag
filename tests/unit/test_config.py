@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.config.loader import load_chunker_config, load_config, load_preprocess_config
-from src.config.validator import validate_config
+from xrag.config.loader import load_chunker_config, load_config, load_preprocess_config
+from xrag.config.validator import validate_config
 
 
 def test_load_config_parses_baseline_config() -> None:
@@ -102,7 +102,7 @@ def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.Monke
     """Fail validation when Unstructured is configured without an API key."""
     monkeypatch.setattr(Path, "exists", lambda self: True)
     monkeypatch.setattr(
-        "src.config.validator.get_settings",
+        "xrag.config.validator.get_settings",
         lambda: SimpleNamespace(unstructured_api_key=None),
     )
 
@@ -116,7 +116,7 @@ def test_validate_config_accepts_unstructured_api_key(monkeypatch: pytest.Monkey
     """Pass validation when the Unstructured API key is present."""
     monkeypatch.setattr(Path, "exists", lambda self: True)
     monkeypatch.setattr(
-        "src.config.validator.get_settings",
+        "xrag.config.validator.get_settings",
         lambda: SimpleNamespace(unstructured_api_key="test-key"),
     )
 
@@ -130,7 +130,7 @@ def test_validate_config_rejects_missing_source(
 ) -> None:
     """Fail validation when a configured source file does not exist."""
     monkeypatch.setattr(
-        "src.config.validator.get_settings",
+        "xrag.config.validator.get_settings",
         lambda: SimpleNamespace(unstructured_api_key="test-key"),
     )
 

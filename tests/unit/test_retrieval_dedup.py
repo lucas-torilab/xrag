@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.core.retrieval.dedup import dedup_by_family
+from xrag.core.retrieval.dedup import dedup_by_family
 
 
 def test_dedup_drops_child_when_parent_ranked_higher() -> None:

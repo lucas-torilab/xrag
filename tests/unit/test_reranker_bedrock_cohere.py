@@ -17,7 +17,7 @@ def _make_reranker(
     with patch("boto3.client") as mock_boto3_client:
         mock_client = MagicMock()
         mock_boto3_client.return_value = mock_client
-        from src.core.reranker.bedrock_cohere import BedrockCohereReranker
+        from xrag.core.reranker.bedrock_cohere import BedrockCohereReranker
 
         reranker = BedrockCohereReranker(
             model=model,
@@ -40,21 +40,21 @@ def _fake_response(order: list[tuple[int, float]]):
 
 
 def test_resolve_model_arn_expands_bare_id() -> None:
-    from src.core.reranker.bedrock_cohere import resolve_model_arn
+    from xrag.core.reranker.bedrock_cohere import resolve_model_arn
 
     arn = resolve_model_arn("cohere.rerank-v3-5:0", "us-west-2")
     assert arn == "arn:aws:bedrock:us-west-2::foundation-model/cohere.rerank-v3-5:0"
 
 
 def test_resolve_model_arn_passes_full_arn_through() -> None:
-    from src.core.reranker.bedrock_cohere import resolve_model_arn
+    from xrag.core.reranker.bedrock_cohere import resolve_model_arn
 
     full = "arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0"
     assert resolve_model_arn(full, "us-west-2") == full
 
 
 def test_resolve_model_arn_requires_region_for_bare_id() -> None:
-    from src.core.reranker.bedrock_cohere import resolve_model_arn
+    from xrag.core.reranker.bedrock_cohere import resolve_model_arn
 
     with pytest.raises(ValueError, match="requires a region"):
         resolve_model_arn("cohere.rerank-v3-5:0", "")
