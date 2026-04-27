@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from xrag.config.models import SourceConfig
-from xrag.errors import XragDocumentNotFound, XragError, XragValidationError
+from xrag.errors import XragChunksInvalid, XragDocumentNotFound, XragError, XragValidationError
 from xrag.models.document import Chunk, ChunksPage, Document, DocumentStatus
 
 if TYPE_CHECKING:
@@ -39,6 +39,10 @@ logger = logging.getLogger(__name__)
 # Qdrant round-trip overhead across pages.
 _EXPORT_PAGE_SIZE = 256
 
+# Batch size for embedding + storing in index_chunks. Matches OpenAI's
+# practical safe maximum (2048 max, 100 for balanced throughput/memory).
+_INDEX_EMBED_BATCH = 100
+
 _BACKLOG_HINT = (
     "ships in a follow-up release; see docs/sub-plans/xrag-public-api.md "
     "§5.5.1 / §5.5.4 for the design"
@@ -50,6 +54,63 @@ _BACKLOG_HINT = (
 _PAYLOAD_FIRST_CLASS = frozenset(
     {"chunk_id", "id", "content", "text", "tenant_id", "document_id", "doc_id"}
 )
+
+
+def _chunk_to_payload(
+    chunk: Chunk,
+    *,
+    tenant_id: str,
+    document_id: str,
+    model_tag: str | None,
+) -> dict[str, Any]:
+    """Convert a public :class:`Chunk` into the Qdrant payload dict."""
+    payload: dict[str, Any] = {
+        "chunk_id": chunk.id,
+        "content": chunk.text,
+        "tenant_id": tenant_id,
+        "document_id": document_id,
+    }
+    payload.update(chunk.metadata)
+    if chunk.chunk_type is not None:
+        payload["chunk_type"] = chunk.chunk_type
+    if chunk.parent_id is not None:
+        payload["parent_chunk_id"] = chunk.parent_id
+    if model_tag is not None:
+        payload["embedding_model"] = model_tag
+    return payload
+
+
+def _embed_and_store(
+    embedding: Any,
+    vs: Any,
+    chunks: list[Chunk],
+    tenant_id: str,
+    document_id: str,
+    embed_opts: dict[str, Any],
+    model_tag: str | None,
+) -> int:
+    """Batch-embed ``chunks`` then batch-upsert into ``vs``. Returns chunk count.
+
+    Called inside ``asyncio.to_thread`` so blocking I/O (network round trips
+    to OpenAI and Qdrant) doesn't stall the event loop.
+    """
+    texts = [c.text for c in chunks]
+    all_embeddings: list[list[float]] = []
+    for i in range(0, len(texts), _INDEX_EMBED_BATCH):
+        batch = texts[i : i + _INDEX_EMBED_BATCH]
+        all_embeddings.extend(embedding.embed_texts(batch, embed_opts))
+
+    payloads = [
+        _chunk_to_payload(c, tenant_id=tenant_id, document_id=document_id, model_tag=model_tag)
+        for c in chunks
+    ]
+    for i in range(0, len(payloads), _INDEX_EMBED_BATCH):
+        vs.add_chunks(
+            payloads[i : i + _INDEX_EMBED_BATCH],
+            all_embeddings[i : i + _INDEX_EMBED_BATCH],
+            {},
+        )
+    return len(chunks)
 
 
 def _chunk_from_payload(payload: dict[str, Any], *, include_embedding: bool = False) -> Chunk:
@@ -241,16 +302,117 @@ class DocumentsResource:
 
     async def index_chunks(
         self,
-        chunks: Any,  # noqa: ARG002
+        chunks: list[Chunk] | str | Path,
         *,
-        collection: str,  # noqa: ARG002
-        tenant_id: str = "default",  # noqa: ARG002
-        document_id: str | None = None,  # noqa: ARG002
-        external_id: str | None = None,  # noqa: ARG002
-        name: str | None = None,  # noqa: ARG002
-        metadata: dict[str, Any] | None = None,  # noqa: ARG002
+        collection: str,
+        tenant_id: str = "default",
+        document_id: str | None = None,
+        external_id: str | None = None,
+        name: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> Document:
-        raise NotImplementedError(f"documents.index_chunks {_BACKLOG_HINT}")
+        """Index pre-chunked data into a collection.
+
+        Validates the input, batch-embeds texts via the cached embedding
+        provider, and batch-upserts into Qdrant. Returns a :class:`Document`
+        with ``status=READY`` registered in this client's in-memory registry.
+
+        Args:
+            chunks: A list of :class:`Chunk` objects, a list of dicts with
+                ``id``/``text`` keys, or a ``str``/``Path`` to a JSON
+                envelope written by :meth:`export_chunks`.
+            collection: Target collection name.
+            tenant_id: Multi-tenant scope tag.
+            document_id: Optional fixed id; auto-generated if absent.
+            external_id: Caller-supplied external reference.
+            name: Human-readable name stored on the returned Document.
+            metadata: Additional metadata stored on the returned Document.
+
+        Raises:
+            XragChunksInvalid: Validation failed (duplicate ids, reserved
+                metadata keys, missing required fields, …).
+            XragValidationError: File not found or empty chunk list.
+        """
+        from xrag.models.chunks import validate_chunks, validate_chunks_file
+
+        effective_tenant = self._bound_tenant or tenant_id
+
+        # ---- 1. Load and validate -----------------------------------------
+        if isinstance(chunks, (str, Path)):
+            p = Path(chunks)
+            if not p.exists():
+                raise XragValidationError(
+                    f"chunks file not found: {p}", code="source_not_found"
+                )
+            report = validate_chunks_file(p)
+            if not report.ok:
+                raise XragChunksInvalid(
+                    f"chunks file failed validation with {len(report.errors)} error(s)",
+                    detail=report.errors,
+                )
+            raw_payload = json.loads(p.read_text(encoding="utf-8"))
+            raw_list = (
+                raw_payload.get("chunks", raw_payload)
+                if isinstance(raw_payload, dict)
+                else raw_payload
+            )
+            chunk_list: list[Chunk] = [Chunk.model_validate(c) for c in raw_list]
+        else:
+            report = validate_chunks(chunks)
+            if not report.ok:
+                raise XragChunksInvalid(
+                    f"chunks failed validation with {len(report.errors)} error(s)",
+                    detail=report.errors,
+                )
+            chunk_list = [
+                c if isinstance(c, Chunk) else Chunk.model_validate(c)
+                for c in chunks
+            ]
+
+        if not chunk_list:
+            raise XragValidationError("chunk list is empty", code="chunks_empty")
+
+        # ---- 2. Resolve document_id ----------------------------------------
+        doc_id = document_id or "doc_" + uuid.uuid4().hex[:24]
+
+        # ---- 3. Cached provider lookup (cheap in event loop) ---------------
+        embedding = self._client._get_embedding()
+        vs = self._client._get_vector_store(collection)
+        embed_cfg = self._client._embedding_cfg
+        embed_opts: dict[str, Any] = dict(embed_cfg.options) if embed_cfg else {}
+        model_tag: str | None = None
+        if embed_cfg:
+            raw_model = embed_cfg.options.get("model")
+            model_tag = f"{raw_model}" if isinstance(raw_model, str) else embed_cfg.provider
+
+        # ---- 4. Embed + store in worker thread (blocking I/O) --------------
+        chunk_count = await asyncio.to_thread(
+            _embed_and_store,
+            embedding,
+            vs,
+            chunk_list,
+            effective_tenant,
+            doc_id,
+            embed_opts,
+            model_tag,
+        )
+
+        # ---- 5. Register and return ----------------------------------------
+        now = datetime.now(UTC)
+        doc = Document(
+            id=doc_id,
+            tenant_id=effective_tenant,
+            collection=collection,
+            name=name or f"chunks_{doc_id[:8]}",
+            external_id=external_id,
+            status=DocumentStatus.READY,
+            chunk_count=chunk_count,
+            created_at=now,
+            updated_at=now,
+            metadata=dict(metadata or {}),
+        )
+        self._client._doc_registry[doc_id] = doc
+        return doc
 
     async def export_chunks(
         self,

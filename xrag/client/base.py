@@ -440,6 +440,31 @@ class Xrag:
             tracing=self._tracing_cfg,
         )
 
+    def close(self) -> None:
+        """Release all cached providers and close persistent connections.
+
+        Call when the client is no longer needed (end of a request,
+        teardown of a long-running process). Safe to call multiple times.
+        Providers that don't expose ``close()`` are skipped silently.
+        """
+        for vs in self._vector_stores.values():
+            try:
+                vs.close()
+            except Exception:
+                pass
+        self._vector_stores.clear()
+        self._retrievers.clear()
+        for provider in (self._embedding, self._reranker, self._generator, self._tracer):
+            if provider is not None and hasattr(provider, "close"):
+                try:
+                    provider.close()
+                except Exception:
+                    pass
+        self._embedding = None
+        self._reranker = None
+        self._generator = None
+        self._tracer = None
+
     @staticmethod
     def _validate_enrichment(stages: tuple[str, ...]) -> None:
         unknown = sorted(set(stages) - _KNOWN_ENRICHMENT_STAGES)

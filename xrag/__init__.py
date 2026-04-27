@@ -52,6 +52,13 @@ from xrag.errors import (
 )
 
 # Document / Chunk / Retrieval / RAG models (v0.2)
+from xrag.models.chunks import (
+    ChunkValidationError,
+    ValidationReport,
+    chunks_json_schema,
+    validate_chunks,
+    validate_chunks_file,
+)
 from xrag.models.document import Chunk, ChunksPage, Document, DocumentStatus
 from xrag.models.ingest import (
     IngestEvent,
@@ -125,6 +132,11 @@ __all__ = [
     "DocumentStatus",
     "Chunk",
     "ChunksPage",
+    "ChunkValidationError",
+    "ValidationReport",
+    "validate_chunks",
+    "validate_chunks_file",
+    "chunks_json_schema",
     "ScoredChunk",
     "RetrievalRequest",
     "RetrievalResult",
