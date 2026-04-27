@@ -153,9 +153,7 @@ def test_dict_uses_content_key() -> None:
 
 
 def test_dict_duplicate_ids() -> None:
-    r = validate_chunks(
-        [{"id": "c1", "text": "a"}, {"id": "c1", "text": "b"}]
-    )
+    r = validate_chunks([{"id": "c1", "text": "a"}, {"id": "c1", "text": "b"}])
     assert not r.ok
     assert any(e.code == "chunk_id_duplicate" for e in r.errors)
 

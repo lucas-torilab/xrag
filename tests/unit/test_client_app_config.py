@@ -110,9 +110,7 @@ def test_from_app_config_accepts_path_only(tmp_path) -> None:
         sources=[SourceConfig(path="/tmp/x.docx", doc_id="doc_1")],
         parser=ProviderConfig(provider="unstructured_local", options={}),
         chunker=ProviderConfig(provider="section_table", options={}),
-        embedding=ProviderConfig(
-            provider="openai", options={"model": "text-embedding-3-small"}
-        ),
+        embedding=ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"}),
         vector_store=ProviderConfig(
             provider="qdrant",
             options={"path": str(tmp_path / "qdrant_db"), "collection_name": "ir"},
@@ -151,12 +149,8 @@ def test_from_app_config_forwards_parser_chunker_enrichment_artifacts_tracing(
             provider="unstructured_local",
             options={"strategy": "hi_res", "workers": 4},
         ),
-        chunker=ProviderConfig(
-            provider="section_token", options={"max_tokens": 600}
-        ),
-        embedding=ProviderConfig(
-            provider="openai", options={"model": "text-embedding-3-small"}
-        ),
+        chunker=ProviderConfig(provider="section_token", options={"max_tokens": 600}),
+        embedding=ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"}),
         vector_store=ProviderConfig(
             provider="qdrant",
             options={"url": "http://my-server:6333", "collection_name": "ir"},
@@ -198,9 +192,7 @@ def test_from_app_config_disabled_enrichment_propagates(tmp_path) -> None:
         sources=[SourceConfig(path="/tmp/x.docx", doc_id="doc_1")],
         parser=ProviderConfig(provider="unstructured_local", options={}),
         chunker=ProviderConfig(provider="section_table", options={}),
-        embedding=ProviderConfig(
-            provider="openai", options={"model": "text-embedding-3-small"}
-        ),
+        embedding=ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"}),
         vector_store=ProviderConfig(
             provider="qdrant", options={"url": "http://x:6333", "collection_name": "ir"}
         ),

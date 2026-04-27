@@ -27,9 +27,7 @@ async def main() -> None:
     try:
         # 1. Searching a collection that was never created.
         try:
-            await client.retrievals.search(
-                query="anything", collection="never_existed"
-            )
+            await client.retrievals.search(query="anything", collection="never_existed")
         except XragCollectionNotFound as exc:
             print("== Collection Not Found ==")
             print(f"message: {exc}")

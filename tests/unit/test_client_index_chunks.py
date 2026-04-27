@@ -37,9 +37,7 @@ class _FakeVS:
     def __init__(self) -> None:
         self.add_calls: list[dict[str, Any]] = []
 
-    def add_chunks(
-        self, chunks: list[dict], embeddings: list[list[float]], options: dict
-    ) -> int:
+    def add_chunks(self, chunks: list[dict], embeddings: list[list[float]], options: dict) -> int:
         self.add_calls.append({"chunks": list(chunks), "embeddings": list(embeddings)})
         return len(chunks)
 
@@ -54,9 +52,7 @@ def test_index_chunks_returns_ready_document() -> None:
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
     ):
-        doc = asyncio.run(
-            c.documents.index_chunks(chunks, collection="ir", tenant_id="dev")
-        )
+        doc = asyncio.run(c.documents.index_chunks(chunks, collection="ir", tenant_id="dev"))
     assert isinstance(doc, Document)
     assert doc.status == DocumentStatus.READY
     assert doc.chunk_count == 2
@@ -71,9 +67,7 @@ def test_index_chunks_registers_document() -> None:
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
     ):
-        doc = asyncio.run(
-            c.documents.index_chunks(chunks, collection="ir", tenant_id="dev")
-        )
+        doc = asyncio.run(c.documents.index_chunks(chunks, collection="ir", tenant_id="dev"))
     assert doc.id in c._doc_registry
     assert c._doc_registry[doc.id] is doc
 
@@ -214,9 +208,7 @@ def test_index_chunks_from_json_file(tmp_path: Path) -> None:
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=fake_vs),
     ):
-        doc = asyncio.run(
-            c.documents.index_chunks(p, collection="ir", tenant_id="dev")
-        )
+        doc = asyncio.run(c.documents.index_chunks(p, collection="ir", tenant_id="dev"))
     assert doc.chunk_count == 2
     assert doc.status == DocumentStatus.READY
     assert fake_vs.add_calls[0]["chunks"][0]["chunk_id"] == "c1"
@@ -224,17 +216,13 @@ def test_index_chunks_from_json_file(tmp_path: Path) -> None:
 
 def test_index_chunks_from_string_path(tmp_path: Path) -> None:
     p = tmp_path / "chunks.json"
-    p.write_text(
-        json.dumps({"schema_version": "1", "chunks": [{"id": "c1", "text": "hi"}]})
-    )
+    p.write_text(json.dumps({"schema_version": "1", "chunks": [{"id": "c1", "text": "hi"}]}))
     c = _client()
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
     ):
-        doc = asyncio.run(
-            c.documents.index_chunks(str(p), collection="ir", tenant_id="dev")
-        )
+        doc = asyncio.run(c.documents.index_chunks(str(p), collection="ir", tenant_id="dev"))
     assert doc.chunk_count == 1
 
 
@@ -283,7 +271,9 @@ def test_index_chunks_from_multi_doc_internal_json(tmp_path: Path) -> None:
     assert set(stored_ids) == {"f1:leaf1", "pj:leaf1"}
     # Internal extras land in metadata.
     f1_payload = next(
-        chunk for call in fake_vs.add_calls for chunk in call["chunks"]
+        chunk
+        for call in fake_vs.add_calls
+        for chunk in call["chunks"]
         if chunk["chunk_id"] == "f1:leaf1"
     )
     assert f1_payload["heading_path"] == ["A", "B"]
@@ -297,9 +287,7 @@ def test_index_chunks_file_not_found_raises() -> None:
     c = _client()
     with pytest.raises(XragValidationError, match="not found"):
         asyncio.run(
-            c.documents.index_chunks(
-                "/nonexistent/chunks.json", collection="ir", tenant_id="dev"
-            )
+            c.documents.index_chunks("/nonexistent/chunks.json", collection="ir", tenant_id="dev")
         )
 
 

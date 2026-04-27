@@ -14,8 +14,7 @@ from xrag import Xrag, XragChunksInvalid
 
 # Substitute any xrag-compatible chunks JSON file here.
 MVP3_CHUNKS_FILE = Path(
-    "data/dev/ir_document/"
-    "rag-ir-mvp3-all-docs_20260426T155109Z_0c6211a1/chunked/chunks.json"
+    "data/dev/ir_document/rag-ir-mvp3-all-docs_20260426T155109Z_0c6211a1/chunked/chunks.json"
 )
 COLLECTION = "ir_prechunked_mvp3"
 QDRANT_PATH = "data/dev/xrag_examples/05b_index_chunks_from_json"
@@ -58,10 +57,7 @@ async def main() -> None:
         print("\n== Top Chunks ==")
         for hit in result.chunks:
             heading = (hit.metadata.get("heading_path") or [""])[-1] or "?"
-            print(
-                f"- score={hit.score:.3f}  "
-                f"heading={heading[:40]!r}  text={hit.text[:80]}…"
-            )
+            print(f"- score={hit.score:.3f}  heading={heading[:40]!r}  text={hit.text[:80]}…")
     finally:
         client.close()
 

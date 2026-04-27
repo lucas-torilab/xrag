@@ -122,17 +122,13 @@ def test_list_chunks_paginates_via_cursor() -> None:
         }
 
         page2 = asyncio.run(
-            c.documents.list_chunks(
-                "doc_1", tenant_id="dev", limit=2, cursor=page1.next_cursor
-            )
+            c.documents.list_chunks("doc_1", tenant_id="dev", limit=2, cursor=page1.next_cursor)
         )
         assert page2.next_cursor == "cursor-3"
         assert [ch.id for ch in page2.chunks] == ["c3", "c4"]
 
         page3 = asyncio.run(
-            c.documents.list_chunks(
-                "doc_1", tenant_id="dev", limit=2, cursor=page2.next_cursor
-            )
+            c.documents.list_chunks("doc_1", tenant_id="dev", limit=2, cursor=page2.next_cursor)
         )
         assert page3.next_cursor is None  # end of pages
         assert [ch.id for ch in page3.chunks] == ["c5"]
@@ -401,9 +397,7 @@ def test_export_chunks_with_embeddings_records_model() -> None:
     fake_vs = _ExportVS()
     with patch.object(c, "_get_vector_store", return_value=fake_vs):
         result = asyncio.run(
-            c.documents.export_chunks(
-                collection="ir", tenant_id="dev", include_embeddings=True
-            )
+            c.documents.export_chunks(collection="ir", tenant_id="dev", include_embeddings=True)
         )
     # All scroll calls must request vectors.
     assert all(call["with_vectors"] for call in fake_vs.scroll_calls)
@@ -441,12 +435,8 @@ def test_export_chunks_to_file_cleans_up_tmp_on_failure(tmp_path) -> None:
         patch.object(c, "_get_vector_store", return_value=fake_vs),
         pytest.raises(RuntimeError, match="simulated"),
     ):
-        asyncio.run(
-            c.documents.export_chunks(collection="ir", tenant_id="dev", output=out)
-        )
+        asyncio.run(c.documents.export_chunks(collection="ir", tenant_id="dev", output=out))
     # Destination preserved (atomic rename never happened).
     assert json.loads(out.read_text()) == {"sentinel": True}
     # No .tmp leak.
     assert not out.with_suffix(out.suffix + ".tmp").exists()
-
-

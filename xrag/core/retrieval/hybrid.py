@@ -209,9 +209,7 @@ class HybridRetriever(BaseRetriever):
             for i in range(len(bm25_scores))
             if _chunk_matches_filter(self._bm25_chunks[i], filter_dict)
         ]
-        top_indices = sorted(
-            candidate_indices, key=lambda i: bm25_scores[i], reverse=True
-        )[:bm25_n]
+        top_indices = sorted(candidate_indices, key=lambda i: bm25_scores[i], reverse=True)[:bm25_n]
 
         # Fall back to vector-only when no keyword overlap (or filter
         # eliminated every BM25 candidate).

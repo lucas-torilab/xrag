@@ -77,9 +77,7 @@ def test_check_raises_on_duplicate_within_same_tenant_collection() -> None:
     c = _client()
     _seed_doc(c, document_id="d1", tenant_id="dev", collection="ir", external_id="abc")
     with pytest.raises(XragDocumentConflict) as exc_info:
-        c._check_external_id_conflict(
-            tenant_id="dev", collection="ir", external_id="abc"
-        )
+        c._check_external_id_conflict(tenant_id="dev", collection="ir", external_id="abc")
     assert exc_info.value.code == "external_id_conflict"
     assert "abc" in str(exc_info.value)
 
@@ -119,9 +117,7 @@ class _FakeVS:
 
 def test_index_chunks_raises_on_external_id_dup() -> None:
     c = _client()
-    _seed_doc(
-        c, document_id="d1", tenant_id="dev", collection="ir", external_id="report-v1"
-    )
+    _seed_doc(c, document_id="d1", tenant_id="dev", collection="ir", external_id="report-v1")
     chunks = [Chunk(id="c1", text="hello")]
     fake_vs = _FakeVS()
     with (
@@ -140,9 +136,7 @@ def test_index_chunks_raises_on_external_id_dup() -> None:
 
 def test_index_chunks_succeeds_with_unique_external_id() -> None:
     c = _client()
-    _seed_doc(
-        c, document_id="d1", tenant_id="dev", collection="ir", external_id="report-v1"
-    )
+    _seed_doc(c, document_id="d1", tenant_id="dev", collection="ir", external_id="report-v1")
     chunks = [Chunk(id="c1", text="hello")]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),

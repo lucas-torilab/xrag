@@ -68,9 +68,7 @@ class QdrantVectorStore(BaseVectorStore):
                 else:
                     self._client = QdrantClient(path=path)
             elif url is not None:
-                self._client = QdrantClient(
-                    url=url, api_key=api_key, prefer_grpc=prefer_grpc
-                )
+                self._client = QdrantClient(url=url, api_key=api_key, prefer_grpc=prefer_grpc)
             else:
                 self._client = QdrantClient(location=":memory:")
             self._owns_client = True

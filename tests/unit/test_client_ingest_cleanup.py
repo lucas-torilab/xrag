@@ -117,9 +117,7 @@ def test_failure_keeps_ephemeral_dir_for_debugging(tmp_path: Path) -> None:
 
     with patch("xrag.pipelines.ingest.run_ingest", side_effect=boom):
         with pytest.raises(Exception, match="simulated"):
-            asyncio.run(
-                client.documents.ingest(src, collection="ir", tenant_id="dev")
-            )
+            asyncio.run(client.documents.ingest(src, collection="ir", tenant_id="dev"))
     # Ephemeral dir survives so the user can ls / open partial output.
     assert captured["artifact_dir"].exists()
 
@@ -141,9 +139,7 @@ def test_failure_with_keep_false_deletes_ephemeral_dir(tmp_path: Path) -> None:
     with patch("xrag.pipelines.ingest.run_ingest", side_effect=boom):
         with pytest.raises(Exception, match="simulated"):
             asyncio.run(
-                client.documents.ingest(
-                    src, collection="ir", tenant_id="dev", keep_artifacts=False
-                )
+                client.documents.ingest(src, collection="ir", tenant_id="dev", keep_artifacts=False)
             )
     assert not captured["artifact_dir"].exists()
 

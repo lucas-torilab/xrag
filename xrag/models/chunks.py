@@ -88,8 +88,7 @@ def validate_chunks(chunks: list[Any] | Any) -> ValidationReport:
                             index=i,
                             field=f"metadata.{key}",
                             message=(
-                                f"metadata key {key!r} is reserved;"
-                                " xrag injects it automatically"
+                                f"metadata key {key!r} is reserved; xrag injects it automatically"
                             ),
                             code="chunk_metadata_reserved_key",
                         )
@@ -175,9 +174,7 @@ def validate_chunks(chunks: list[Any] | Any) -> ValidationReport:
                 ChunkValidationError(
                     index=i,
                     field=None,
-                    message=(
-                        f"expected dict or Chunk, got {type(raw).__name__}"
-                    ),
+                    message=(f"expected dict or Chunk, got {type(raw).__name__}"),
                     code="chunks_invalid_root",
                 )
             )
@@ -206,9 +203,7 @@ def validate_chunks(chunks: list[Any] | Any) -> ValidationReport:
                 ChunkValidationError(
                     index=i,
                     field="parent_id",
-                    message=(
-                        f"parent_id {parent_id!r} is not the id of any chunk in this batch"
-                    ),
+                    message=(f"parent_id {parent_id!r} is not the id of any chunk in this batch"),
                     code="chunk_parent_id_unknown",
                 )
             )

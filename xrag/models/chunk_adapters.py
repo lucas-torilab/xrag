@@ -72,9 +72,7 @@ def reserved_metadata_keys() -> frozenset[str]:
     ``Chunk`` field). Validation reports use this to flag user-supplied
     metadata that would collide with auto-injected fields.
     """
-    return frozenset(
-        {"chunk_id", "id", "content", "text", "tenant_id", "document_id", "doc_id"}
-    )
+    return frozenset({"chunk_id", "id", "content", "text", "tenant_id", "document_id", "doc_id"})
 
 
 def payload_to_chunk(
@@ -92,9 +90,7 @@ def payload_to_chunk(
     ``metadata.__embedding__``.
     """
     metadata = {
-        k: v
-        for k, v in payload.items()
-        if k not in _RESERVED_PAYLOAD_KEYS and k != _EMBEDDING_KEY
+        k: v for k, v in payload.items() if k not in _RESERVED_PAYLOAD_KEYS and k != _EMBEDDING_KEY
     }
     if include_embedding and _EMBEDDING_KEY in payload:
         metadata[_EMBEDDING_KEY] = payload[_EMBEDDING_KEY]
@@ -204,8 +200,7 @@ def _flatten_chunks_root(raw: Any) -> list[dict[str, Any]]:
             chunks = raw.get("chunks") or []
             if not isinstance(chunks, list):
                 raise ValueError(
-                    "envelope 'chunks' field must be a list, "
-                    f"got {type(chunks).__name__}"
+                    f"envelope 'chunks' field must be a list, got {type(chunks).__name__}"
                 )
             return list(chunks)
         # Multi-doc dict — values are lists of chunk dicts.
@@ -213,8 +208,7 @@ def _flatten_chunks_root(raw: Any) -> list[dict[str, Any]]:
         for v in raw.values():
             if not isinstance(v, list):
                 raise ValueError(
-                    "multi-doc chunks dict expects each value to be a list, "
-                    f"got {type(v).__name__}"
+                    f"multi-doc chunks dict expects each value to be a list, got {type(v).__name__}"
                 )
             flat.extend(v)
         return flat

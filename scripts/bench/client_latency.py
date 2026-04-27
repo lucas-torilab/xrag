@@ -193,9 +193,7 @@ async def _bench_search(client: Xrag, queries: list[str], *, top_k: int, rerank:
         # BM25 scoring against the warm corpus (already built).
         tokens = _tokenize(q)
         bm25_scores = retriever._bm25.get_scores(tokens) if retriever._bm25 else []
-        bm25_top = sorted(
-            range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True
-        )[:50]
+        bm25_top = sorted(range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True)[:50]
         bm25_ids = [retriever._bm25_chunks[i]["chunk_id"] for i in bm25_top]
         t_bm25_score.append((time.perf_counter() - t0) * 1000)
 

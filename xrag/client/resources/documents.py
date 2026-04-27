@@ -49,9 +49,7 @@ _INDEX_EMBED_BATCH = 100
 _LOCK_FILENAME = ".xrag_ingest.lock"
 
 
-def _should_keep_artifacts(
-    *, was_ephemeral: bool, keep: bool | None, success: bool
-) -> bool:
+def _should_keep_artifacts(*, was_ephemeral: bool, keep: bool | None, success: bool) -> bool:
     """Return whether ingest artifacts should be kept.
 
     The decision follows the v0.2 ingest cleanup policy for ephemeral
@@ -145,9 +143,7 @@ def _embed_and_store(
         all_embeddings.extend(embedding.embed_texts(batch, embed_opts))
 
     payloads = [
-        chunk_to_payload(
-            c, tenant_id=tenant_id, document_id=document_id, model_tag=model_tag
-        )
+        chunk_to_payload(c, tenant_id=tenant_id, document_id=document_id, model_tag=model_tag)
         for c in chunks
     ]
     for i in range(0, len(payloads), _INDEX_EMBED_BATCH):
@@ -214,9 +210,7 @@ class DocumentsResource:
 
         # Resolve once. Per-call temp dir means keep_artifacts cleanup
         # applies to this call alone; explicit path stays as-is.
-        effective_artifacts_dir, was_ephemeral = self._client._resolve_artifact_dir(
-            artifacts_dir
-        )
+        effective_artifacts_dir, was_ephemeral = self._client._resolve_artifact_dir(artifacts_dir)
 
         def _do() -> Document:
             from xrag.models.ingest import IngestRequest
@@ -442,9 +436,7 @@ class DocumentsResource:
         if isinstance(chunks, (str, Path)):
             p = Path(chunks)
             if not p.exists():
-                raise XragValidationError(
-                    f"chunks file not found: {p}", code="source_not_found"
-                )
+                raise XragValidationError(f"chunks file not found: {p}", code="source_not_found")
             report = validate_chunks_file(p)
             if not report.ok:
                 raise XragChunksInvalid(
@@ -463,9 +455,7 @@ class DocumentsResource:
                     f"chunks failed validation with {len(report.errors)} error(s)",
                     detail=report.errors,
                 )
-            chunk_list = [
-                c if isinstance(c, Chunk) else payload_to_chunk(c) for c in chunks
-            ]
+            chunk_list = [c if isinstance(c, Chunk) else payload_to_chunk(c) for c in chunks]
 
         if not chunk_list:
             raise XragValidationError("chunk list is empty", code="chunks_empty")
@@ -609,9 +599,7 @@ class DocumentsResource:
                 f.write('  "schema_version": "1",\n')
                 f.write(f'  "generated_by": "xrag@{xrag_version}",\n')
                 f.write(f'  "embedding_model": {json.dumps(embedding_model)},\n')
-                f.write(
-                    f'  "exported_at": "{datetime.now(UTC).isoformat()}",\n'
-                )
+                f.write(f'  "exported_at": "{datetime.now(UTC).isoformat()}",\n')
                 f.write('  "chunks": [\n')
 
                 offset: Any = None

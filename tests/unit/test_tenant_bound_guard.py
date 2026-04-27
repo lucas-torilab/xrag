@@ -101,11 +101,7 @@ def test_tenant_bound_search_rejects_tenant_id() -> None:
     c = _client()
     tenant = c.for_tenant("alice")
     with pytest.raises(XragValidationError, match="tenant-bound"):
-        asyncio.run(
-            tenant.retrievals.search(
-                query="x", collection="ir", tenant_id="alice"
-            )
-        )
+        asyncio.run(tenant.retrievals.search(query="x", collection="ir", tenant_id="alice"))
 
 
 def test_tenant_bound_ask_rejects_tenant_id() -> None:
@@ -121,8 +117,6 @@ def test_tenant_bound_ask_rejects_tenant_id() -> None:
     )
     bound = c2.for_tenant("alice")
     with pytest.raises(XragValidationError, match="tenant-bound"):
-        asyncio.run(
-            bound.rag.ask(query="x", collection="ir", tenant_id="alice")
-        )
+        asyncio.run(bound.rag.ask(query="x", collection="ir", tenant_id="alice"))
     # Touch `c` and `tenant` so the binding-no-generation path is also covered.
     assert tenant.tenant_id == "alice"
