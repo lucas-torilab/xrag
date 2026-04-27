@@ -18,15 +18,25 @@ These call ``raise NotImplementedError`` with a pointer to the doc.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
+import os
+import socket
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 from xrag.config.models import SourceConfig
-from xrag.errors import XragChunksInvalid, XragDocumentNotFound, XragError, XragValidationError
+from xrag.errors import (
+    XragArtifactsError,
+    XragChunksInvalid,
+    XragDocumentNotFound,
+    XragError,
+    XragValidationError,
+)
 from xrag.models.document import Chunk, ChunksPage, Document, DocumentStatus
 
 if TYPE_CHECKING:
@@ -54,6 +64,73 @@ _BACKLOG_HINT = (
 _PAYLOAD_FIRST_CLASS = frozenset(
     {"chunk_id", "id", "content", "text", "tenant_id", "document_id", "doc_id"}
 )
+
+
+_LOCK_FILENAME = ".xrag_ingest.lock"
+
+
+@contextlib.contextmanager
+def _ingest_lock(
+    artifacts_dir: Path | None,
+    *,
+    document_id: str,
+    source_name: str,
+) -> Iterator[None]:
+    """Per-artifacts-dir mutex for concurrent ingest runs.
+
+    Atomically creates ``{artifacts_dir}/.xrag_ingest.lock`` with a JSON
+    payload describing the current holder; raises
+    :class:`XragArtifactsError` (``artifacts_path_collision``) if the
+    file already exists. The file is removed on context exit (success
+    or failure). When ``artifacts_dir`` is ``None``, this is a no-op —
+    nothing on disk to collide on.
+    """
+    if artifacts_dir is None:
+        yield
+        return
+
+    lock_path = artifacts_dir / _LOCK_FILENAME
+    try:
+        artifacts_dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError as exc:
+        try:
+            holder = json.loads(lock_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            holder = {}
+        raise XragArtifactsError(
+            f"another ingest is already running against {artifacts_dir}",
+            code="artifacts_path_collision",
+            detail=holder,
+        ) from exc
+    except OSError as exc:
+        raise XragArtifactsError(
+            f"failed to create lock file at {lock_path}: {exc}",
+            code="artifacts_dir_unwritable",
+        ) from exc
+
+    try:
+        from xrag import __version__ as xrag_version
+
+        payload = {
+            "pid": os.getpid(),
+            "hostname": socket.gethostname(),
+            "started_at": datetime.now(UTC).isoformat(),
+            "document_id": document_id,
+            "source_name": source_name,
+            "xrag_version": xrag_version,
+        }
+        os.write(fd, json.dumps(payload).encode("utf-8"))
+    finally:
+        os.close(fd)
+
+    try:
+        yield
+    finally:
+        # Best-effort cleanup — release on success and failure alike so
+        # a crashed run doesn't permanently block the artifacts dir.
+        with contextlib.suppress(OSError):
+            lock_path.unlink(missing_ok=True)
 
 
 def _chunk_to_payload(
@@ -177,20 +254,31 @@ class DocumentsResource:
             from xrag.models.ingest import IngestRequest
             from xrag.pipelines.ingest import run_ingest
 
+            effective_artifacts_dir: Path | None
+            if artifacts_dir is not None:
+                effective_artifacts_dir = Path(artifacts_dir)
+            else:
+                effective_artifacts_dir = self._client._artifacts_dir
+
             cfg = self._client._build_app_config(
                 tenant_id=effective_tenant,
                 collection=collection,
                 sources=[SourceConfig(path=source_path, doc_id=document_id)],
                 doc_ids=[document_id],
-                artifact_dir=artifacts_dir or self._client._artifacts_dir,
+                artifact_dir=effective_artifacts_dir,
                 enrichment_override=enrichment,
             )
-            try:
-                ingest_result = run_ingest(IngestRequest(config=cfg))
-            except XragError:
-                raise
-            except Exception as e:
-                raise XragError(f"ingest failed: {e}", code="ingest_failed") from e
+            with _ingest_lock(
+                effective_artifacts_dir,
+                document_id=document_id,
+                source_name=source_path.name,
+            ):
+                try:
+                    ingest_result = run_ingest(IngestRequest(config=cfg))
+                except XragError:
+                    raise
+                except Exception as e:
+                    raise XragError(f"ingest failed: {e}", code="ingest_failed") from e
 
             now = datetime.now(UTC)
             chunk_count = (
