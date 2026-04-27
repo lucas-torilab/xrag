@@ -1,7 +1,7 @@
 """Data models for the unified ingestion pipeline.
 
 These types are imported by both ``src.pipelines.ingest`` and any backend
-service that wants to call ``run_ingest_pipeline`` programmatically.
+service that wants to call ``run_ingest`` programmatically.
 Keeping them in ``src.models`` (next to the other pipeline result types)
 means the public surface for backend integration is one import path.
 """
@@ -105,7 +105,7 @@ class SourceError(BaseModel):
 
 
 class IngestRequest(BaseModel):
-    """Inputs to ``run_ingest_pipeline``.
+    """Inputs to ``run_ingest``.
 
     Built by the CLI shim or a backend handler. The backend constructs
     ``AppConfig`` directly from a request body — no YAML file required.
@@ -130,7 +130,7 @@ class IngestRequest(BaseModel):
 
 
 class IngestResult(BaseModel):
-    """Output of ``run_ingest_pipeline``.
+    """Output of ``run_ingest``.
 
     Mirrors the four per-stage results plus a flat ``collection_name``
     handle that the downstream retrieve / generate phase consumes.

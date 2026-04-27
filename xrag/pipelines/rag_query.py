@@ -33,7 +33,7 @@ def _apply_pipeline_filter(retrieval_config: RetrievalConfig, config: AppConfig)
     retrieval_config.options["filter"] = existing
 
 
-def run_rag_query(
+def run_rag(
     query: str,
     config: AppConfig,
 ) -> RagQueryResult:
@@ -86,7 +86,7 @@ def run_rag_query(
     )
 
 
-def run_rag_query_batch(
+def run_rag_batch(
     input_path: Path,
     output_path: Path,
     config: AppConfig,

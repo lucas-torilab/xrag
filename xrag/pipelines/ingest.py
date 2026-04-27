@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 _STAGE_ORDER: tuple[IngestStage, ...] = ("parser", "preprocess", "chunk", "index")
 
 
-def run_ingest_pipeline(req: IngestRequest) -> IngestResult:
+def run_ingest(req: IngestRequest) -> IngestResult:
     """Run the configured ingestion stages end-to-end and return a structured result.
 
     Stages run in canonical order (``parser → preprocess → chunk →

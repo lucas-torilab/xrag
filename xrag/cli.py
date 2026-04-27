@@ -36,12 +36,12 @@ from xrag.pipelines.dataset_peek import peek_datasets
 from xrag.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
 from xrag.pipelines.eval_run import run_eval_pipeline
 from xrag.pipelines.indexing import run_indexing_pipeline
-from xrag.pipelines.ingest import run_ingest_pipeline
+from xrag.pipelines.ingest import run_ingest
 from xrag.pipelines.parser import run_parser_pipeline
 from xrag.pipelines.parser_preprocess import run_parser_preprocess_pipeline
 from xrag.pipelines.parser_review import run_parser_review_pipeline
 from xrag.pipelines.rag_baseline import run_baseline_rag
-from xrag.pipelines.rag_query import run_rag_query, run_rag_query_batch
+from xrag.pipelines.rag_query import run_rag, run_rag_batch
 
 app = typer.Typer(help="Config-driven RAG CLI")
 eval_app = typer.Typer(help="Evaluation workflows")
@@ -453,7 +453,7 @@ def ingest_command(
         parsed_config.pipeline.stages = list(stage)
     elif skip_parser:
         parsed_config.pipeline.stages = ["preprocess", "chunk", "index"]
-    result = run_ingest_pipeline(
+    result = run_ingest(
         IngestRequest(
             config=parsed_config,
             config_path=config,
@@ -838,14 +838,14 @@ def query_command(
         parsed_config.pipeline.doc_ids = list(doc_id)
 
     if question is not None:
-        result = run_rag_query(query=question, config=parsed_config)
+        result = run_rag(query=question, config=parsed_config)
         if pretty:
             typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
         else:
             typer.echo(json.dumps(result.model_dump(mode="json")))
     else:
         resolved_output = output_path or input_path.parent / "rag_results.jsonl"
-        results = run_rag_query_batch(
+        results = run_rag_batch(
             input_path=input_path,
             output_path=resolved_output,
             config=parsed_config,
