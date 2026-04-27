@@ -66,7 +66,8 @@ class Xrag:
     def __init__(
         self,
         *,
-        qdrant_url: str,
+        qdrant_url: str | None = None,
+        qdrant_path: str | Path | None = None,
         embedding: str = _DEFAULT_EMBEDDING,
         generation: str | None = None,
         enrichment: tuple[str, ...] | None = _DEFAULT_ENRICHMENT,
@@ -80,7 +81,18 @@ class Xrag:
         ingest_timeout_s: float = 600.0,
         tracing: str | None = None,
     ) -> None:
+        if not qdrant_url and not qdrant_path:
+            raise XragValidationError(
+                "Xrag requires either qdrant_url (server mode) or qdrant_path (local file mode)",
+                code="missing_qdrant",
+            )
+        if qdrant_url and qdrant_path:
+            raise XragValidationError(
+                "Xrag accepts qdrant_url XOR qdrant_path, not both",
+                code="conflicting_qdrant_modes",
+            )
         self._qdrant_url = qdrant_url
+        self._qdrant_path = Path(qdrant_path) if qdrant_path else None
         self._embedding_cfg = parse_provider(embedding, role="embedding")
         self._generation_cfg = parse_provider(generation, role="generation")
         self._reranker_cfg = parse_provider(reranker, role="reranker")
@@ -143,11 +155,12 @@ class Xrag:
         ``XRAG_UPLOAD_DIR``, ``XRAG_ARTIFACTS_DIR``, ``LANGSMITH_API_KEY``
         (auto-enables langsmith tracing if set + ``LANGSMITH_PROJECT``).
         """
-        qdrant_url = os.environ.get("XRAG_QDRANT_URL")
-        if not qdrant_url:
+        qdrant_url = os.environ.get("XRAG_QDRANT_URL") or None
+        qdrant_path = os.environ.get("XRAG_QDRANT_PATH") or None
+        if not qdrant_url and not qdrant_path:
             raise XragValidationError(
-                "Xrag.from_env() requires XRAG_QDRANT_URL to be set",
-                code="missing_qdrant_url",
+                "Xrag.from_env() requires XRAG_QDRANT_URL or XRAG_QDRANT_PATH to be set",
+                code="missing_qdrant",
             )
 
         tracing: str | None = None
@@ -157,6 +170,7 @@ class Xrag:
 
         return cls(
             qdrant_url=qdrant_url,
+            qdrant_path=qdrant_path,
             embedding=os.environ.get("XRAG_DEFAULT_EMBEDDING", _DEFAULT_EMBEDDING),
             generation=os.environ.get("XRAG_DEFAULT_GENERATION") or None,
             reranker=os.environ.get("XRAG_DEFAULT_RERANKER") or None,
@@ -252,14 +266,15 @@ class Xrag:
             return cached
         from xrag.core.vector_store.factory import build_vector_store
 
-        cfg = ProviderConfig(
-            provider="qdrant",
-            options={
-                "url": self._qdrant_url,
-                "collection_name": collection,
-                "distance": "cosine",
-            },
-        )
+        options: dict[str, object] = {
+            "collection_name": collection,
+            "distance": "cosine",
+        }
+        if self._qdrant_path is not None:
+            options["path"] = str(self._qdrant_path)
+        else:
+            options["url"] = self._qdrant_url
+        cfg = ProviderConfig(provider="qdrant", options=options)
         logger.debug("xrag client: building vector store for collection %r (cold)", collection)
         vs = build_vector_store(cfg)
         self._vector_stores[collection] = vs
