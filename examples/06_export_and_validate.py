@@ -4,6 +4,10 @@
 reads the same shape — round-trip safety is part of the contract.
 ``validate_chunks_file`` is a standalone pre-flight check (no Qdrant or
 embedding required), useful in CI lints or custom-chunker test suites.
+
+Self-contained: indexes a small set first, then runs the round-trip
+against it. To run against your own data, replace ``_seed_chunks`` with
+a path to an existing chunks JSON.
 """
 
 from __future__ import annotations
@@ -11,21 +15,31 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from xrag import Xrag, validate_chunks_file
+from xrag import Chunk, Xrag, validate_chunks_file
 
-SOURCE_COLLECTION = "ir_prechunked"  # populated by 05_index_chunks.py
-TARGET_COLLECTION = "ir_prechunked_v2"
-SNAPSHOT = Path("data/dev/xrag_examples/06_export_and_validate/snapshot.json")
+COLLECTION = "ir_prechunked"
+ROOT = Path("data/dev/xrag_examples/06_export_and_validate")
+SNAPSHOT = ROOT / "snapshot.json"
+
+
+def _seed_chunks() -> list[Chunk]:
+    return [
+        Chunk(id="c1", text="Revenue grew 8% YoY to $12.4M.", metadata={"page": 4}),
+        Chunk(id="c2", text="Opex grew 5% to $9.1M.", metadata={"page": 5}),
+        Chunk(id="c3", text="Supply chain delays cost ~2 weeks in Q3.", metadata={"page": 11}),
+    ]
 
 
 async def main() -> None:
     client = Xrag(
-        qdrant_path="data/dev/xrag_examples/06_export_and_validate/qdrant",
+        qdrant_path=str(ROOT / "qdrant"),
         generation="openai:gpt-4.1-nano",
     )
     try:
+        await client.documents.index_chunks(_seed_chunks(), collection=COLLECTION)
+
         out = await client.documents.export_chunks(
-            collection=SOURCE_COLLECTION,
+            collection=COLLECTION,
             output=SNAPSHOT,
         )
         print(f"exported snapshot to {out}")
@@ -40,10 +54,12 @@ async def main() -> None:
             f"({len(report.warnings)} warnings)"
         )
 
-        doc = await client.documents.index_chunks(
-            SNAPSHOT, collection=TARGET_COLLECTION
-        )
-        print(f"re-indexed {doc.chunk_count} chunks into {TARGET_COLLECTION}")
+        # Re-index into the same collection — Qdrant upserts on conflict,
+        # so the round-trip demonstrates "what landed = what we read back"
+        # without needing a second collection (which local-file Qdrant
+        # can't open concurrently within one process).
+        doc = await client.documents.index_chunks(SNAPSHOT, collection=COLLECTION)
+        print(f"re-indexed {doc.chunk_count} chunks (round-trip)")
     finally:
         client.close()
 
