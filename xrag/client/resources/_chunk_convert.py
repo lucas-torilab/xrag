@@ -15,13 +15,17 @@ def to_scored_chunk(payload: dict[str, Any], *, default_score_type: str = "hybri
 
     The internal payload schema across retriever providers is loosely
     standardised — keys we care about: ``chunk_id``, ``id``, ``doc_id``,
-    ``document_id``, ``text``, ``score``, ``score_type``, ``metadata``.
-    Anything not in the public ``ScoredChunk`` shape is preserved under
-    ``metadata``.
+    ``document_id``, ``content`` / ``text``, ``score``, ``score_type``,
+    ``metadata``. Anything not in the public ``ScoredChunk`` shape is
+    preserved under ``metadata``.
+
+    Qdrant payloads written by the ingest pipeline use ``content`` as the
+    text key; ``text`` is accepted as a fallback so any provider already
+    using the public-facing key keeps working.
     """
     chunk_id = str(payload.get("chunk_id") or payload.get("id") or "")
     document_id = str(payload.get("document_id") or payload.get("doc_id") or "")
-    text = str(payload.get("text") or "")
+    text = str(payload.get("content") or payload.get("text") or "")
     score = float(payload.get("score") or 0.0)
     score_type = payload.get("score_type") or default_score_type
     if score_type not in _VALID_SCORE_TYPES:

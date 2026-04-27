@@ -259,6 +259,28 @@ def test_index_chunks_invalid_file_raises_chunks_invalid(tmp_path: Path) -> None
 # ----------------------------------------------------------------- Xrag.close
 
 
+def test_index_chunks_invalidates_retriever_cache_for_collection() -> None:
+    """After index_chunks lands new chunks, any cached HybridRetriever
+    for that collection has a stale BM25 corpus and must be dropped."""
+    c = _client()
+    sentinel_a = object()
+    sentinel_b = object()
+    c._retrievers[("ir", "hybrid")] = sentinel_a  # type: ignore[assignment]
+    c._retrievers[("ir", "simple")] = sentinel_a  # type: ignore[assignment]
+    c._retrievers[("other", "hybrid")] = sentinel_b  # type: ignore[assignment]
+
+    chunks = [Chunk(id="c1", text="hello")]
+    with (
+        patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
+        patch.object(c, "_get_vector_store", return_value=_FakeVS()),
+    ):
+        asyncio.run(c.documents.index_chunks(chunks, collection="ir", tenant_id="dev"))
+    # ir entries dropped; the unrelated 'other' collection survives.
+    assert ("ir", "hybrid") not in c._retrievers
+    assert ("ir", "simple") not in c._retrievers
+    assert c._retrievers.get(("other", "hybrid")) is sentinel_b
+
+
 def test_xrag_close_clears_caches() -> None:
     c = _client()
     chunks = [Chunk(id="c1", text="hello")]

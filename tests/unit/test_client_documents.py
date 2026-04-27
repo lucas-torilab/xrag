@@ -241,6 +241,39 @@ def test_delete_other_tenant_isolated() -> None:
     assert "doc_1" in c._doc_registry  # alice's doc untouched
 
 
+def test_delete_invalidates_retriever_cache_for_collection() -> None:
+    """A successful delete drops cached retrievers whose BM25 corpus
+    still references the now-deleted points."""
+    c = _client()
+    _seed(c, document_id="doc_1", tenant_id="dev", collection="ir")
+    sentinel_ir = object()
+    sentinel_other = object()
+    c._retrievers[("ir", "hybrid")] = sentinel_ir  # type: ignore[assignment]
+    c._retrievers[("other", "hybrid")] = sentinel_other  # type: ignore[assignment]
+    fake_vs = _DeleteVS()
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        asyncio.run(c.documents.delete("doc_1", tenant_id="dev"))
+    assert ("ir", "hybrid") not in c._retrievers
+    assert c._retrievers.get(("other", "hybrid")) is sentinel_other
+
+
+def test_failed_delete_keeps_retriever_cache() -> None:
+    """If the vector store raises, the cached retriever is NOT dropped —
+    the points are still there, the BM25 snapshot is still consistent."""
+    c = _client()
+    _seed(c, document_id="doc_1", tenant_id="dev", collection="ir")
+    sentinel = object()
+    c._retrievers[("ir", "hybrid")] = sentinel  # type: ignore[assignment]
+    fake_vs = _DeleteVS()
+    fake_vs.raise_next = True
+    with (
+        patch.object(c, "_get_vector_store", return_value=fake_vs),
+        pytest.raises(RuntimeError, match="simulated"),
+    ):
+        asyncio.run(c.documents.delete("doc_1", tenant_id="dev"))
+    assert c._retrievers.get(("ir", "hybrid")) is sentinel
+
+
 # ----------------------------------------------------------------- export_chunks
 
 

@@ -254,11 +254,12 @@ class DocumentsResource:
             from xrag.models.ingest import IngestRequest
             from xrag.pipelines.ingest import run_ingest
 
-            effective_artifacts_dir: Path | None
-            if artifacts_dir is not None:
-                effective_artifacts_dir = Path(artifacts_dir)
-            else:
-                effective_artifacts_dir = self._client._artifacts_dir
+            # Resolve once — the lock and the AppConfig must point at the
+            # same directory so concurrent ingests always collide on the
+            # lockfile (even when neither the client nor the call set
+            # artifacts_dir, the fallback temp dir is still a stable
+            # mutex point).
+            effective_artifacts_dir = self._client._resolve_artifact_dir(artifacts_dir)
 
             cfg = self._client._build_app_config(
                 tenant_id=effective_tenant,
@@ -299,7 +300,10 @@ class DocumentsResource:
             self._client._doc_registry[document_id] = doc
             return doc
 
-        return await asyncio.to_thread(_do)
+        doc = await asyncio.to_thread(_do)
+        # New chunks landed in the collection — drop the stale BM25 cache.
+        self._client._invalidate_retrievers(collection)
+        return doc
 
     async def get(self, document_id: str, *, tenant_id: str = "default") -> Document:
         """Look up a previously-ingested document.
@@ -387,6 +391,8 @@ class DocumentsResource:
         # Remove from registry only after the delete succeeds — a half-
         # failed delete keeps the entry so the caller can retry.
         self._client._doc_registry.pop(document_id, None)
+        # Cached BM25 corpus still references the deleted points.
+        self._client._invalidate_retrievers(doc.collection)
 
     async def index_chunks(
         self,
@@ -500,6 +506,8 @@ class DocumentsResource:
             metadata=dict(metadata or {}),
         )
         self._client._doc_registry[doc_id] = doc
+        # New chunks landed in the collection — drop the stale BM25 cache.
+        self._client._invalidate_retrievers(collection)
         return doc
 
     async def export_chunks(

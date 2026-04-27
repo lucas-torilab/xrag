@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from xrag.client.providers import parse_provider
 from xrag.config.models import (
@@ -117,6 +117,9 @@ class Xrag:
         )
         self._upload_dir = Path(upload_dir)
         self._artifacts_dir = Path(artifacts_dir) if artifacts_dir else None
+        # Lazily-allocated fallback when neither the client nor the per-call
+        # ingest specifies an artifacts_dir. See _resolve_artifact_dir.
+        self._default_artifacts_dir: Path | None = None
         self._timeout_s = timeout_s
         self._ingest_timeout_s = ingest_timeout_s
 
@@ -186,12 +189,13 @@ class Xrag:
         from ``cfg``; per-call args still override.
         """
         vs_options = (cfg.vector_store.options if cfg.vector_store else {}) or {}
-        qdrant_url = vs_options.get("url") or os.environ.get("XRAG_QDRANT_URL", "")
-        if not qdrant_url:
+        qdrant_url = vs_options.get("url") or os.environ.get("XRAG_QDRANT_URL") or None
+        qdrant_path = vs_options.get("path") or os.environ.get("XRAG_QDRANT_PATH") or None
+        if not qdrant_url and not qdrant_path:
             raise XragValidationError(
-                "Xrag.from_app_config requires either cfg.vector_store.options.url "
-                "or XRAG_QDRANT_URL in env",
-                code="missing_qdrant_url",
+                "Xrag.from_app_config requires cfg.vector_store.options.url or .path "
+                "(or XRAG_QDRANT_URL / XRAG_QDRANT_PATH in env)",
+                code="missing_qdrant",
             )
 
         embedding = _provider_to_string(cfg.embedding) or _DEFAULT_EMBEDDING
@@ -201,6 +205,7 @@ class Xrag:
 
         return cls(
             qdrant_url=qdrant_url,
+            qdrant_path=qdrant_path,
             embedding=embedding,
             generation=generation,
             reranker=reranker,
@@ -380,12 +385,17 @@ class Xrag:
             enrichment_override: Three-way semantics — None ⇒ client
                 default, ``()`` ⇒ disable, ``(stages,)`` ⇒ use these.
         """
-        # vector store
+        # vector store — emit exactly the mode the client was constructed
+        # with. The factory accepts either ``url`` or ``path``; mixing them
+        # would silently route to the path branch (path-mode wins).
         vs_options: dict[str, object] = {
-            "url": self._qdrant_url,
             "collection_name": collection,
             "distance": "cosine",
         }
+        if self._qdrant_path is not None:
+            vs_options["path"] = str(self._qdrant_path)
+        else:
+            vs_options["url"] = self._qdrant_url
         vector_store = ProviderConfig(provider="qdrant", options=vs_options)
 
         # retrieval — copy defaults, apply doc_ids/tenant filter
@@ -418,14 +428,19 @@ class Xrag:
 
             enrichment_cfg = EnrichmentConfig(pipeline=list(stages), options={})
 
-        # pipeline metadata
-        pipeline = PipelineConfig(
-            name="xrag-client",
-            mode="full",
-            tenant_id=tenant_id,
-            doc_ids=list(doc_ids) if doc_ids else None,
-            artifact_dir=str(artifact_dir) if artifact_dir else None,
-        )
+        # pipeline metadata — only pass non-None overrides so PipelineConfig's
+        # field defaults (artifact_dir, doc_ids) apply when the caller didn't
+        # specify. Passing None directly fails Pydantic validation.
+        pipeline_kwargs: dict[str, Any] = {
+            "name": "xrag-client",
+            "mode": "full",
+            "tenant_id": tenant_id,
+        }
+        if doc_ids:
+            pipeline_kwargs["doc_ids"] = list(doc_ids)
+        resolved_artifact_dir = self._resolve_artifact_dir(artifact_dir)
+        pipeline_kwargs["artifact_dir"] = str(resolved_artifact_dir)
+        pipeline = PipelineConfig(**pipeline_kwargs)
 
         return AppConfig(
             pipeline=pipeline,
@@ -439,6 +454,49 @@ class Xrag:
             enrichment=enrichment_cfg,
             tracing=self._tracing_cfg,
         )
+
+    def _resolve_artifact_dir(self, per_call: str | Path | None) -> Path:
+        """Return the artifacts dir for one ingest call.
+
+        Resolution order:
+          1. Explicit per-call ``artifacts_dir=`` argument.
+          2. Client-level ``artifacts_dir=`` from ``__init__``.
+          3. A per-client temp directory created lazily on first use.
+
+        Step 3 ensures default-constructed clients can ingest without
+        any configuration; the directory persists for the client's
+        lifetime so successive ingests can collide on the lockfile and
+        artifacts are inspectable on failure.
+        """
+        if per_call is not None:
+            return Path(per_call)
+        if self._artifacts_dir is not None:
+            return self._artifacts_dir
+        if self._default_artifacts_dir is None:
+            import tempfile
+
+            self._default_artifacts_dir = Path(
+                tempfile.mkdtemp(prefix="xrag_artifacts_")
+            )
+            logger.debug(
+                "xrag client: created fallback artifacts dir at %s",
+                self._default_artifacts_dir,
+            )
+        return self._default_artifacts_dir
+
+    def _invalidate_retrievers(self, collection: str) -> None:
+        """Drop cached retrievers whose corpus was just written to.
+
+        ``HybridRetriever`` caches the BM25 corpus in memory for the
+        process lifetime — after an ingest, index_chunks, or delete
+        against ``collection``, that snapshot is stale and the next
+        retrieval would either miss new chunks or return ones that no
+        longer exist. Drop the cached entries so the next ``search``
+        rebuilds.
+        """
+        stale = [key for key in self._retrievers if key[0] == collection]
+        for key in stale:
+            self._retrievers.pop(key, None)
 
     def close(self) -> None:
         """Release all cached providers and close persistent connections.

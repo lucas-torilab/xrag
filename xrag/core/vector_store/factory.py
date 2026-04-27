@@ -35,10 +35,15 @@ def build_vector_store(config: ProviderConfig) -> BaseVectorStore:
         from xrag.core.vector_store.qdrant import QdrantVectorStore
 
         settings = get_settings()
+        # Caller-supplied url/path/api_key win over settings; fall back
+        # to settings only when the option is absent. The high-level Xrag
+        # client always supplies one of url or path explicitly, and not
+        # honouring that silently routes the request to whatever happens
+        # to be in the env (or in-memory mode if nothing is set).
         return QdrantVectorStore(
             collection_name=config.options.get("collection_name", "default"),
-            url=settings.qdrant_url,
-            api_key=settings.qdrant_api_key,
+            url=config.options.get("url") or settings.qdrant_url,
+            api_key=config.options.get("api_key") or settings.qdrant_api_key,
             path=config.options.get("path"),
             prefer_grpc=config.options.get("prefer_grpc", False),
             distance=config.options.get("distance", "cosine"),
