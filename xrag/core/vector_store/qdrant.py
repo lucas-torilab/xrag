@@ -170,10 +170,15 @@ class QdrantVectorStore(BaseVectorStore):
         filter: dict[str, Any] | None = None,
         limit: int = 50,
         offset: Any = None,
+        with_vectors: bool = False,
     ) -> tuple[list[dict[str, Any]], Any]:
         """Cursor-paginated scroll. ``offset=None`` starts from the
         beginning; the second element of the returned tuple is the
         opaque cursor for the next page (``None`` ⇒ done).
+
+        When ``with_vectors=True`` each chunk dict has its embedding
+        attached under the ``__embedding__`` key (used by
+        export_chunks(include_embeddings=True)).
         """
         qdrant_filter = _build_qdrant_filter(filter)
         points, next_offset = self._client.scroll(
@@ -182,9 +187,17 @@ class QdrantVectorStore(BaseVectorStore):
             limit=limit,
             offset=offset,
             with_payload=True,
-            with_vectors=False,
+            with_vectors=with_vectors,
         )
-        chunks = [dict(p.payload or {}) for p in points]
+        chunks: list[dict[str, Any]] = []
+        for p in points:
+            payload = dict(p.payload or {})
+            if with_vectors and p.vector is not None:
+                # p.vector is list[float] for single-vector configs; dict for named-vector ones.
+                payload["__embedding__"] = (
+                    p.vector if isinstance(p.vector, dict) else list(p.vector)
+                )
+            chunks.append(payload)
         return chunks, next_offset
 
     def delete_by_filter(self, filter: dict[str, Any]) -> None:

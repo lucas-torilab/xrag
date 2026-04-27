@@ -5,6 +5,7 @@ The Qdrant interactions are stubbed so these run with no I/O."""
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import patch
@@ -238,3 +239,181 @@ def test_delete_other_tenant_isolated() -> None:
     with pytest.raises(XragDocumentNotFound):
         asyncio.run(c.documents.delete("doc_1", tenant_id="bob"))
     assert "doc_1" in c._doc_registry  # alice's doc untouched
+
+
+# ----------------------------------------------------------------- export_chunks
+
+
+class _ExportVS:
+    """A scrollable fake vector store that accepts ``with_vectors=`` and
+    optionally raises on the second page (to exercise tmp-file cleanup)."""
+
+    def __init__(self, *, raise_on_page: int | None = None) -> None:
+        self.scroll_calls: list[dict[str, Any]] = []
+        self._raise_on_page = raise_on_page
+        # 5 chunks across 3 pages of 2/2/1.
+        self._page_data: list[tuple[list[dict[str, Any]], Any]] = [
+            (
+                [
+                    {
+                        "chunk_id": "c1",
+                        "content": "alpha",
+                        "tenant_id": "dev",
+                        "document_id": "doc_1",
+                        "section_title": "S1",
+                    },
+                    {
+                        "chunk_id": "c2",
+                        "content": "beta",
+                        "tenant_id": "dev",
+                        "document_id": "doc_1",
+                    },
+                ],
+                "p2",
+            ),
+            (
+                [
+                    {
+                        "chunk_id": "c3",
+                        "content": "gamma",
+                        "tenant_id": "dev",
+                        "document_id": "doc_1",
+                    },
+                    {
+                        "chunk_id": "c4",
+                        "content": "delta",
+                        "tenant_id": "dev",
+                        "document_id": "doc_1",
+                    },
+                ],
+                "p3",
+            ),
+            (
+                [
+                    {
+                        "chunk_id": "c5",
+                        "content": "epsilon",
+                        "tenant_id": "dev",
+                        "document_id": "doc_1",
+                    }
+                ],
+                None,
+            ),
+        ]
+        # Match offsets used by _scroll_to_file/_list to the page index.
+        self._offset_to_page = {None: 0, "p2": 1, "p3": 2}
+
+    def scroll(self, *, filter, limit, offset, with_vectors=False):  # noqa: A002, ARG002
+        self.scroll_calls.append(
+            {"filter": dict(filter), "limit": limit, "offset": offset, "with_vectors": with_vectors}
+        )
+        page_idx = self._offset_to_page[offset]
+        if self._raise_on_page is not None and page_idx == self._raise_on_page:
+            raise RuntimeError(f"simulated qdrant failure on page {page_idx}")
+        payloads, next_off = self._page_data[page_idx]
+        if with_vectors:
+            # Attach a tiny fake embedding so include_embeddings round-trips.
+            payloads = [{**p, "__embedding__": [0.1, 0.2, 0.3]} for p in payloads]
+        return payloads, next_off
+
+
+def test_export_chunks_in_memory() -> None:
+    c = _client()
+    fake_vs = _ExportVS()
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        result = asyncio.run(c.documents.export_chunks(collection="ir", tenant_id="dev"))
+    assert [ch.id for ch in result] == ["c1", "c2", "c3", "c4", "c5"]
+    # Filter must include tenant; document_id absent (whole-collection export).
+    assert fake_vs.scroll_calls[0]["filter"] == {"tenant_id": "dev"}
+    # Reserved keys stripped from metadata.
+    assert "tenant_id" not in result[0].metadata
+    assert "document_id" not in result[0].metadata
+    assert result[0].metadata.get("section_title") == "S1"
+
+
+def test_export_chunks_filters_by_document_id() -> None:
+    c = _client()
+    fake_vs = _ExportVS()
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        asyncio.run(
+            c.documents.export_chunks(collection="ir", tenant_id="dev", document_id="doc_1")
+        )
+    assert fake_vs.scroll_calls[0]["filter"] == {"tenant_id": "dev", "document_id": "doc_1"}
+
+
+def test_export_chunks_to_file_writes_envelope_atomically(tmp_path) -> None:
+    c = _client()
+    fake_vs = _ExportVS()
+    out = tmp_path / "snap" / "chunks.json"
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        returned = asyncio.run(
+            c.documents.export_chunks(collection="ir", tenant_id="dev", output=out)
+        )
+    assert returned == out
+    assert out.exists()
+    # No leftover .tmp file.
+    assert not out.with_suffix(out.suffix + ".tmp").exists()
+    payload = json.loads(out.read_text())
+    assert payload["schema_version"] == "1"
+    assert payload["generated_by"].startswith("xrag@")
+    assert payload["embedding_model"] is None  # include_embeddings=False
+    assert "exported_at" in payload
+    assert [ch["id"] for ch in payload["chunks"]] == ["c1", "c2", "c3", "c4", "c5"]
+    assert payload["chunks"][0]["text"] == "alpha"
+    assert payload["chunks"][0]["metadata"]["section_title"] == "S1"
+
+
+def test_export_chunks_with_embeddings_records_model() -> None:
+    c = _client()  # embedding="openai:text-embedding-3-small"
+    fake_vs = _ExportVS()
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        result = asyncio.run(
+            c.documents.export_chunks(
+                collection="ir", tenant_id="dev", include_embeddings=True
+            )
+        )
+    # All scroll calls must request vectors.
+    assert all(call["with_vectors"] for call in fake_vs.scroll_calls)
+    # Vectors live in metadata.__embedding__ (per spec §5.5.4).
+    assert result[0].metadata["__embedding__"] == [0.1, 0.2, 0.3]
+
+
+def test_export_chunks_to_file_with_embeddings_records_model(tmp_path) -> None:
+    c = _client()
+    fake_vs = _ExportVS()
+    out = tmp_path / "with_vectors.json"
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        asyncio.run(
+            c.documents.export_chunks(
+                collection="ir",
+                tenant_id="dev",
+                output=out,
+                include_embeddings=True,
+            )
+        )
+    payload = json.loads(out.read_text())
+    assert payload["embedding_model"] == "openai:text-embedding-3-small"
+    assert payload["chunks"][0]["metadata"]["__embedding__"] == [0.1, 0.2, 0.3]
+
+
+def test_export_chunks_to_file_cleans_up_tmp_on_failure(tmp_path) -> None:
+    """Mid-stream failure must not leave the .tmp file on disk and must
+    not partially overwrite the destination."""
+    c = _client()
+    fake_vs = _ExportVS(raise_on_page=1)  # fails on the second scroll call
+    out = tmp_path / "doomed.json"
+    # Pre-populate the destination so we can verify it wasn't touched.
+    out.write_text('{"sentinel": true}')
+    with (
+        patch.object(c, "_get_vector_store", return_value=fake_vs),
+        pytest.raises(RuntimeError, match="simulated"),
+    ):
+        asyncio.run(
+            c.documents.export_chunks(collection="ir", tenant_id="dev", output=out)
+        )
+    # Destination preserved (atomic rename never happened).
+    assert json.loads(out.read_text()) == {"sentinel": True}
+    # No .tmp leak.
+    assert not out.with_suffix(out.suffix + ".tmp").exists()
+
+

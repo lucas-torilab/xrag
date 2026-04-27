@@ -18,6 +18,7 @@ These call ``raise NotImplementedError`` with a pointer to the doc.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -33,6 +34,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Page size for the scroll loop in export_chunks. Small enough to
+# bound memory at ~256 chunks at any moment, large enough to amortise
+# Qdrant round-trip overhead across pages.
+_EXPORT_PAGE_SIZE = 256
+
 _BACKLOG_HINT = (
     "ships in a follow-up release; see docs/sub-plans/xrag-public-api.md "
     "§5.5.1 / §5.5.4 for the design"
@@ -46,13 +52,27 @@ _PAYLOAD_FIRST_CLASS = frozenset(
 )
 
 
-def _chunk_from_payload(payload: dict[str, Any]) -> Chunk:
+def _chunk_from_payload(payload: dict[str, Any], *, include_embedding: bool = False) -> Chunk:
     """Map a Qdrant payload (as returned by scroll/query) into the
-    public :class:`Chunk` shape."""
+    public :class:`Chunk` shape.
+
+    When ``include_embedding=True`` and the payload carries an
+    ``__embedding__`` key (added by ``scroll(with_vectors=True)``), the
+    vector is preserved under ``metadata.__embedding__`` so an
+    ``index_chunks`` round trip can re-use it (though re-embedding is
+    still cheap and what we recommend — see public-api spec §5.5.1).
+    """
+    metadata = {
+        k: v
+        for k, v in payload.items()
+        if k not in _PAYLOAD_FIRST_CLASS and k != "__embedding__"
+    }
+    if include_embedding and "__embedding__" in payload:
+        metadata["__embedding__"] = payload["__embedding__"]
     return Chunk(
         id=str(payload.get("chunk_id") or payload.get("id") or ""),
         text=str(payload.get("content") or payload.get("text") or ""),
-        metadata={k: v for k, v in payload.items() if k not in _PAYLOAD_FIRST_CLASS},
+        metadata=metadata,
         parent_id=payload.get("parent_id"),
         chunk_type=payload.get("chunk_type"),
     )
@@ -235,13 +255,148 @@ class DocumentsResource:
     async def export_chunks(
         self,
         *,
-        collection: str,  # noqa: ARG002
-        document_id: str | None = None,  # noqa: ARG002
-        tenant_id: str = "default",  # noqa: ARG002
-        output: str | Path | None = None,  # noqa: ARG002
-        include_embeddings: bool = False,  # noqa: ARG002
-    ) -> Any:
-        raise NotImplementedError(f"documents.export_chunks {_BACKLOG_HINT}")
+        collection: str,
+        document_id: str | None = None,
+        tenant_id: str = "default",
+        output: str | Path | None = None,
+        include_embeddings: bool = False,
+    ) -> list[Chunk] | Path:
+        """Export every chunk in a collection (or one document) to memory
+        or to a JSON envelope file.
+
+        Performance / memory:
+            Scrolls in pages of ``_EXPORT_PAGE_SIZE`` (256) chunks so RAM
+            usage is bounded by page size, not by total collection size.
+            File output is written to a sibling ``.tmp`` and atomically
+            renamed at the end — partial writes leave the destination
+            untouched.
+
+        Round-trip safety:
+            What this method writes is consumed verbatim by
+            ``index_chunks``. Reserved payload keys are stripped from
+            ``Chunk.metadata`` (see :func:`_chunk_from_payload`) so
+            re-indexing doesn't double-inject ``tenant_id`` /
+            ``document_id``.
+
+        Args:
+            collection: Required.
+            document_id: Restrict export to this doc; ``None`` ⇒ entire
+                collection (filtered by tenant_id).
+            tenant_id: Multi-tenant filter, applied unconditionally.
+            output: ``None`` ⇒ return ``list[Chunk]`` in memory.
+                ``Path`` ⇒ write a JSON envelope and return the path.
+            include_embeddings: Attach each chunk's embedding under
+                ``metadata.__embedding__``. Off by default — vectors are
+                large (~6 KB per 1536-dim float32 chunk).
+        """
+        effective_tenant = self._bound_tenant or tenant_id
+        filter_dict: dict[str, Any] = {"tenant_id": effective_tenant}
+        if document_id is not None:
+            filter_dict["document_id"] = document_id
+
+        vs = self._client._get_vector_store(collection)
+
+        if output is None:
+            return await asyncio.to_thread(
+                self._scroll_to_list,
+                vs,
+                filter_dict,
+                include_embeddings,
+            )
+
+        out_path = Path(output)
+        return await asyncio.to_thread(
+            self._scroll_to_file,
+            vs,
+            filter_dict,
+            out_path,
+            include_embeddings,
+        )
+
+    # ----------------------------------------------------------------- export internals
+
+    @staticmethod
+    def _scroll_to_list(
+        vs: Any, filter_dict: dict[str, Any], include_embeddings: bool
+    ) -> list[Chunk]:
+        chunks: list[Chunk] = []
+        offset: Any = None
+        while True:
+            payloads, offset = vs.scroll(
+                filter=filter_dict,
+                limit=_EXPORT_PAGE_SIZE,
+                offset=offset,
+                with_vectors=include_embeddings,
+            )
+            for p in payloads:
+                chunks.append(_chunk_from_payload(p, include_embedding=include_embeddings))
+            if offset is None:
+                break
+        return chunks
+
+    def _scroll_to_file(
+        self,
+        vs: Any,
+        filter_dict: dict[str, Any],
+        out_path: Path,
+        include_embeddings: bool,
+    ) -> Path:
+        """Stream-write the envelope JSON to a sibling ``.tmp`` then
+        atomically rename. Memory stays at ~one page (256 chunks)."""
+        from xrag import __version__ as xrag_version
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+
+        embedding_model: str | None = None
+        if include_embeddings and self._client._embedding_cfg is not None:
+            model = self._client._embedding_cfg.options.get("model")
+            if isinstance(model, str):
+                embedding_model = f"{self._client._embedding_cfg.provider}:{model}"
+
+        try:
+            with tmp_path.open("w", encoding="utf-8") as f:
+                f.write("{\n")
+                f.write('  "schema_version": "1",\n')
+                f.write(f'  "generated_by": "xrag@{xrag_version}",\n')
+                f.write(f'  "embedding_model": {json.dumps(embedding_model)},\n')
+                f.write(
+                    f'  "exported_at": "{datetime.now(UTC).isoformat()}",\n'
+                )
+                f.write('  "chunks": [\n')
+
+                offset: Any = None
+                first = True
+                count = 0
+                while True:
+                    payloads, offset = vs.scroll(
+                        filter=filter_dict,
+                        limit=_EXPORT_PAGE_SIZE,
+                        offset=offset,
+                        with_vectors=include_embeddings,
+                    )
+                    for p in payloads:
+                        chunk = _chunk_from_payload(p, include_embedding=include_embeddings)
+                        prefix = "    " if first else ",\n    "
+                        f.write(prefix)
+                        # model_dump_json is faster than json.dumps(model_dump())
+                        f.write(chunk.model_dump_json())
+                        first = False
+                        count += 1
+                    if offset is None:
+                        break
+
+                f.write("\n  ]\n}\n")
+        except Exception:
+            # Best-effort cleanup of the partial tmp file before re-raising.
+            tmp_path.unlink(missing_ok=True)
+            raise
+
+        # Atomic rename — on POSIX this replaces the destination in one
+        # syscall. Path.replace() is the documented portable form.
+        tmp_path.replace(out_path)
+        logger.debug("exported %d chunks to %s", count, out_path)
+        return out_path
 
     # -------------------------------------------------------------- internals
 

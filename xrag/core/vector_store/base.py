@@ -63,14 +63,18 @@ class BaseVectorStore(ABC):
         filter: dict[str, Any] | None = None,
         limit: int = 50,
         offset: Any = None,
+        with_vectors: bool = False,
     ) -> tuple[list[dict[str, Any]], Any]:
-        """Cursor-paginated scan over stored chunks (no vector returned).
+        """Cursor-paginated scan over stored chunks.
 
         Args:
             filter: Payload filter (same shape as ``query`` options['filter']).
             limit: Max chunks to return in this page.
             offset: Opaque cursor returned by a prior call. ``None`` starts
                 from the beginning.
+            with_vectors: When True, attach each chunk's embedding under
+                the ``__embedding__`` payload key. Default False (large
+                payloads — only on for export_chunks(include_embeddings=True)).
 
         Returns:
             ``(chunks, next_offset)``. ``next_offset is None`` ⇒ no more pages.
