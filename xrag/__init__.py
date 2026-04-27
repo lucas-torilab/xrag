@@ -77,7 +77,10 @@ from xrag.models.rag import RagRequest, RagResult, TokenUsage
 from xrag.models.result import RagQueryResult
 from xrag.models.retrieval import RetrievalRequest, RetrievalResult, ScoredChunk
 
-__version__ = "0.2.0"
+try:
+    from xrag._version import __version__
+except ImportError:
+    __version__ = "0.0.0+unknown"
 
 # Lazy: pulls pipeline modules that transitively depend on optional extras
 # (e.g. ``unstructured`` for parser_preprocess). Resolved on first access.

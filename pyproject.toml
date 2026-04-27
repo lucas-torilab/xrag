@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.25", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
 
 [project]
-name = "xrag"
-version = "0.2.0"
+name = "pyxrag"
+dynamic = ["version"]
 description = "RAG ingest + retrieval engine — section_table chunker, hybrid retrieval, optional rerank/enrichment"
 readme = "README.md"
 license = {text = "MIT"}
@@ -34,7 +34,7 @@ parser-unstructured-local-pdf = ["unstructured[pdf]>=0.22.0"]
 rerank-cohere = ["cohere>=5.11.0"]
 cli = ["typer>=0.12.3"]
 chroma = ["chromadb>=0.6.0"]
-all = ["xrag[parser-unstructured-local-pdf,rerank-cohere,cli,chroma]"]
+all = ["pyxrag[parser-unstructured-local-pdf,rerank-cohere,cli,chroma]"]
 
 [dependency-groups]
 # Dev workflow needs the `tools/` directory (eval, dataset_generation, HTML
@@ -59,8 +59,21 @@ rag-cli = "xrag.cli:app"
 [project.urls]
 Repository = "https://github.com/henryle97/xrag"
 
-[tool.setuptools.packages.find]
-include = ["xrag*"]
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "xrag/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["xrag"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/xrag",
+  "/README.md",
+  "/LICENSE",
+]
 
 [tool.ruff]
 line-length = 100

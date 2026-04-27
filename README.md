@@ -11,17 +11,24 @@ RAG ingest + retrieval engine for documents with text and tables. Section/table-
 
 ## Install
 
-```toml
-# pyproject.toml — install from a tagged release
-"xrag[rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
+```bash
+pip install pyxrag
+# or with optional extras:
+pip install "pyxrag[rerank-cohere,cli]"
 ```
 
-For local development:
+The distribution name on PyPI is `pyxrag`; the import name is `xrag`:
+
+```python
+import xrag
+```
+
+For local development from source:
 
 ```bash
-git clone git@github.com:henryle97/xrag.git
+git clone https://github.com/henryle97/xrag.git
 cd xrag
-uv sync
+uv sync --group dev
 ```
 
 ## 30-Second Quickstart
@@ -36,7 +43,7 @@ client = Xrag(
     generation="openai:gpt-4.1-nano",
 )
 
-doc = await client.documents.ingest("F1-file.docx", collection="ir_docs")
+doc = await client.documents.ingest("annual-report.docx", collection="ir_docs")
 result = await client.rag.ask(
     query="What is this document about?",
     collection="ir_docs",
@@ -81,7 +88,7 @@ Parse, chunk, embed, and index a source document:
 
 ```python
 doc = await client.documents.ingest(
-    "F1-file.docx",
+    "annual-report.docx",
     collection="ir_docs",
 )
 
