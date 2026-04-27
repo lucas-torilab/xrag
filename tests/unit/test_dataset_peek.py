@@ -8,8 +8,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from typer.testing import CliRunner
 
-from src.cli import app
-from src.pipelines.dataset_peek import peek_datasets
+from xrag.cli import app
+from xrag.pipelines.dataset_peek import peek_datasets
 
 
 def test_peek_datasets_summarizes_supported_datasets(tmp_path: Path) -> None:

@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from src.core.artifact_store.local_fs import LocalFsArtifactStore
-from src.models.manifest import Manifest
+from xrag.core.artifact_store.local_fs import LocalFsArtifactStore
+from xrag.models.manifest import Manifest
 
 
 def test_local_fs_artifact_store_writes_expected_files(tmp_path: Path) -> None:

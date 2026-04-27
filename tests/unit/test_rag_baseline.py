@@ -4,14 +4,14 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.config.models import (
+from xrag.config.models import (
     AppConfig,
     PipelineConfig,
     ProviderConfig,
     RetrievalConfig,
     SourceConfig,
 )
-from src.pipelines.rag_baseline import run_baseline_rag
+from xrag.pipelines.rag_baseline import run_baseline_rag
 
 
 def _build_app_config() -> AppConfig:
@@ -32,9 +32,9 @@ def _build_app_config() -> AppConfig:
     )
 
 
-@patch("src.pipelines.rag_baseline.ChatOpenAI")
-@patch("src.pipelines.rag_baseline.InMemoryVectorStore")
-@patch("src.pipelines.rag_baseline.OpenAIEmbeddings")
+@patch("xrag.pipelines.rag_baseline.ChatOpenAI")
+@patch("xrag.pipelines.rag_baseline.InMemoryVectorStore")
+@patch("xrag.pipelines.rag_baseline.OpenAIEmbeddings")
 def test_run_baseline_rag(
     mock_embeddings_cls: MagicMock,
     mock_vector_store_cls: MagicMock,

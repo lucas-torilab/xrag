@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.config.models import (
+from xrag.config.models import (
     AppConfig,
     EnrichmentConfig,
     PipelineConfig,
@@ -14,7 +14,7 @@ from src.config.models import (
     ProviderConfig,
     SourceConfig,
 )
-from src.models.ingest import (
+from xrag.models.ingest import (
     IngestEvent,
     IngestRequest,
     ProgressTick,
@@ -24,8 +24,8 @@ from src.models.ingest import (
     StageCompleted,
     StageStarted,
 )
-from src.models.result import ParseBundle
-from src.pipelines.ingest import run_ingest_pipeline
+from xrag.models.result import ParseBundle
+from xrag.pipelines.ingest import run_ingest_pipeline
 
 # --- Test fixtures ---------------------------------------------------------
 
@@ -109,8 +109,8 @@ def _build_app_config(
 # --- Tests -----------------------------------------------------------------
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_single_source(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -120,7 +120,7 @@ def test_run_ingest_pipeline_single_source(
     """End-to-end ingest with one source produces non-empty per-stage results."""
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
@@ -150,8 +150,8 @@ def test_run_ingest_pipeline_single_source(
     assert (Path(result.output_dir) / "preprocess" / "avatar" / "elements.json").exists()
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_multi_source_runs_per_doc_preprocess(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -164,7 +164,7 @@ def test_run_ingest_pipeline_multi_source_runs_per_doc_preprocess(
         [("avatar.docx", "doc_a"), ("dawn.docx", "doc_b")],
     )
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser(
             {
                 "doc_a": _doc_elements("avatar.docx"),
@@ -188,8 +188,8 @@ def test_run_ingest_pipeline_multi_source_runs_per_doc_preprocess(
     assert (out / "preprocess" / "doc_b" / "elements.json").exists()
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_emits_events_in_order(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -199,7 +199,7 @@ def test_run_ingest_pipeline_emits_events_in_order(
     """on_event fires StageStarted/Completed for all four stages plus per-source for preprocess."""
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
@@ -226,8 +226,8 @@ def test_run_ingest_pipeline_emits_events_in_order(
     assert any(t.stage == "storing" for t in progress_ticks)
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -240,7 +240,7 @@ def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
         [("avatar.docx", "doc_a"), ("dawn.docx", "doc_b")],
     )
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser(
             {
                 "doc_a": _doc_elements("avatar.docx"),
@@ -250,7 +250,7 @@ def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
     )
 
     real_run_preprocess = __import__(
-        "src.pipelines.parser_preprocess", fromlist=["run_parser_preprocess_pipeline"]
+        "xrag.pipelines.parser_preprocess", fromlist=["run_parser_preprocess_pipeline"]
     ).run_parser_preprocess_pipeline
 
     def fake_preprocess(input_path, output_dir=None, config=None):
@@ -258,7 +258,7 @@ def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
             raise RuntimeError("simulated preprocess failure")
         return real_run_preprocess(input_path=input_path, output_dir=output_dir, config=config)
 
-    monkeypatch.setattr("src.pipelines.ingest.run_parser_preprocess_pipeline", fake_preprocess)
+    monkeypatch.setattr("xrag.pipelines.ingest.run_parser_preprocess_pipeline", fake_preprocess)
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.side_effect = lambda texts, _: [[0.1] for _ in texts]
@@ -280,8 +280,8 @@ def test_run_ingest_pipeline_strict_false_collects_per_source_errors(
     assert any(isinstance(e, SourceFailed) and e.doc_id == "doc_b" for e in events)
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_strict_true_raises_on_per_source_error(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -291,14 +291,14 @@ def test_run_ingest_pipeline_strict_true_raises_on_per_source_error(
     """When strict=True, a failing per-doc preprocess raises immediately."""
     config = _build_app_config(tmp_path, [("dawn.docx", "doc_b")])
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"doc_b": _doc_elements("dawn.docx")}),
     )
 
     def boom(input_path, output_dir=None, config=None):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("src.pipelines.ingest.run_parser_preprocess_pipeline", boom)
+    monkeypatch.setattr("xrag.pipelines.ingest.run_parser_preprocess_pipeline", boom)
 
     mock_build_embedding.return_value = MagicMock()
     mock_build_vector_store.return_value = MagicMock()
@@ -307,8 +307,8 @@ def test_run_ingest_pipeline_strict_true_raises_on_per_source_error(
         run_ingest_pipeline(IngestRequest(config=config, strict=True))
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_tenant_override_propagates_to_chunks(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -318,7 +318,7 @@ def test_run_ingest_pipeline_tenant_override_propagates_to_chunks(
     """tenant_id on the request overrides config and is stamped on every chunk."""
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
@@ -366,8 +366,8 @@ def test_run_ingest_pipeline_requires_existing_source_files(tmp_path: Path) -> N
 # --- Resume / partial-stage scenarios -------------------------------------
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_resume_chunk_and_index_only(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -378,7 +378,7 @@ def test_run_ingest_pipeline_resume_chunk_and_index_only(
     # First, run the full pipeline to populate the run dir.
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
     mock_embedding = MagicMock()
@@ -394,7 +394,7 @@ def test_run_ingest_pipeline_resume_chunk_and_index_only(
     def parser_should_not_run(_):
         raise AssertionError("parser stage must not run when skipped")
 
-    monkeypatch.setattr("src.pipelines.parser.build_parser", parser_should_not_run)
+    monkeypatch.setattr("xrag.pipelines.parser.build_parser", parser_should_not_run)
 
     config_resume = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     config_resume.pipeline.stages = ["chunk", "index"]
@@ -410,8 +410,8 @@ def test_run_ingest_pipeline_resume_chunk_and_index_only(
     assert second.collection_name == "test_collection"
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_resume_index_only(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -421,7 +421,7 @@ def test_run_ingest_pipeline_resume_index_only(
     """stages=[index] reuses prior chunked/chunks.json and only re-embeds."""
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
     mock_embedding = MagicMock()
@@ -443,8 +443,8 @@ def test_run_ingest_pipeline_resume_index_only(
     assert result.indexing is not None
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_ingest_pipeline_parser_only_does_not_require_embedding(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -457,7 +457,7 @@ def test_run_ingest_pipeline_parser_only_does_not_require_embedding(
     config.vector_store = None
     config.pipeline.stages = ["parser"]
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
@@ -511,13 +511,13 @@ def test_run_ingest_pipeline_normalizes_stage_order(
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     config.pipeline.stages = ["index", "chunk", "preprocess", "parser"]
     monkeypatch.setattr(
-        "src.pipelines.parser.build_parser",
+        "xrag.pipelines.parser.build_parser",
         lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
     with (
-        patch("src.pipelines.indexing.build_vector_store"),
-        patch("src.pipelines.indexing.build_embedding") as mock_emb,
+        patch("xrag.pipelines.indexing.build_vector_store"),
+        patch("xrag.pipelines.indexing.build_embedding") as mock_emb,
     ):
         mock_emb.return_value.embed_texts.side_effect = lambda texts, _: [[0.1] for _ in texts]
         events: list[IngestEvent] = []

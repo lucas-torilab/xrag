@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 import typer
 
-from src.pipelines.helpers import flatten_chunks
+from xrag.pipelines.helpers import flatten_chunks
 
 app = typer.Typer(help="Print enrichment-relevant chunk fields from an enriched JSON artifact.")
 

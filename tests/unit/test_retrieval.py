@@ -4,9 +4,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.config.models import ProviderConfig
-from src.core.retrieval.factory import build_retriever
-from src.core.retrieval.simple import SimpleRetriever
+from xrag.config.models import ProviderConfig
+from xrag.core.retrieval.factory import build_retriever
+from xrag.core.retrieval.simple import SimpleRetriever
 
 
 def test_build_retriever_raises_on_unsupported_provider() -> None:
@@ -68,7 +68,7 @@ def test_simple_retriever_defaults_top_k() -> None:
 
 def test_simple_retriever_raises_on_embedding_model_drift() -> None:
     """Mismatch between runtime embedder and indexed ``embedding_model`` fails fast."""
-    from src.core.retrieval.drift import EmbeddingModelDriftError
+    from xrag.core.retrieval.drift import EmbeddingModelDriftError
 
     mock_embedding = MagicMock()
     mock_embedding.model_name = "text-embedding-3-large"

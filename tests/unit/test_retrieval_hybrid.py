@@ -4,9 +4,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.config.models import ProviderConfig
-from src.core.retrieval.factory import build_retriever
-from src.core.retrieval.hybrid import HybridRetriever, _rrf_fuse, _tokenize
+from xrag.config.models import ProviderConfig
+from xrag.core.retrieval.factory import build_retriever
+from xrag.core.retrieval.hybrid import HybridRetriever, _rrf_fuse, _tokenize
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -46,7 +46,7 @@ def test_build_retriever_hybrid_returns_instance() -> None:
 
 def test_build_retriever_simple_unchanged() -> None:
     """Factory still creates SimpleRetriever for provider='simple'."""
-    from src.core.retrieval.simple import SimpleRetriever
+    from xrag.core.retrieval.simple import SimpleRetriever
 
     r = build_retriever(ProviderConfig(provider="simple", options={}), MagicMock(), MagicMock())
     assert isinstance(r, SimpleRetriever)

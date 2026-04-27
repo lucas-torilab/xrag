@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from src.config.models import ProviderConfig
-from src.core.vector_store.chroma import ChromaVectorStore
-from src.core.vector_store.factory import build_vector_store
-from src.core.vector_store.qdrant import QdrantVectorStore
+from xrag.config.models import ProviderConfig
+from xrag.core.vector_store.chroma import ChromaVectorStore
+from xrag.core.vector_store.factory import build_vector_store
+from xrag.core.vector_store.qdrant import QdrantVectorStore
 
 
 def test_build_vector_store_raises_on_unsupported_provider() -> None:

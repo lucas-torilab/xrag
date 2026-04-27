@@ -5,11 +5,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.config.models import ProviderConfig
-from src.core.tracing.factory import build_tracer
-from src.core.tracing.langfuse import LangFuseTracer
-from src.core.tracing.langsmith import LangSmithTracer
-from src.core.tracing.noop import NoopTracer
+from xrag.config.models import ProviderConfig
+from xrag.core.tracing.factory import build_tracer
+from xrag.core.tracing.langfuse import LangFuseTracer
+from xrag.core.tracing.langsmith import LangSmithTracer
+from xrag.core.tracing.noop import NoopTracer
 
 
 def test_build_tracer_returns_noop_for_none() -> None:
@@ -53,7 +53,7 @@ def test_noop_tracer_returns_empty_callbacks() -> None:
 
 def test_langsmith_tracer_sets_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     """LangSmith tracer sets LangChain tracing env vars."""
-    from src.config.settings import get_settings
+    from xrag.config.settings import get_settings
 
     monkeypatch.setenv("LANGSMITH_API_KEY", "test-key")
     monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
@@ -74,7 +74,7 @@ def test_langsmith_tracer_sets_env_vars(monkeypatch: pytest.MonkeyPatch) -> None
 
 def test_langsmith_tracer_skips_when_no_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """LangSmith tracer is a no-op when the API key is missing."""
-    from src.config.settings import get_settings
+    from xrag.config.settings import get_settings
 
     # setenv with empty string overrides both the env var and .env file value
     monkeypatch.setenv("LANGSMITH_API_KEY", "")
@@ -92,7 +92,7 @@ def test_langsmith_tracer_skips_when_no_api_key(monkeypatch: pytest.MonkeyPatch)
 
 def test_langfuse_tracer_skips_when_no_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     """LangFuse tracer is a no-op when keys are missing."""
-    from src.config.settings import get_settings
+    from xrag.config.settings import get_settings
 
     # setenv with empty string overrides both the env var and .env file value
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "")
@@ -107,7 +107,7 @@ def test_langfuse_tracer_skips_when_no_keys(monkeypatch: pytest.MonkeyPatch) -> 
     get_settings.cache_clear()
 
 
-@patch("src.core.tracing.langfuse.get_settings")
+@patch("xrag.core.tracing.langfuse.get_settings")
 def test_langfuse_tracer_creates_handler_when_keys_present(
     mock_settings: MagicMock,
 ) -> None:

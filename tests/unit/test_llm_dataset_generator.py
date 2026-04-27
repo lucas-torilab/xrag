@@ -12,9 +12,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.config.models import LlmConfig, ProviderConfig
-from src.core.dataset_generation.factory import build_dataset_generator
-from src.core.dataset_generation.llm import (
+from xrag.config.models import LlmConfig, ProviderConfig
+from xrag.core.dataset_generation.factory import build_dataset_generator
+from xrag.core.dataset_generation.llm import (
     DirectLookupResponse,
     GeneratedQA,
     LlmDatasetGenerator,
@@ -210,7 +210,7 @@ def _mock_no_answer_response() -> NoAnswerResponse:
 # ---------------------------------------------------------------------------
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_factory_builds_llm_provider(mock_settings: MagicMock) -> None:
     """Factory returns LlmDatasetGenerator for provider='llm'."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -238,7 +238,7 @@ def test_factory_template_backward_compatible() -> None:
 # ---------------------------------------------------------------------------
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_llm_generator_produces_all_categories(mock_settings: MagicMock) -> None:
     """Generator produces examples across all 5 categories."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -289,7 +289,7 @@ def test_llm_generator_produces_all_categories(mock_settings: MagicMock) -> None
     assert all(ex["example_id"] for ex in results)
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_table_lookup_uses_llm(mock_settings: MagicMock) -> None:
     """table_lookup category uses LLM to generate questions from table chunks."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -325,7 +325,7 @@ def test_table_lookup_uses_llm(mock_settings: MagicMock) -> None:
         assert ex["metadata"]["generator_provider"] == "llm"
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_paraphrase_copies_evidence(mock_settings: MagicMock) -> None:
     """Paraphrased questions inherit evidence_chunk_ids from originals."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -367,7 +367,7 @@ def test_paraphrase_copies_evidence(mock_settings: MagicMock) -> None:
         assert p["metadata"].get("original_question") is not None
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_no_answer_empty_evidence(mock_settings: MagicMock) -> None:
     """no_answer questions have empty evidence_chunk_ids."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -407,7 +407,7 @@ def test_no_answer_empty_evidence(mock_settings: MagicMock) -> None:
         assert ex["difficulty"] == "hard"
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_rejects_hallucinated_chunk_ids(mock_settings: MagicMock) -> None:
     """Questions with chunk IDs not in the real set are rejected."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -458,7 +458,7 @@ def test_rejects_hallucinated_chunk_ids(mock_settings: MagicMock) -> None:
     assert len(direct) == 0
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_rejects_evidence_pointing_at_parent_chunks(
     mock_settings: MagicMock,
 ) -> None:
@@ -537,7 +537,7 @@ def test_rejects_evidence_pointing_at_parent_chunks(
     assert len(direct) == 0  # parent-pointing evidence rejected
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_filters_parent_chunks_before_generation(
     mock_settings: MagicMock,
 ) -> None:
@@ -662,7 +662,7 @@ def test_answer_is_grounded_empty_inputs() -> None:
     assert _answer_is_grounded("answer", "", "string") is False
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_validator_rejects_ungrounded_numeric_answers(
     mock_settings: MagicMock,
 ) -> None:
@@ -735,7 +735,7 @@ def test_validator_rejects_ungrounded_numeric_answers(
     assert all(r["metadata"].get("validation_status") != "needs_review" for r in results)
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_distribution_from_options(mock_settings: MagicMock) -> None:
     """Custom distribution overrides defaults."""
     mock_settings.return_value.openai_api_key = "test-key"
@@ -770,7 +770,7 @@ def test_distribution_from_options(mock_settings: MagicMock) -> None:
     assert categories == {"table_lookup"}
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_verbatim_span_overrides_answer(mock_settings: MagicMock) -> None:
     """When verbatim_span differs from answer, the builder uses verbatim_span.
     An empty verbatim_span causes the row to be dropped."""
@@ -844,12 +844,12 @@ def test_verbatim_span_overrides_answer(mock_settings: MagicMock) -> None:
     assert direct[0]["answer"] == "$12,345,678"  # verbatim_span, not "$12.3 million"
 
 
-@patch("src.core.dataset_generation.llm.get_settings")
+@patch("xrag.core.dataset_generation.llm.get_settings")
 def test_pipeline_passes_llm_config(mock_settings: MagicMock, tmp_path: Path) -> None:
     """Pipeline wiring passes llm_config to the factory."""
     mock_settings.return_value.openai_api_key = "test-key"
-    from src.config.models import DatasetGenerationConfig
-    from src.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
+    from xrag.config.models import DatasetGenerationConfig
+    from xrag.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
 
     chunks = _build_test_chunks()
     chunks_path = tmp_path / "chunked" / "chunks.json"

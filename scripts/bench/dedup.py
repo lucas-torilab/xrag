@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from src.core.retrieval.dedup import dedup_by_family
+from xrag.core.retrieval.dedup import dedup_by_family
 
 
 def _make_hits(

@@ -7,9 +7,9 @@ import pytest
 from bs4 import BeautifulSoup
 from typer.testing import CliRunner
 
-from src.cli import app
-from src.config.models import PreprocessConfig, PreprocessStepsConfig
-from src.pipelines.parser_preprocess import run_parser_preprocess_pipeline
+from xrag.cli import app
+from xrag.config.models import PreprocessConfig, PreprocessStepsConfig
+from xrag.pipelines.parser_preprocess import run_parser_preprocess_pipeline
 
 
 def _table_rows_from_html(review_html: str) -> list[list[str]]:

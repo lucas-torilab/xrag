@@ -6,14 +6,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.config.models import (
+from xrag.config.models import (
     AppConfig,
     PipelineConfig,
     ProviderConfig,
     RetrievalConfig,
     SourceConfig,
 )
-from src.pipelines.rag_query import run_rag_query, run_rag_query_batch
+from xrag.pipelines.rag_query import run_rag_query, run_rag_query_batch
 
 
 def _build_app_config() -> AppConfig:
@@ -29,10 +29,10 @@ def _build_app_config() -> AppConfig:
     )
 
 
-@patch("src.pipelines.rag_query.build_generator")
-@patch("src.pipelines.rag_query.build_retriever")
-@patch("src.pipelines.rag_query.build_vector_store")
-@patch("src.pipelines.rag_query.build_embedding")
+@patch("xrag.pipelines.rag_query.build_generator")
+@patch("xrag.pipelines.rag_query.build_retriever")
+@patch("xrag.pipelines.rag_query.build_vector_store")
+@patch("xrag.pipelines.rag_query.build_embedding")
 def test_run_rag_query(
     mock_build_emb: MagicMock,
     mock_build_vs: MagicMock,
@@ -64,10 +64,10 @@ def test_run_rag_query(
     assert result.context_chunk_ids == ["c1"]
 
 
-@patch("src.pipelines.rag_query.build_generator")
-@patch("src.pipelines.rag_query.build_retriever")
-@patch("src.pipelines.rag_query.build_vector_store")
-@patch("src.pipelines.rag_query.build_embedding")
+@patch("xrag.pipelines.rag_query.build_generator")
+@patch("xrag.pipelines.rag_query.build_retriever")
+@patch("xrag.pipelines.rag_query.build_vector_store")
+@patch("xrag.pipelines.rag_query.build_embedding")
 def test_run_rag_query_batch(
     mock_build_emb: MagicMock,
     mock_build_vs: MagicMock,

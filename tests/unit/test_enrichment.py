@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from src.config.models import EnrichmentConfig
-from src.core.enrichment.factory import build_enricher
-from src.core.enrichment.pipeline import run_enrichment_pipeline
+from xrag.config.models import EnrichmentConfig
+from xrag.core.enrichment.factory import build_enricher
+from xrag.core.enrichment.pipeline import run_enrichment_pipeline
 
 
 def test_build_enricher_rejects_unknown_step() -> None:
@@ -18,11 +18,11 @@ def test_build_enricher_rejects_unknown_step() -> None:
 def test_run_enrichment_pipeline_applies_ragflow_fields(monkeypatch) -> None:
     """Populate RAGFlow-compatible keyword/question fields and table context."""
     monkeypatch.setattr(
-        "src.core.enrichment.llm.OpenAIEnrichmentClient.keyword_extraction",
+        "xrag.core.enrichment.llm.OpenAIEnrichmentClient.keyword_extraction",
         lambda self, content, topn: "cash, balance sheet, current assets",
     )
     monkeypatch.setattr(
-        "src.core.enrichment.llm.OpenAIEnrichmentClient.question_proposal",
+        "xrag.core.enrichment.llm.OpenAIEnrichmentClient.question_proposal",
         lambda self, content, topn: "What was cash?\nWhat changed in current assets?",
     )
 
@@ -74,7 +74,7 @@ def test_run_enrichment_pipeline_applies_ragflow_fields(monkeypatch) -> None:
 def test_run_enrichment_pipeline_emits_progress_events(monkeypatch) -> None:
     """Emit step and chunk progress events through the pipeline callback."""
     monkeypatch.setattr(
-        "src.core.enrichment.llm.OpenAIEnrichmentClient.keyword_extraction",
+        "xrag.core.enrichment.llm.OpenAIEnrichmentClient.keyword_extraction",
         lambda self, content, topn: "cash, revenue",
     )
 

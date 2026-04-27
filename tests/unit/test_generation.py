@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.config.models import ProviderConfig
-from src.core.generation.factory import build_generator
+from xrag.config.models import ProviderConfig
+from xrag.core.generation.factory import build_generator
 
 
 def test_build_generator_raises_on_unsupported_provider() -> None:
@@ -14,7 +14,7 @@ def test_build_generator_raises_on_unsupported_provider() -> None:
         build_generator(ProviderConfig(provider="unknown", options={}))
 
 
-@patch("src.core.generation.openai.ChatOpenAI")
+@patch("xrag.core.generation.openai.ChatOpenAI")
 def test_build_generator_openai(mock_cls: MagicMock) -> None:
     """Build OpenAI generator from config."""
     mock_cls.return_value = MagicMock()
@@ -29,7 +29,7 @@ def test_build_generator_openai(mock_cls: MagicMock) -> None:
     assert "api_key" in call_kwargs
 
 
-@patch("src.core.generation.openai.ChatOpenAI")
+@patch("xrag.core.generation.openai.ChatOpenAI")
 def test_openai_generator_generate(mock_cls: MagicMock) -> None:
     """Generator produces answer from query and context chunks via LCEL chain."""
     from langchain_core.messages import AIMessage

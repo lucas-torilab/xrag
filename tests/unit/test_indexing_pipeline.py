@@ -4,12 +4,12 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.config.models import IndexingConfig, ProviderConfig
-from src.pipelines.indexing import run_indexing_pipeline
+from xrag.config.models import IndexingConfig, ProviderConfig
+from xrag.pipelines.indexing import run_indexing_pipeline
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -51,8 +51,8 @@ def test_run_indexing_pipeline(
     mock_vs.add_chunks.assert_called_once()
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_doc_mapped(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -83,8 +83,8 @@ def test_run_indexing_pipeline_doc_mapped(
     assert result.chunk_count == 2
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_uses_pre_enriched_content(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -121,8 +121,8 @@ def test_run_indexing_pipeline_uses_pre_enriched_content(
     mock_embedding.embed_texts.assert_called_once_with(["enriched retrieval text"], {})
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_skips_parents_when_enabled(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -155,8 +155,8 @@ def test_run_indexing_pipeline_skips_parents_when_enabled(
     assert embed_args == ["Revenue was $10M", "Expenses were $5M"]
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_excludes_parents_by_default(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -186,8 +186,8 @@ def test_run_indexing_pipeline_excludes_parents_by_default(
     assert embed_args == ["Child content"]
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_includes_parents_when_config_false(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -218,8 +218,8 @@ def test_run_indexing_pipeline_includes_parents_when_config_false(
     assert embed_args == ["Parent summary", "Child content"]
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_drops_short_section_leaves(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -264,8 +264,8 @@ def test_run_indexing_pipeline_drops_short_section_leaves(
     assert embed_args[1] == "Hi"
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_merges_continuation_sections(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -339,8 +339,8 @@ def test_run_indexing_pipeline_merges_continuation_sections(
     assert by_id["c3"]["parent_chunk_id"] == "p1"
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_uses_chunker_content_as_is(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -378,8 +378,8 @@ def test_run_indexing_pipeline_uses_chunker_content_as_is(
     assert embed_args == ["Revenue was $10M"]  # unchanged content
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_tables_embed_wrapped_content(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -424,8 +424,8 @@ def test_run_indexing_pipeline_tables_embed_wrapped_content(
     assert embed_args == [wrapped]
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_question_kwd_replaces_content(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -458,8 +458,8 @@ def test_run_indexing_pipeline_question_kwd_replaces_content(
     assert embed_args == ["What was Q4 revenue?\nHow much did we earn in Q4?"]
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_stamps_embedding_model(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
@@ -493,8 +493,8 @@ def test_run_indexing_pipeline_stamps_embedding_model(
     assert all(chunk["embedding_model"] == "text-embedding-3-small" for chunk in stored_chunks)
 
 
-@patch("src.pipelines.indexing.build_vector_store")
-@patch("src.pipelines.indexing.build_embedding")
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
 def test_run_indexing_pipeline_embedding_model_falls_back_to_provider(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,

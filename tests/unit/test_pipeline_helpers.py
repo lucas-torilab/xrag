@@ -3,14 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from src.config.models import (
+from xrag.config.models import (
     AppConfig,
     PipelineConfig,
     ProviderConfig,
     RetrievalConfig,
     SourceConfig,
 )
-from src.pipelines.helpers import (
+from xrag.pipelines.helpers import (
     resolve_output_dir,
     resolve_retrieve_top_k,
     run_retrieval,

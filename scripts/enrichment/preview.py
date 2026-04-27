@@ -7,10 +7,10 @@ from typing import Annotated, Any
 
 import typer
 
-from src.config.loader import load_rag_config
-from src.config.models import EnrichmentConfig
-from src.core.enrichment.pipeline import run_enrichment_pipeline
-from src.pipelines.helpers import flatten_chunks
+from xrag.config.loader import load_rag_config
+from xrag.config.models import EnrichmentConfig
+from xrag.core.enrichment.pipeline import run_enrichment_pipeline
+from xrag.pipelines.helpers import flatten_chunks
 
 app = typer.Typer(help="Run enrichment over chunks.json and save the enriched output.")
 

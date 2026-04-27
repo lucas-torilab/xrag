@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from src.config.models import SourceConfig
-from src.core.parser.unstructured_local import UnstructuredLocalParser
+from xrag.config.models import SourceConfig
+from xrag.core.parser.unstructured_local import UnstructuredLocalParser
 
 
 def _write_docx(path: Path, paragraphs: list[str]) -> None:

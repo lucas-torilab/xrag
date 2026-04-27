@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from src.core.convert.factory import build_converter
-from src.core.convert.libreoffice import LibreOfficeConverter
-from src.pipelines.convert import run_convert_pipeline
+from xrag.core.convert.factory import build_converter
+from xrag.core.convert.libreoffice import LibreOfficeConverter
+from xrag.pipelines.convert import run_convert_pipeline
 
 
 def test_build_converter_returns_libreoffice_for_docx_to_pdf() -> None:
@@ -47,7 +47,7 @@ def test_run_convert_pipeline_returns_output_path(
     input_path.write_text("docx")
     output_path = tmp_path / "sample.pdf"
 
-    monkeypatch.setattr("src.pipelines.convert.build_converter", lambda **_: FakeConverter())
+    monkeypatch.setattr("xrag.pipelines.convert.build_converter", lambda **_: FakeConverter())
 
     result = run_convert_pipeline("docx", "pdf", input_path=input_path, output_path=output_path)
 
@@ -63,7 +63,7 @@ def test_libreoffice_converter_requires_binary(
     input_path.write_text("docx")
     output_path = tmp_path / "sample.pdf"
 
-    monkeypatch.setattr("src.core.convert.libreoffice.shutil.which", lambda _: None)
+    monkeypatch.setattr("xrag.core.convert.libreoffice.shutil.which", lambda _: None)
 
     with pytest.raises(RuntimeError, match="LibreOffice is required"):
         LibreOfficeConverter().run(input_path=input_path, output_path=output_path)

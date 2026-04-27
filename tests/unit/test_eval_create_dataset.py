@@ -5,12 +5,12 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from src.cli import app
-from src.core.dataset_generation.template import (
+from xrag.cli import app
+from xrag.core.dataset_generation.template import (
     TemplateDatasetGenerator,
     parse_table_html,
 )
-from src.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
+from xrag.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
 
 _SIMPLE_TABLE_HTML = (
     "<table>"

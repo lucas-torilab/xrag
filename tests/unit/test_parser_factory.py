@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from src.config.models import ProviderConfig
-from src.core.parser.factory import build_parser
-from src.core.parser.unstructured import UnstructuredParser
-from src.core.parser.unstructured_local import UnstructuredLocalParser
+from xrag.config.models import ProviderConfig
+from xrag.core.parser.factory import build_parser
+from xrag.core.parser.unstructured import UnstructuredParser
+from xrag.core.parser.unstructured_local import UnstructuredLocalParser
 
 
 def test_build_parser_returns_unstructured_parser() -> None:
