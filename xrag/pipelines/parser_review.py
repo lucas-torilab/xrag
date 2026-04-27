@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from unstructured.partition.html.convert import elements_to_html
-from unstructured.staging.base import elements_from_dicts, elements_to_md, elements_to_text
-
 from xrag.models.result import ReviewResult
+
+# `unstructured` is gated behind the `[parser-unstructured]` extra; imports
+# live inside the function body so the module imports cleanly without it.
 
 
 def run_parser_review_pipeline(
@@ -24,6 +24,14 @@ def run_parser_review_pipeline(
     Returns:
         Structured review pipeline result.
     """
+    try:
+        from unstructured.staging.base import elements_from_dicts
+    except ImportError as e:  # pragma: no cover — extras-gating
+        raise ImportError(
+            "Parser review requires the [parser-unstructured] extra. "
+            "Install with `pip install 'xrag[parser-unstructured]'`."
+        ) from e
+
     element_dicts = _load_element_dicts(input_path)
     elements = elements_from_dicts(element_dicts)
     resolved_output_path = _resolve_output_path(
@@ -108,6 +116,15 @@ def _write_review_file(
     Raises:
         ValueError: If the requested output format is not supported.
     """
+    try:
+        from unstructured.partition.html.convert import elements_to_html
+        from unstructured.staging.base import elements_to_md, elements_to_text
+    except ImportError as e:  # pragma: no cover — extras-gating
+        raise ImportError(
+            "Parser review requires the [parser-unstructured] extra. "
+            "Install with `pip install 'xrag[parser-unstructured]'`."
+        ) from e
+
     fmt = output_format.lower()
     if fmt == "html":
         content = elements_to_html(elements, no_group_by_page=no_group_by_page)

@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
-from unstructured.partition.html.convert import elements_to_html
-from unstructured.staging.base import elements_from_dicts
 
 from xrag.config.models import PreprocessConfig
 from xrag.config.settings import get_settings
 from xrag.models.result import PreprocessResult, PreprocessWarning
+
+# `unstructured` is gated behind the `[parser-unstructured]` extra. Imports
+# happen inside the functions that need them so `import xrag.pipelines.ingest`
+# (which transitively pulls this module) succeeds for retrieve-only consumers.
 
 _UNICODE_REPLACEMENTS = {
     "\u00a0": " ",
@@ -59,6 +61,15 @@ def run_parser_preprocess_pipeline(
 
     normalized_elements_path = resolved_output_dir / "elements.json"
     normalized_elements_path.write_text(json.dumps(normalized_payload, indent=2))
+
+    try:
+        from unstructured.partition.html.convert import elements_to_html
+        from unstructured.staging.base import elements_from_dicts
+    except ImportError as e:  # pragma: no cover — extras-gating
+        raise ImportError(
+            "Parser preprocess requires the [parser-unstructured] extra. "
+            "Install with `pip install 'xrag[parser-unstructured]'`."
+        ) from e
 
     review_html_path = resolved_output_dir / "review.html"
     elements = elements_from_dicts(normalized_elements)
