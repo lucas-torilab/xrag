@@ -10,9 +10,6 @@ readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
 authors = [{name = "Henry Le"}]
-
-[project.urls]
-Repository = "https://github.com/henryle97/xrag"
 dependencies = [
   "boto3>=1.34.0",
   "chromadb>=0.6.0",
@@ -46,6 +43,9 @@ dependencies = [
 
 [project.scripts]
 rag-cli = "xrag.cli:app"
+
+[project.urls]
+Repository = "https://github.com/henryle97/xrag"
 
 [tool.setuptools.packages.find]
 include = ["xrag*"]
