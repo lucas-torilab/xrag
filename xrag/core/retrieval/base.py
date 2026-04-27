@@ -1,3 +1,5 @@
+"""Base contract for retriever implementations."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -5,11 +7,11 @@ from typing import Any
 
 
 class BaseRetriever(ABC):
-    """Abstract retriever interface."""
+    """Retrieve relevant chunks for a query."""
 
     @abstractmethod
     def retrieve(self, query: str, options: dict[str, Any]) -> list[dict[str, Any]]:
-        """Retrieve relevant chunks for a query.
+        """Retrieve ranked chunks for one query.
 
         Args:
             query: The user query string.

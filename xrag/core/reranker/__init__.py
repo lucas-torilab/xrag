@@ -1,1 +1,1 @@
-"""Reranker subsystem: reorder retrieved chunks by query relevance."""
+"""Reranker implementations for post-retrieval reordering."""

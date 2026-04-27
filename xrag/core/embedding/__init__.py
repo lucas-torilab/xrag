@@ -1,1 +1,1 @@
-"""Embedding subsystem implementations."""
+"""Embedding provider implementations."""

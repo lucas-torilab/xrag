@@ -1,1 +1,1 @@
-"""Parser subsystem."""
+"""Parser provider implementations."""

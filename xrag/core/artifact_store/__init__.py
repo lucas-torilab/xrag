@@ -1,1 +1,1 @@
-"""Artifact store subsystem."""
+"""Artifact storage backends for pipeline outputs."""

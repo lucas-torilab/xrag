@@ -1,3 +1,5 @@
+"""Base contract for document converters."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -5,11 +7,11 @@ from pathlib import Path
 
 
 class BaseConverter(ABC):
-    """Abstract document converter interface."""
+    """Convert one document format into another."""
 
     @abstractmethod
     def run(self, input_path: Path, output_path: Path) -> Path:
-        """Convert one input file into one output file.
+        """Convert one file into a target output file.
 
         Args:
             input_path: Source document path.

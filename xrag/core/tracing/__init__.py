@@ -1,1 +1,1 @@
-"""Tracing subsystem implementations."""
+"""Tracing backends for LLM observability."""

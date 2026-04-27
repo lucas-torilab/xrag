@@ -1,3 +1,5 @@
+"""Base contract for artifact storage backends."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -8,11 +10,11 @@ from xrag.models.manifest import Manifest
 
 
 class BaseArtifactStore(ABC):
-    """Abstract interface for writing pipeline artifacts."""
+    """Write manifests, telemetry, and raw pipeline artifacts."""
 
     @abstractmethod
     def save_manifest(self, manifest: Manifest) -> Path:
-        """Persist the run manifest.
+        """Write the run manifest to the artifact store.
 
         Args:
             manifest: Manifest payload to save.
@@ -24,7 +26,7 @@ class BaseArtifactStore(ABC):
 
     @abstractmethod
     def save_telemetry(self, payload: dict[str, Any]) -> Path:
-        """Persist telemetry output.
+        """Write telemetry output to the artifact store.
 
         Args:
             payload: Telemetry payload to save.
@@ -36,7 +38,7 @@ class BaseArtifactStore(ABC):
 
     @abstractmethod
     def save_parser_output(self, outputs: dict[str, Any]) -> Path:
-        """Persist raw parser outputs.
+        """Write raw parser output to the artifact store.
 
         Args:
             outputs: Raw parser outputs keyed by document id.

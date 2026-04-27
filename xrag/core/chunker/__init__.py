@@ -1,1 +1,1 @@
-"""Chunker subsystem implementations."""
+"""Chunker implementations for normalized parser output."""
