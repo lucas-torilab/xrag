@@ -163,6 +163,8 @@ Runnable example: [`examples/01_quickstart.py`](examples/01_quickstart.py)
   Handle typed xrag exceptions.
 - [`examples/08_per_call_overrides.py`](examples/08_per_call_overrides.py)
   Override ingest and retrieval behavior per call.
+- [`examples/09_parse_docx_api_vs_local.py`](examples/09_parse_docx_api_vs_local.py)
+  Compare hosted and local DOCX parsing on the same file.
 
 ## Configuring `Xrag`
 

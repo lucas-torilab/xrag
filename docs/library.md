@@ -302,6 +302,7 @@ Example:
 - [`../examples/06b_export_chunks.py`](../examples/06b_export_chunks.py)
 - [`../examples/07_error_handling.py`](../examples/07_error_handling.py)
 - [`../examples/08_per_call_overrides.py`](../examples/08_per_call_overrides.py)
+- [`../examples/09_parse_docx_api_vs_local.py`](../examples/09_parse_docx_api_vs_local.py)
 
 ## What to read next
 
