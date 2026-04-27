@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import multiprocessing as mp
 import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -11,6 +12,14 @@ from xrag.core.parser.base import BaseParser
 from xrag.models.result import ParseBundle, ParsedSourceMetadata
 
 logger = logging.getLogger(__name__)
+
+# `spawn` start method: forkbug-safe when the parent has background threads
+# (torch CUDA probe, langsmith client, ragas judges, etc.). On Linux the
+# default is `fork`, which inherits parent threads in an inconsistent state
+# and can hang or crash workers. spawn pays a slightly higher per-worker
+# startup cost (re-imports modules) but the parser is the bottleneck, not
+# pool startup.
+_MP_CONTEXT = mp.get_context("spawn")
 
 _DOCX_SUFFIXES = {".docx", ".doc"}
 _PDF_SUFFIXES = {".pdf"}
@@ -106,7 +115,7 @@ class UnstructuredLocalParser(BaseParser):
         else:
             pool_size = min(workers, len(sources))
             t0 = time.time()
-            with ProcessPoolExecutor(max_workers=pool_size) as pool:
+            with ProcessPoolExecutor(max_workers=pool_size, mp_context=_MP_CONTEXT) as pool:
                 future_to_doc = {
                     pool.submit(
                         _partition_one, path_str, strategy, infer_table_structure
