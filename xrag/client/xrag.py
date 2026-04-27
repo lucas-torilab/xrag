@@ -173,11 +173,12 @@ class Xrag:
 
     @classmethod
     def from_app_config(cls, cfg: AppConfig) -> Xrag:
-        """Build a client from the parts of ``AppConfig`` used by v0.2.
+        """Build a client from an existing :class:`AppConfig`.
 
-        This is a convenience bridge for callers that already load
-        YAML-backed config. It reuses the settings that map cleanly onto
-        the current ``Xrag(...)`` constructor.
+        Forwards every client-level field present on ``cfg``: Qdrant
+        location, embedding, generation, reranker, retrieval defaults,
+        parser, chunker, enrichment pipeline, ``artifact_dir``, and
+        tracing. Per-call args still override these at the resource level.
         """
         vs_options = (cfg.vector_store.options if cfg.vector_store else {}) or {}
         qdrant_url = vs_options.get("url") or os.environ.get("XRAG_QDRANT_URL") or None
@@ -193,15 +194,36 @@ class Xrag:
         generation = _provider_to_string(cfg.generation)
         reranker_cfg = cfg.retrieval.reranker if cfg.retrieval else None
         reranker = _provider_to_string(reranker_cfg) if reranker_cfg else None
+        tracing = _provider_to_string(cfg.tracing)
 
-        return cls(
+        # Empty pipeline list ⇒ enrichment disabled (three-way semantics).
+        # None on cfg ⇒ inherit the client default.
+        if cfg.enrichment is None:
+            enrichment: tuple[str, ...] | None = _DEFAULT_ENRICHMENT
+        else:
+            enrichment = tuple(cfg.enrichment.pipeline)
+
+        client = cls(
             qdrant_url=qdrant_url,
             qdrant_path=qdrant_path,
             embedding=embedding,
             generation=generation,
             reranker=reranker,
             retrieval_defaults=cfg.retrieval,
+            enrichment=enrichment,
+            artifacts_dir=cfg.pipeline.artifact_dir if cfg.pipeline else None,
+            tracing=tracing,
         )
+
+        # Parser / chunker can't always round-trip through the v0.2
+        # string form (e.g. unstructured_local with non-strategy options),
+        # so override the resolved ProviderConfig directly to preserve
+        # every option from the YAML.
+        if cfg.parser is not None:
+            client._parser_cfg = cfg.parser
+        if cfg.chunker is not None:
+            client._chunker_cfg = cfg.chunker
+        return client
 
     # -------------------------------------------------------------- bindings
 

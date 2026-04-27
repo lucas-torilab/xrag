@@ -9,6 +9,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from xrag.client.resources._chunk_convert import to_scored_chunk
+from xrag.client.resources._tenant import resolve_tenant
 from xrag.config.models import RetrievalConfig
 from xrag.errors import XragCollectionNotFound, XragError
 from xrag.models.retrieval import RetrievalResult
@@ -29,7 +30,7 @@ class RetrievalsResource:
         *,
         query: str,
         collection: str,
-        tenant_id: str = "default",
+        tenant_id: str | None = None,
         top_k: int = 10,
         filter: dict[str, Any] | None = None,
         rerank: bool | None = None,
@@ -41,7 +42,7 @@ class RetrievalsResource:
         The client reuses cached providers where possible. Only the
         blocking retrieval work runs in a worker thread.
         """
-        effective_tenant = self._bound_tenant or tenant_id
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         request_id = "req_" + uuid.uuid4().hex[:24]
 
         # ---- cheap setup, runs in the event loop -----------------------------

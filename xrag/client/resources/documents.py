@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
+from xrag.client.resources._tenant import resolve_tenant
 from xrag.config.models import SourceConfig
 from xrag.errors import (
     XragArtifactsError,
@@ -214,7 +215,7 @@ class DocumentsResource:
         source: str | Path | bytes | BinaryIO,
         *,
         collection: str,
-        tenant_id: str = "default",
+        tenant_id: str | None = None,
         external_id: str | None = None,
         name: str | None = None,
         metadata: dict[str, Any] | None = None,
@@ -233,7 +234,7 @@ class DocumentsResource:
                 When the dir is kept, ``Document.metadata['artifacts_dir']``
                 holds the path; absent when the dir was cleaned up.
         """
-        effective_tenant = self._bound_tenant or tenant_id
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         document_id = "doc_" + uuid.uuid4().hex[:24]
 
         # Validate per-call enrichment override (None ⇒ client default).
@@ -333,9 +334,23 @@ class DocumentsResource:
         self._client._invalidate_retrievers(collection)
         return doc
 
-    async def get(self, document_id: str, *, tenant_id: str = "default") -> Document:
-        """Look up a document in this client's in-memory registry."""
-        effective_tenant = self._bound_tenant or tenant_id
+    async def get(self, document_id: str, *, tenant_id: str | None = None) -> Document:
+        """Look up a document in this client's in-memory registry.
+
+        Resolves only against ``Xrag._doc_registry`` — this is process-
+        local state populated by ``ingest`` / ``index_chunks`` on this
+        same client instance. A fresh ``Xrag(...)`` after a process
+        restart will not find documents previously ingested even if
+        their chunks still exist in Qdrant. Persistent registries belong
+        in the wire-API consumer (e.g. llm-agent's
+        ``app/core/rag/registry/``).
+
+        Raises:
+            XragDocumentNotFound: ``document_id`` is unknown to this
+                client (not in registry, or registered under another
+                tenant).
+        """
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         doc = self._client._doc_registry.get(document_id)
         if doc is None or doc.tenant_id != effective_tenant:
             raise XragDocumentNotFound(
@@ -347,16 +362,23 @@ class DocumentsResource:
         self,
         document_id: str,
         *,
-        tenant_id: str = "default",
+        tenant_id: str | None = None,
         cursor: str | None = None,
         limit: int = 50,
     ) -> ChunksPage:
-        """List chunks for a document.
+        """List chunks for a document, paginated by Qdrant scroll cursor.
 
-        The document must be present in this client's in-memory registry.
-        Use the returned ``next_cursor`` to fetch the next page.
+        The document must be present in this client's in-memory registry
+        — same caveat as :meth:`get`. The chunks themselves come from
+        Qdrant via cursor-paginated scroll; pass ``next_cursor`` back as
+        ``cursor=`` to fetch the following page. ``next_cursor=None``
+        signals end of pages.
+
+        Raises:
+            XragDocumentNotFound: Document not registered on this client.
+            XragValidationError: ``limit`` out of ``[1, 1000]``.
         """
-        effective_tenant = self._bound_tenant or tenant_id
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         if limit < 1 or limit > 1000:
             raise XragValidationError("limit must be in [1, 1000]", code="limit_out_of_range")
 
@@ -383,10 +405,24 @@ class DocumentsResource:
         self,
         document_id: str,
         *,
-        tenant_id: str = "default",
+        tenant_id: str | None = None,
     ) -> None:
-        """Delete a document's chunks and remove its registry entry."""
-        effective_tenant = self._bound_tenant or tenant_id
+        """Delete a document's chunks from Qdrant and drop its registry entry.
+
+        Resolves ``document_id`` against this client's in-memory registry
+        — same caveat as :meth:`get`. After a process restart, deleting a
+        previously-ingested document via ``Xrag.documents.delete`` is not
+        possible from this surface; callers must drop into the vector
+        store directly (``vs.delete_by_filter({...})``) or rebuild the
+        registry from a persistent source.
+
+        On vector-store failure the registry entry is preserved so the
+        caller can retry.
+
+        Raises:
+            XragDocumentNotFound: Document not registered on this client.
+        """
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         doc = self._client._doc_registry.get(document_id)
         if doc is None or doc.tenant_id != effective_tenant:
             raise XragDocumentNotFound(
@@ -409,7 +445,7 @@ class DocumentsResource:
         chunks: list[Chunk] | str | Path,
         *,
         collection: str,
-        tenant_id: str = "default",
+        tenant_id: str | None = None,
         document_id: str | None = None,
         external_id: str | None = None,
         name: str | None = None,
@@ -438,7 +474,7 @@ class DocumentsResource:
         """
         from xrag.models.chunks import validate_chunks, validate_chunks_file
 
-        effective_tenant = self._bound_tenant or tenant_id
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
 
         # external_id collision check (in-process registry only — see
         # Xrag._check_external_id_conflict for caveats).
@@ -532,7 +568,7 @@ class DocumentsResource:
         *,
         collection: str,
         document_id: str | None = None,
-        tenant_id: str = "default",
+        tenant_id: str | None = None,
         output: str | Path | None = None,
         include_embeddings: bool = False,
     ) -> list[Chunk] | Path:
@@ -552,7 +588,7 @@ class DocumentsResource:
                 ``metadata.__embedding__``. Off by default — vectors are
                 large (~6 KB per 1536-dim float32 chunk).
         """
-        effective_tenant = self._bound_tenant or tenant_id
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         filter_dict: dict[str, Any] = {"tenant_id": effective_tenant}
         if document_id is not None:
             filter_dict["document_id"] = document_id

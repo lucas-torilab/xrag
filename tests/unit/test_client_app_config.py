@@ -122,3 +122,90 @@ def test_from_app_config_accepts_path_only(tmp_path) -> None:
     c = Xrag.from_app_config(cfg)
     assert c._qdrant_path == tmp_path / "qdrant_db"
     assert c._qdrant_url is None
+
+
+def test_from_app_config_forwards_parser_chunker_enrichment_artifacts_tracing(
+    tmp_path,
+) -> None:
+    """All client-level fields on AppConfig must round-trip into the
+    resulting Xrag instance — not just embedding/qdrant. Regression:
+    earlier versions silently dropped parser/chunker/enrichment/
+    artifacts_dir/tracing."""
+    from xrag.config.models import (
+        AppConfig,
+        EnrichmentConfig,
+        PipelineConfig,
+        ProviderConfig,
+        RetrievalConfig,
+        SourceConfig,
+    )
+
+    cfg = AppConfig(
+        pipeline=PipelineConfig(
+            name="t",
+            mode="full",
+            artifact_dir=tmp_path / "from_yaml_artifacts",
+        ),
+        sources=[SourceConfig(path="/tmp/x.docx", doc_id="doc_1")],
+        parser=ProviderConfig(
+            provider="unstructured_local",
+            options={"strategy": "hi_res", "workers": 4},
+        ),
+        chunker=ProviderConfig(
+            provider="section_token", options={"max_tokens": 600}
+        ),
+        embedding=ProviderConfig(
+            provider="openai", options={"model": "text-embedding-3-small"}
+        ),
+        vector_store=ProviderConfig(
+            provider="qdrant",
+            options={"url": "http://my-server:6333", "collection_name": "ir"},
+        ),
+        retrieval=RetrievalConfig(provider="hybrid", options={"top_k": 7}),
+        enrichment=EnrichmentConfig(pipeline=["auto_keywords"], options={}),
+        tracing=ProviderConfig(provider="langsmith", options={"model": "xrag"}),
+    )
+    c = Xrag.from_app_config(cfg)
+    # Parser / chunker preserved with all options intact (not round-tripped
+    # through the v0.2 string form).
+    assert c._parser_cfg.provider == "unstructured_local"
+    assert c._parser_cfg.options["strategy"] == "hi_res"
+    assert c._parser_cfg.options["workers"] == 4
+    assert c._chunker_cfg.provider == "section_token"
+    assert c._chunker_cfg.options["max_tokens"] == 600
+    # Enrichment pipeline forwarded (single-stage, not the default tuple).
+    assert c._enrichment == ("auto_keywords",)
+    # Artifacts dir + tracing wired through.
+    assert c._artifacts_dir == tmp_path / "from_yaml_artifacts"
+    assert c._tracing_cfg is not None
+    assert c._tracing_cfg.provider == "langsmith"
+
+
+def test_from_app_config_disabled_enrichment_propagates(tmp_path) -> None:
+    """Empty enrichment.pipeline ⇒ disabled (three-way semantics);
+    must not silently fall back to the client default."""
+    from xrag.config.models import (
+        AppConfig,
+        EnrichmentConfig,
+        PipelineConfig,
+        ProviderConfig,
+        RetrievalConfig,
+        SourceConfig,
+    )
+
+    cfg = AppConfig(
+        pipeline=PipelineConfig(name="t", mode="full", artifact_dir=tmp_path),
+        sources=[SourceConfig(path="/tmp/x.docx", doc_id="doc_1")],
+        parser=ProviderConfig(provider="unstructured_local", options={}),
+        chunker=ProviderConfig(provider="section_table", options={}),
+        embedding=ProviderConfig(
+            provider="openai", options={"model": "text-embedding-3-small"}
+        ),
+        vector_store=ProviderConfig(
+            provider="qdrant", options={"url": "http://x:6333", "collection_name": "ir"}
+        ),
+        retrieval=RetrievalConfig(provider="hybrid", options={"top_k": 5}),
+        enrichment=EnrichmentConfig(pipeline=[], options={}),
+    )
+    c = Xrag.from_app_config(cfg)
+    assert c._enrichment == ()

@@ -112,64 +112,62 @@ and `keep_artifacts=` was unwired.
 
 **Short desc:** `XragTenant` is documented as hiding `tenant_id`, but the
 returned resource methods still expose the kwarg and silently ignore it.
-**Status:** open
+**Status:** resolved (2026-04-27)
 
-- `docs/sub-plans/xrag-public-api.md` §5.4 says methods on
-  `XragTenant` do not expose `tenant_id` at all.
-- Current implementation returns the same generic resource classes from
-  `tenant.documents`, `tenant.retrievals`, and `tenant.rag`, so the
-  signatures still include `tenant_id=...`.
-- Runtime behavior uses `bound_tenant or tenant_id`, so an explicitly
-  supplied `tenant_id` is accepted but has no effect.
-- User impact: the API shape is misleading in IDEs and type hints;
-  callers can believe they are overriding tenancy when they are not.
+- New helper `xrag/client/resources/_tenant.py::resolve_tenant(bound, passed)`
+  raises `XragValidationError` (`code="tenant_id_on_bound_resource"`)
+  when a tenant-bound resource receives an explicit `tenant_id`. On the
+  bare client, the per-call value wins, falling back to `"default"`.
+- All resource methods now declare `tenant_id: str | None = None`
+  instead of `str = "default"` so the helper can detect "passed vs not".
+- Wired into every resource method: documents (6 methods), retrievals
+  (search), rag (ask).
+- Tests: `tests/unit/test_tenant_bound_guard.py` (5 helper + 5 wiring).
 
 ## from_app_config parity gap
 
 **Short desc:** `Xrag.from_app_config(cfg)` claims to mirror client-level
 fields from `AppConfig`, but currently forwards only a subset.
-**Status:** open
+**Status:** resolved (2026-04-27)
 
-- The constructor docstring currently implies parity with `Xrag(...)`.
-- Implementation forwards Qdrant location, embedding, generation,
-  reranker, and retrieval defaults only.
-- It does not currently preserve client-facing settings such as
-  `parser`, `chunker`, `enrichment`, `artifacts_dir`, `upload_dir`, or
-  `tracing`.
-- User impact: callers who load YAML and then switch to the high-level
-  client can get materially different ingest behavior from the same
-  config.
+- `from_app_config` now forwards `parser`, `chunker`, `enrichment`
+  (with three-way semantics — empty list ⇒ disabled), `artifact_dir`,
+  and `tracing` in addition to the Qdrant location / embedding /
+  generation / reranker / retrieval defaults it already handled.
+- Parser and chunker are assigned post-construction to `_parser_cfg` /
+  `_chunker_cfg` so the full ProviderConfig (with options) survives —
+  the v0.2 string-prefix form can't represent every option.
+- Tests: `tests/unit/test_client_app_config.py::test_from_app_config_forwards_parser_chunker_enrichment_artifacts_tracing`,
+  `::test_from_app_config_disabled_enrichment_propagates`.
 
 ## Process-local document registry leaks into public semantics
 
 **Short desc:** `documents.get`, `documents.list_chunks`, and
 `documents.delete` look like persistent document-store operations but
 actually depend on this client's in-memory registry.
-**Status:** open
+**Status:** resolved-as-documented (2026-04-27)
 
-- `documents.ingest` / `documents.index_chunks` register returned docs in
-  `Xrag._doc_registry`.
-- `documents.get`, `documents.list_chunks`, and `documents.delete` use
-  that registry as the source of truth instead of resolving against the
-  vector store alone.
-- After a process restart, a fresh `Xrag(...)` cannot manage a document
-  that was previously ingested even if the chunks still exist in Qdrant.
-- User impact: the surface feels more persistent than it really is,
-  especially for library consumers who instantiate a fresh client per
-  request or per script.
+- Behaviour is intentional per spec: v0.2 ships an in-process registry
+  and persistent state belongs in the wire-API consumer (xrag-public-api.md
+  §5.4). The fix is to make this loud in the API surface, not to rebuild
+  registry semantics in the library.
+- `documents.get`, `list_chunks`, and `delete` docstrings now state
+  explicitly that resolution is process-local, that a fresh `Xrag(...)`
+  after restart cannot manage previously-ingested docs from this surface,
+  and that callers should reach for `vs.delete_by_filter(...)` directly
+  if they need a process-independent path.
+- A persistent registry is tracked separately as a wire-API concern —
+  not in scope for the v0.2 client.
 
 ## Premature public config_overrides surface
 
 **Short desc:** `rag.ask(..., config_overrides=...)` is publicly exposed
 before the parameter is implemented.
-**Status:** open
+**Status:** resolved (2026-04-27)
 
-- The method signature accepts `config_overrides`, but the current
-  implementation ignores it and always derives retrieval behavior from
-  `self._retrieval_defaults`.
-- README / API plan already place per-call `config_overrides` in a later
-  phase (`v0.4`), so the implementation surface is ahead of the actual
-  behavior.
-- User impact: calls succeed while silently ignoring supplied overrides,
-  which is worse than raising `NotImplementedError` or omitting the
-  argument until it works.
+- `rag.ask` no longer accepts `config_overrides`. The dead surface is
+  gone; per-call overrides on the rag path will return in v0.4 with a
+  proper `RetrievalConfig` (not `AppConfig`) shape.
+- `retrievals.search` keeps `config_overrides: RetrievalConfig | None`
+  (it was already implemented and honoured — see line 65 of
+  `retrievals.py`).

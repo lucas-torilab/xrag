@@ -9,7 +9,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from xrag.client.resources._chunk_convert import to_scored_chunk
-from xrag.config.models import AppConfig
+from xrag.client.resources._tenant import resolve_tenant
 from xrag.errors import XragError, XragGenerationNotConfigured
 from xrag.models.rag import RagResult, TokenUsage
 
@@ -29,11 +29,10 @@ class RagResource:
         *,
         query: str,
         collection: str,
-        tenant_id: str = "default",
+        tenant_id: str | None = None,
         top_k: int = 10,
         filter: dict[str, Any] | None = None,
         rerank: bool | None = None,
-        config_overrides: AppConfig | None = None,  # noqa: ARG002 — surface kept for v0.4
     ) -> RagResult:
         """Retrieve context and generate an answer.
 
@@ -48,7 +47,7 @@ class RagResource:
                 "or use client.retrievals.search and run your own LLM over the chunks."
             )
 
-        effective_tenant = self._bound_tenant or tenant_id
+        effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         request_id = "req_" + uuid.uuid4().hex[:24]
 
         # ---- cheap setup, runs in the event loop -----------------------------
