@@ -1,1 +1,1 @@
-"""Retrieval subsystem implementations."""
+"""Retriever implementations over embedded chunk stores."""

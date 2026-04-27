@@ -113,6 +113,47 @@ def test_build_vector_store_qdrant_in_memory() -> None:
     assert isinstance(vs, QdrantVectorStore)
 
 
+def test_build_vector_store_qdrant_honors_config_url(monkeypatch) -> None:
+    """Caller-supplied URL must win over settings — otherwise Xrag(qdrant_url=...)
+    silently falls back to whatever's in env (regression: factory used to read
+    only settings.qdrant_url and ignore the per-call config)."""
+    from unittest.mock import patch
+
+    monkeypatch.setenv("QDRANT_URL", "http://settings-default:6333")
+
+    captured: dict = {}
+
+    def _fake_init(self, **kwargs):
+        captured.update(kwargs)
+        # Don't actually construct a client.
+        self._client = None
+        self._collection_name = kwargs.get("collection_name", "default")
+
+    with patch.object(QdrantVectorStore, "__init__", _fake_init):
+        build_vector_store(
+            ProviderConfig(
+                provider="qdrant",
+                options={
+                    "collection_name": "c",
+                    "url": "http://caller-supplied:6333",
+                },
+            )
+        )
+    assert captured["url"] == "http://caller-supplied:6333"
+
+
+def test_build_vector_store_qdrant_path_takes_precedence() -> None:
+    """When config supplies path, the resulting store must use the local-file
+    backend (path-mode wins over any env-supplied URL)."""
+    vs = build_vector_store(
+        ProviderConfig(
+            provider="qdrant",
+            options={"collection_name": "test_path_wins", "path": ":memory:"},
+        )
+    )
+    assert isinstance(vs, QdrantVectorStore)
+
+
 def test_qdrant_add_and_query() -> None:
     """Store chunks and retrieve by vector similarity from Qdrant."""
     vs = QdrantVectorStore(collection_name="test_qdrant_add_query", path=":memory:")

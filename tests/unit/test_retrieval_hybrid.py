@@ -6,7 +6,12 @@ import pytest
 
 from xrag.config.models import ProviderConfig
 from xrag.core.retrieval.factory import build_retriever
-from xrag.core.retrieval.hybrid import HybridRetriever, _rrf_fuse, _tokenize
+from xrag.core.retrieval.hybrid import (
+    HybridRetriever,
+    _chunk_matches_filter,
+    _rrf_fuse,
+    _tokenize,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -235,3 +240,92 @@ def test_concurrent_retrieve_builds_corpus_once() -> None:
         t.join()
 
     assert vector_store.get_all.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# Filter — multi-tenant correctness
+# ---------------------------------------------------------------------------
+
+
+def test_chunk_matches_filter_scalar_equality() -> None:
+    chunk = {"tenant_id": "alice", "doc_id": "d1"}
+    assert _chunk_matches_filter(chunk, {"tenant_id": "alice"})
+    assert not _chunk_matches_filter(chunk, {"tenant_id": "bob"})
+
+
+def test_chunk_matches_filter_list_in_match() -> None:
+    chunk = {"doc_id": "d1"}
+    assert _chunk_matches_filter(chunk, {"doc_id": ["d1", "d2"]})
+    assert not _chunk_matches_filter(chunk, {"doc_id": ["d2", "d3"]})
+
+
+def test_chunk_matches_filter_skips_none_and_empty_list() -> None:
+    chunk = {"tenant_id": "alice"}
+    assert _chunk_matches_filter(chunk, {"tenant_id": None})
+    assert _chunk_matches_filter(chunk, {"doc_id": []})
+
+
+def test_chunk_matches_filter_empty_filter_passes() -> None:
+    assert _chunk_matches_filter({"any": "thing"}, {})
+
+
+def test_bm25_leg_excludes_other_tenants() -> None:
+    """BM25 corpus is built over the full collection; the request filter
+    must scope candidates so tenant A never sees tenant B's chunks even
+    when their text scores higher on the query."""
+    chunks = [
+        {"chunk_id": "alice_c1", "content": "revenue earnings finance", "tenant_id": "alice"},
+        {"chunk_id": "alice_c2", "content": "alpha", "tenant_id": "alice"},
+        # Bob's chunk has the highest BM25 score for "revenue earnings"
+        # but must NOT appear in alice's results.
+        {
+            "chunk_id": "bob_c1",
+            "content": "revenue earnings revenue earnings revenue earnings",
+            "tenant_id": "bob",
+        },
+    ]
+    # Vector leg returns only alice's chunks (Qdrant honors the filter).
+    vector_results = [
+        {"chunk_id": "alice_c1", "content": "revenue earnings finance", "score": 0.9},
+    ]
+    retriever, _ = _make_retriever(chunks, vector_results=vector_results)
+    out = retriever.retrieve("revenue earnings", {"top_k": 5, "filter": {"tenant_id": "alice"}})
+    returned_ids = {r["chunk_id"] for r in out}
+    assert "bob_c1" not in returned_ids
+    assert returned_ids.issubset({"alice_c1", "alice_c2"})
+
+
+def test_bm25_leg_filter_eliminates_all_falls_back_to_vector() -> None:
+    """If the request filter excludes every BM25 candidate, hybrid
+    degrades gracefully to vector-only rather than returning nothing."""
+    chunks = [
+        {"chunk_id": "bob_c1", "content": "alpha beta", "tenant_id": "bob"},
+        {"chunk_id": "bob_c2", "content": "alpha gamma", "tenant_id": "bob"},
+    ]
+    vector_results = [
+        {"chunk_id": "alice_c1", "content": "alpha", "score": 0.9, "tenant_id": "alice"},
+    ]
+    retriever, _ = _make_retriever(chunks, vector_results=vector_results)
+    out = retriever.retrieve("alpha", {"top_k": 5, "filter": {"tenant_id": "alice"}})
+    # Vector-only fallback returned the dense leg's results.
+    assert [r["chunk_id"] for r in out] == ["alice_c1"]
+
+
+def test_bm25_doc_id_in_filter() -> None:
+    """List-valued filters (doc_id IN [...]) work for the BM25 leg too."""
+    chunks = [
+        {"chunk_id": "c1", "content": "alpha", "tenant_id": "t", "doc_id": "d1"},
+        {"chunk_id": "c2", "content": "alpha", "tenant_id": "t", "doc_id": "d2"},
+        {"chunk_id": "c3", "content": "alpha", "tenant_id": "t", "doc_id": "d3"},
+    ]
+    vector_results = [
+        {"chunk_id": "c1", "content": "alpha", "score": 0.9, "doc_id": "d1"},
+    ]
+    retriever, _ = _make_retriever(chunks, vector_results=vector_results)
+    out = retriever.retrieve(
+        "alpha",
+        {"top_k": 5, "filter": {"tenant_id": "t", "doc_id": ["d1", "d2"]}},
+    )
+    returned_ids = {r["chunk_id"] for r in out}
+    # d3 is excluded by the filter even though it scores identically.
+    assert "c3" not in returned_ids

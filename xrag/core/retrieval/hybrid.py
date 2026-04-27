@@ -43,6 +43,33 @@ def _bm25_text(chunk: dict[str, Any]) -> str:
     return body
 
 
+def _chunk_matches_filter(chunk: dict[str, Any], filter_dict: dict[str, Any]) -> bool:
+    """Return True if ``chunk``'s payload satisfies every condition in ``filter_dict``.
+
+    Mirrors the Qdrant ``must`` filter semantics used by the dense leg: a
+    scalar value is an equality match; a list value is an IN match. Empty
+    list values and ``None`` values are skipped (match-anything).
+
+    The BM25 corpus is built once over the whole collection so the filter
+    must be applied at retrieval time — otherwise BM25 hits from other
+    tenants or excluded doc_ids leak into the fused result.
+    """
+    if not filter_dict:
+        return True
+    for key, expected in filter_dict.items():
+        if expected is None:
+            continue
+        if isinstance(expected, list):
+            if not expected:
+                continue
+            if chunk.get(key) not in expected:
+                return False
+        else:
+            if chunk.get(key) != expected:
+                return False
+    return True
+
+
 def _rrf_fuse(ranked_lists: list[list[str]], k: int) -> dict[str, float]:
     """Reciprocal Rank Fusion over multiple ranked lists of chunk IDs.
 
@@ -171,12 +198,22 @@ class HybridRetriever(BaseRetriever):
         query_tokens = _tokenize(query)
         bm25_scores = self._bm25.get_scores(query_tokens)
 
-        top_indices = sorted(range(len(bm25_scores)), key=lambda i: bm25_scores[i], reverse=True)[
-            :bm25_n
+        # Apply the request filter (tenant_id, document_id, doc_ids, …) to
+        # the BM25 candidate pool. The dense leg gets this for free via
+        # Qdrant's server-side filter; without the same constraint here,
+        # BM25 hits from other tenants or excluded docs leak into the
+        # fused output.
+        filter_dict = options.get("filter") or {}
+        candidate_indices = [
+            i
+            for i in range(len(bm25_scores))
+            if _chunk_matches_filter(self._bm25_chunks[i], filter_dict)
         ]
+        top_indices = sorted(candidate_indices, key=lambda i: bm25_scores[i], reverse=True)[:bm25_n]
 
-        # Fall back to vector-only when no keyword overlap
-        if all(bm25_scores[i] == 0.0 for i in top_indices):
+        # Fall back to vector-only when no keyword overlap (or filter
+        # eliminated every BM25 candidate).
+        if not top_indices or all(bm25_scores[i] == 0.0 for i in top_indices):
             return vector_results[:top_k]
 
         bm25_results = [self._bm25_chunks[i] for i in top_indices]

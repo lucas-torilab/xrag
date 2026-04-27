@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import builtins
 from pathlib import Path
 
 import pytest
 
 from xrag.config.models import SourceConfig
-from xrag.core.parser.unstructured_local import UnstructuredLocalParser
+from xrag.core.parser.unstructured_local import UnstructuredLocalParser, _partition_one
 
 
 def _write_docx(path: Path, paragraphs: list[str]) -> None:
@@ -69,3 +70,23 @@ def test_local_parser_serial_path_when_workers_one(tmp_path: Path) -> None:
     )
 
     assert bundle.raw_outputs["serial"]
+
+
+def test_local_pdf_parser_missing_extra_has_precise_hint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """PDF parsing points callers to the dedicated local-PDF extra."""
+    original_import = builtins.__import__
+
+    def fake_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "unstructured.partition.pdf":
+            raise ImportError("missing local pdf deps")
+        return original_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+    pdf_path = tmp_path / "tiny.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4\n")
+
+    with pytest.raises(ImportError, match="parser-unstructured-local-pdf"):
+        _partition_one(str(pdf_path), strategy="fast", infer_table_structure=True)

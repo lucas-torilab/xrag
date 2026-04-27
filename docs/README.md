@@ -2,6 +2,24 @@
 
 This directory is split by purpose. Start with the path that matches your current task.
 
+## Build With The Library
+
+If you are using `xrag` from Python code:
+
+- [`../README.md`](../README.md): main library entrypoint with quickstart, `Xrag` usage, config, and example links.
+- [`library.md`](library.md): dedicated Python library guide with task-based usage, config, examples, and error handling.
+- [`../examples/`](../examples): runnable examples for quickstart, retrieve-only, multi-tenant use, pre-chunked indexing, export, and error handling.
+- [`sub-plans/xrag-public-api.md`](sub-plans/xrag-public-api.md): detailed design for the high-level `Xrag` client and its resource methods.
+- [`sub-plans/xrag-client-status.md`](sub-plans/xrag-client-status.md): current review findings and implementation gaps in the v0.2 client surface.
+
+Recommended reading order for library users:
+
+1. [`../README.md`](../README.md) for the fast entrypoint.
+2. [`library.md`](library.md) for the dedicated Python library guide.
+3. [`../examples/01_quickstart.py`](../examples/01_quickstart.py) for the smallest working app flow.
+4. [`../examples/03_retrieve_only.py`](../examples/03_retrieve_only.py) if you already own generation outside xrag.
+5. [`sub-plans/xrag-public-api.md`](sub-plans/xrag-public-api.md) if you need the full surface and design constraints.
+
 ## Run The Pipeline
 
 - [`command.md`](command.md): complete CLI command reference.
@@ -56,6 +74,10 @@ These are background references, not command docs:
 
 ## Which Doc Should I Open?
 
+- Need the main Python library quickstart: [`../README.md`](../README.md).
+- Need the full Python library guide: [`library.md`](library.md).
+- Need a runnable `Xrag` example: [`../examples/`](../examples).
+- Need the high-level client design: [`sub-plans/xrag-public-api.md`](sub-plans/xrag-public-api.md).
 - Need the exact command: [`command.md`](command.md).
 - Need to inspect parser output as HTML: [`command.md`](command.md#parser-review).
 - Need to clean Unstructured JSON before chunking: [`command.md`](command.md#parser-preprocess) and [`sub-plans/parser-preprocess-plan.md`](sub-plans/parser-preprocess-plan.md).

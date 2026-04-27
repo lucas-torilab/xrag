@@ -1,1 +1,1 @@
-"""Vector store subsystem implementations."""
+"""Vector store provider implementations."""

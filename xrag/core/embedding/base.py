@@ -1,14 +1,16 @@
+"""Base contract for embedding providers."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
 
 class BaseEmbedding(ABC):
-    """Abstract embedding interface."""
+    """Embed document text and queries into numeric vectors."""
 
     @property
     def model_name(self) -> str | None:
-        """Identifier used to detect index/query embedder drift.
+        """Return the provider model identifier used for drift checks.
 
         Concrete providers should return the same string the indexer
         stamps onto each chunk's ``embedding_model`` payload; ``None``
@@ -18,7 +20,7 @@ class BaseEmbedding(ABC):
 
     @abstractmethod
     def embed_texts(self, texts: list[str], options: dict[str, object]) -> list[list[float]]:
-        """Embed a batch of document texts into vectors.
+        """Embed a batch of document texts.
 
         Args:
             texts: Text strings to embed.
@@ -31,7 +33,7 @@ class BaseEmbedding(ABC):
 
     @abstractmethod
     def embed_query(self, query: str, options: dict[str, object]) -> list[float]:
-        """Embed a single query string.
+        """Embed one query string.
 
         Args:
             query: The query text to embed.

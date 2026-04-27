@@ -11,6 +11,8 @@ This document is the master plan for the repo. It defines the stable direction o
 - what should be built first
 
 The docs entrypoint is `docs/README.md`. Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/sub-plans/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`. Eval dataset generation lives in `docs/sub-plans/eval-dataset-generation-plan.md`.
+Current implementation issue tracking for the new `xrag` client lives in
+`docs/sub-plans/xrag-client-status.md`.
 
 ## Product Shape
 
@@ -347,6 +349,7 @@ Details for this phase live in `docs/sub-plans/eval-dataset-generation-plan.md`.
 - fast unit tests are implemented and should remain network-free
 - integration tests for `rag-cli indexing --config ...`
 - regression tests for artifact compatibility between phases
+- CI should enforce lint, package validation, CLI smoke checks, and installed-wheel contract coverage
 
 ## Decisions Already Made
 
@@ -354,6 +357,7 @@ Details for this phase live in `docs/sub-plans/eval-dataset-generation-plan.md`.
 - use `parser`, not `ingest`, as the subsystem and command name
 - keep implementation grouped under `src/core/`
 - use provider-based extension with `base.py` and `factory.py`
+- base `xrag` install includes hosted Unstructured API support and lightweight local parsing; heavy local PDF/OCR parsing lives behind an extra
 - use Python `3.11+`, `uv`, `typer`, `pydantic`, `pydantic-settings`, `langchain`, and `ruff`
 - use separate docs for major component plans
 

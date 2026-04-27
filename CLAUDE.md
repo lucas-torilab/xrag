@@ -197,14 +197,26 @@ See `docs/sub-plans/ingest-module-plan.md` for the full design.
 
 - Python 3.11+, ruff line-length 100, double quotes, 4-space indent
 - Pydantic models (not dataclasses) for config and domain data
-- Google-style docstrings on all functions and classes
+- Google-style docstrings on all functions and classes. Use the Google Python
+  style guide shape as the canonical format, matching popular Google-maintained
+  Python open source projects.
+- Docstring format rules:
+  - First line is a short summary sentence ending with a period.
+  - Multi-line docstrings use a blank line after the summary.
+  - Use only these section headers when needed: `Args:`, `Returns:`,
+    `Raises:`, `Yields:`.
+  - Parameters are listed in signature order as `name: description`.
+  - `Returns:` and `Yields:` should state the returned object or type and the
+    caller-visible meaning.
+  - Prefer behavior and contract over internal step-by-step narration.
+  - Do not include empty or placeholder sections.
 - Conventional Commits: `feat(parser):`, `fix(config):`, `test(chunker):`, `docs(plans):`
 - Update `docs/plans.md` and component-specific plan docs when implementation changes design or scope
+- If implementation work closes or changes a tracked `xrag` client issue, update `docs/sub-plans/xrag-client-status.md` in the same change and adjust the item status.
 - `data/artifacts/` is generated output — never commit it
 
 
-# CLAUDE.md
-
+# Other
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.

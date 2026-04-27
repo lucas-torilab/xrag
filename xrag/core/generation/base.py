@@ -1,3 +1,5 @@
+"""Base contract for answer generation providers."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -5,13 +7,13 @@ from typing import Any
 
 
 class BaseGenerator(ABC):
-    """Abstract answer generator interface."""
+    """Generate an answer from a query and retrieved context."""
 
     @abstractmethod
     def generate(
         self, query: str, context_chunks: list[dict[str, Any]], options: dict[str, Any]
     ) -> dict[str, Any]:
-        """Generate an answer given a query and retrieved context.
+        """Generate an answer from a query and retrieved chunks.
 
         Args:
             query: The user question.
@@ -19,6 +21,6 @@ class BaseGenerator(ABC):
             options: Provider-specific generation options.
 
         Returns:
-            Dict with at least ``answer``, ``model``, and ``context_chunk_ids`` keys.
+            Dict with at least ``answer`` and ``model`` fields.
         """
         raise NotImplementedError

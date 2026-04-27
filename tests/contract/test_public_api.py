@@ -15,6 +15,12 @@ from __future__ import annotations
 
 EXPECTED_PUBLIC_API: frozenset[str] = frozenset(
     {
+        # High-level client (v0.2)
+        "Xrag",
+        "XragTenant",
+        "DocumentsResource",
+        "RetrievalsResource",
+        "RagResource",
         # Functional API (lazy)
         "run_ingest",
         "run_rag",
@@ -36,8 +42,35 @@ EXPECTED_PUBLIC_API: frozenset[str] = frozenset(
         "SourceFailed",
         "SourceError",
         "ProgressTick",
-        # Query result
+        # Document / Chunk / Retrieval / RAG models (v0.2)
+        "Document",
+        "DocumentStatus",
+        "Chunk",
+        "ChunksPage",
+        "ChunkValidationError",
+        "ValidationReport",
+        "validate_chunks",
+        "validate_chunks_file",
+        "chunks_json_schema",
+        "chunks_from_internal_json",
+        "ScoredChunk",
+        "RetrievalRequest",
+        "RetrievalResult",
+        "RagRequest",
+        "RagResult",
+        "TokenUsage",
         "RagQueryResult",
+        # Errors (v0.2)
+        "XragError",
+        "XragValidationError",
+        "XragDocumentNotFound",
+        "XragCollectionNotFound",
+        "XragCollectionDimMismatch",
+        "XragDocumentConflict",
+        "XragGenerationNotConfigured",
+        "XragChunksInvalid",
+        "XragArtifactsError",
+        "XragTransientError",
         # Version
         "__version__",
     }
@@ -50,14 +83,17 @@ def test_xrag_module_imports_cleanly() -> None:
 
 
 def test_version_is_semver() -> None:
+    """Version must parse as PEP 440 (covers `0.2.0`, `0.2.0a1`, dev/local segments)."""
+    from packaging.version import InvalidVersion, Version
+
     import xrag
 
-    parts = xrag.__version__.split(".")
-    assert len(parts) >= 2
-    for p in parts[:3]:
-        # tolerate suffixes like "0.1.0a1"; only the numeric prefix must parse
-        head = p.split("a")[0].split("b")[0].split("rc")[0]
-        assert head.isdigit(), f"non-numeric version segment: {p!r}"
+    try:
+        v = Version(xrag.__version__)
+    except InvalidVersion as e:
+        raise AssertionError(f"xrag.__version__={xrag.__version__!r} is not PEP 440") from e
+    # release tuple is the (major, minor, patch, ...) prefix
+    assert len(v.release) >= 2, f"need at least major.minor in {xrag.__version__!r}"
 
 
 def test_all_matches_expected_surface() -> None:

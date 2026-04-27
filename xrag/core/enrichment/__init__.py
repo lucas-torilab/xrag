@@ -1,1 +1,1 @@
-"""Text enrichment subsystem."""
+"""Chunk enrichment steps used during indexing."""

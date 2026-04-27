@@ -1,3 +1,5 @@
+"""Base contract for enrichment steps."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -5,7 +7,7 @@ from typing import Any
 
 
 class BaseEnricher(ABC):
-    """Abstract interface for one enrichment step."""
+    """Transform chunks during an enrichment pipeline step."""
 
     @abstractmethod
     def enrich(
@@ -14,7 +16,7 @@ class BaseEnricher(ABC):
         options: dict[str, Any],
         context: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Return enriched chunks for one pipeline step.
+        """Return the chunk list after applying one enrichment step.
 
         Args:
             chunks: Flat chunk list.
