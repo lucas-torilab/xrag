@@ -1,6 +1,6 @@
-# `ir_v2`
+# xrag
 
-Config-driven RAG pipeline for financial documents with text and tables.
+RAG ingest + retrieval engine for documents with text and tables. Section/table-aware chunking, hybrid retrieval, optional Cohere reranking, optional LLM-based enrichment, and end-to-end Q&A generation. Works as both a CLI and an installable Python library.
 
 ## Start Here
 
@@ -13,9 +13,48 @@ Recommended path:
 3. Use [`docs/chunker.md`](docs/chunker.md) for chunking strategies and output schema.
 4. Use [`docs/enrichment.md`](docs/enrichment.md) for indexing-time text enrichment.
 5. Use [`docs/rag-baseline.md`](docs/rag-baseline.md) for the simple baseline RAG flow.
-6. Use [`docs/plans.md`](docs/plans.md) and [`docs/sub-plans/`](docs/sub-plans/) for design status and implementation plans.
+6. Use [`docs/plans.md`](docs/plans.md) and [`docs/sub-plans/`](docs/sub-plans/) for design status and implementation plans, including [`docs/sub-plans/xrag-public-api.md`](docs/sub-plans/xrag-public-api.md) and [`docs/sub-plans/llm-agent-integration.md`](docs/sub-plans/llm-agent-integration.md) for the library extraction.
 
-## Main Workflow
+## Install (as a library)
+
+```toml
+# pyproject.toml — install from a tagged release
+"xrag[parser-unstructured,rerank-cohere] @ git+https://${CASTALK_GITHUB_TOKEN}@github.com/henryle97/xrag.git@v0.1.0"
+```
+
+For local development:
+
+```bash
+git clone git@github.com:henryle97/xrag.git
+cd xrag
+uv sync
+```
+
+## Quickstart — library (v0.1, functional API)
+
+```python
+from pathlib import Path
+
+from xrag import (
+    AppConfig, IngestRequest,
+    load_config_yaml, run_ingest, run_rag,
+)
+
+cfg: AppConfig = load_config_yaml("configs/rag-ir-mvp3-all-docs.yml")
+
+# Ingest
+ingest_result = run_ingest(IngestRequest(config=cfg, output_dir=Path("./data/dev/ir_document")))
+
+# Query
+result = run_rag("What was Cash as of December 31, 2024?", cfg)
+print(result.answer)
+```
+
+The high-level `Xrag` async client (`client.documents.ingest(...)`, `client.retrievals.search(...)`, `client.rag.ask(...)`) ships in v0.2 — see [`docs/sub-plans/xrag-public-api.md`](docs/sub-plans/xrag-public-api.md).
+
+## Quickstart — CLI
+
+End-to-end pipeline:
 
 ```text
 source document
@@ -31,12 +70,45 @@ source document
 Common commands:
 
 ```bash
-uv run python -m src.cli convert --help
-uv run python -m src.cli parser --help
-uv run python -m src.cli parser preprocess --help
-uv run python -m src.cli chunk prepare --help
-uv run python -m src.cli rag baseline --help
-uv run python -m src.cli --help
+uv run python -m xrag.cli convert --help
+uv run python -m xrag.cli parser --help
+uv run python -m xrag.cli parser preprocess --help
+uv run python -m xrag.cli chunk prepare --help
+uv run python -m xrag.cli rag baseline --help
+uv run python -m xrag.cli --help
+```
+
+Smoke flow:
+
+```bash
+# Parse
+uv run python -m xrag.cli parser \
+  --config configs/baseline.yml \
+  --output-dir data/dev/ir_document \
+  --pretty
+
+# Preprocess
+uv run python -m xrag.cli parser preprocess \
+  --input data/dev/ir_document/parsed/unstructured_elements.json \
+  --output-dir data/dev/ir_document/normalized
+
+# Chunk
+uv run python -m xrag.cli chunk prepare \
+  --input data/dev/ir_document/normalized/elements.json \
+  --config configs/chunker.yml \
+  --output-dir data/dev/ir_document/chunked
+
+# Baseline RAG
+uv run python -m xrag.cli rag baseline \
+  --input data/dev/ir_document/chunked/chunks.json \
+  --question "What was Cash as of December 31, 2024?" \
+  --config configs/rag-simple-baseline.yml \
+  --pretty
+
+# Preview enrichment without embedding/vector-store writes
+uv run python scripts/enrichment/preview.py \
+  --input data/dev/ir_document/chunked/chunks.json \
+  --config configs/enrichment/table-context.yml
 ```
 
 ## Setup
@@ -47,80 +119,39 @@ Install dependencies:
 uv sync
 ```
 
-Required for the Unstructured parser:
+Environment for the Unstructured parser:
 
 ```env
 UNSTRUCTURED_API_KEY=...
+UNSTRUCTURED_API_URL=...   # optional
 ```
 
-Optional:
+For DOCX-to-PDF conversion install LibreOffice so `soffice` / `libreoffice` is on `PATH`.
 
-```env
-UNSTRUCTURED_API_URL=...
-```
+## Phasing
 
-For DOCX to PDF conversion, install LibreOffice so `soffice` or `libreoffice` is available on `PATH`.
+| Version | Surface |
+|---|---|
+| **v0.1** (current) | Functional API: `run_ingest`, `run_rag`, Pydantic models, configs, loaders. |
+| **v0.2** | High-level `Xrag` async client with resource-namespaced ops (`documents.*`, `retrievals.*`, `rag.*`). Tenant binding via `for_tenant`. Typed error hierarchy. |
+| **v0.3** | `XragSync` mirror. |
+| **v0.4** | Per-call `config_overrides`, batch ingest, persistent registry contract. |
+| **v0.5+ (backlog)** | Streaming surfaces (`documents.ingest_stream`, `rag.ask_stream`). |
 
-## Quick Smoke Flow
+Full design: [`docs/sub-plans/xrag-public-api.md`](docs/sub-plans/xrag-public-api.md).
 
-Parse a document:
+## Optional dependency extras
 
-```bash
-uv run python -m src.cli parser \
-  --config configs/baseline.yml \
-  --output-dir data/artifacts/ir_document \
-  --pretty
-```
+- `xrag[parser-unstructured]` — `unstructured` + OCR (PDF, scanned docs)
+- `xrag[rerank-cohere]` — Cohere v3.5 reranker
+- `xrag[eval]` — RAGAS scoring (judge-LLM metrics)
+- `xrag[cli]` — Typer-based CLI (`rag-cli` entry point)
+- `xrag[chroma]` — Chroma backend (alternative to Qdrant)
+- `xrag[all]` — everything
 
-Preprocess parser output:
+The core wheel installs only the engine: `pydantic`, `openai`, `langchain (>=0.2.17, <0.4)`, `qdrant-client`, `rank-bm25`, `python-docx`.
 
-```bash
-uv run python -m src.cli parser preprocess \
-  --input data/artifacts/ir_document/parsed/unstructured_elements.json \
-  --output-dir data/artifacts/ir_document/normalized
-```
-
-Chunk normalized output:
-
-```bash
-uv run python -m src.cli chunk prepare \
-  --input data/artifacts/ir_document/normalized/elements.json \
-  --config configs/chunker.yml \
-  --output-dir data/artifacts/ir_document/chunked
-```
-
-Run simple baseline RAG:
-
-```bash
-uv run python -m src.cli rag baseline \
-  --input data/artifacts/ir_document/chunked/chunks.json \
-  --question "What was Cash as of December 31, 2024?" \
-  --config configs/rag-simple-baseline.yml \
-  --pretty
-```
-
-Preview enrichment output without embedding or vector-store writes:
-
-```bash
-uv run python scripts/enrichment/preview.py \
-  --input data/artifacts/ir_document/chunked/chunks.json \
-  --config configs/enrichment/table-context.yml
-
-uv run python scripts/enrichment/show_chunks.py \
-  --input data/artifacts/ir_document/enriched/table-context.json \
-  --feature table_context \
-  --chunk-type table \
-  --limit 5
-
-scripts/enrichment/run.sh \
-  configs/enrichment/table-context.yml \
-  data/artifacts/ir_document/chunked/chunks.json \
-  table_context \
-  table \
-  5
-```
-
-## Key Defaults
+## Key defaults
 
 - Parser provider: `unstructured`.
 - Preprocess config: [`configs/preprocess.yml`](configs/preprocess.yml).
@@ -130,17 +161,17 @@ scripts/enrichment/run.sh \
 - Persistent index/query config: [`configs/rag-baseline.yml`](configs/rag-baseline.yml).
 - Enrichment scenario configs: [`configs/enrichment/`](configs/enrichment).
 
-## Project Layout
+## Project layout
 
-- [`src/cli.py`](src/cli.py): Typer CLI entrypoint.
-- [`src/config/`](src/config/): YAML config and settings.
-- [`src/core/`](src/core/): parser, chunker, enrichment, dataset, embedding, retrieval, generation, and tracing subsystems.
-- [`src/pipelines/`](src/pipelines/): orchestration for CLI workflows.
+- [`xrag/cli.py`](xrag/cli.py): Typer CLI entrypoint.
+- [`xrag/config/`](xrag/config/): YAML config and settings.
+- [`xrag/core/`](xrag/core/): parser, chunker, enrichment, dataset, embedding, retrieval, generation, and tracing subsystems.
+- [`xrag/pipelines/`](xrag/pipelines/): orchestration for CLI workflows.
 - [`configs/`](configs/): runtime YAML configs.
 - [`docs/`](docs/README.md): user docs, plans, surveys, and terminology.
 - [`data/`](data/): local inputs and generated artifacts.
 
-## Development Checks
+## Development checks
 
 ```bash
 make lint
@@ -148,3 +179,7 @@ make unit-test
 ```
 
 After changing behavior, run a live CLI command that exercises the changed path.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
