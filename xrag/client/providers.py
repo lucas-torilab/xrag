@@ -1,10 +1,9 @@
-"""Provider-string parsing — turn ``"openai:gpt-4.1-nano"`` into the
-internal :class:`xrag.config.models.ProviderConfig` shape.
+"""Parse public provider strings into internal provider configs.
 
-The closed v0.2 registry: ``openai:`` (embedding, generation),
-``cohere:`` (reranker), ``langsmith:`` (tracing). Unknown prefixes raise
-:class:`xrag.errors.XragValidationError` synchronously at client
-construction so misconfiguration fails fast.
+Examples:
+    ``"openai:gpt-4.1-nano"``
+    ``"openai:text-embedding-3-small"``
+    ``"cohere:rerank-v3.5"``
 """
 
 from __future__ import annotations

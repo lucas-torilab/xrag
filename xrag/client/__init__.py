@@ -1,9 +1,8 @@
-"""High-level v0.2 ``Xrag`` async client.
+"""User-facing async client exports for ``xrag``.
 
-Composable, opt-in surface — see ``docs/sub-plans/xrag-public-api.md``.
-The functional API in :mod:`xrag.pipelines` (``run_ingest``, ``run_rag``)
-remains the power-user escape hatch and is what the resources delegate
-to under the hood.
+The high-level client lives under :class:`xrag.client.xrag.Xrag`.
+Lower-level functional entrypoints remain available under :mod:`xrag`
+for callers that want direct control over pipeline config.
 """
 
 from xrag.client.tenant import XragTenant

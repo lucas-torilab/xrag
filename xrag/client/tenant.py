@@ -1,8 +1,8 @@
-"""Tenant-bound view of an :class:`xrag.client.xrag.Xrag` client.
+"""Tenant-bound view of :class:`xrag.client.xrag.Xrag`.
 
-Returned by ``Xrag.for_tenant(tenant_id)``. Methods on this proxy are
-identical to those on the bare resources but do not accept a
-``tenant_id`` parameter — the bound tenant is used for every call.
+Returned by :meth:`xrag.client.xrag.Xrag.for_tenant`. The resource
+objects created from this view prefer the bound tenant over any
+per-call tenant argument.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 class XragTenant:
-    """A thin proxy that pre-binds ``tenant_id`` on every resource call."""
+    """Thin proxy that binds a tenant to the client resources."""
 
     def __init__(self, client: Xrag, tenant_id: str) -> None:
         self._client = client

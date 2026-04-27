@@ -1,5 +1,4 @@
-"""Convert internal chunk dicts (as produced by retriever providers)
-into the public :class:`xrag.models.retrieval.ScoredChunk` model."""
+"""Convert retriever payloads into public retrieval models."""
 
 from __future__ import annotations
 
@@ -11,17 +10,12 @@ _VALID_SCORE_TYPES = frozenset(get_args(ScoreType))
 
 
 def to_scored_chunk(payload: dict[str, Any], *, default_score_type: str = "hybrid") -> ScoredChunk:
-    """Map a retriever-output dict to a :class:`ScoredChunk`.
+    """Build a :class:`ScoredChunk` from a retriever payload.
 
-    The internal payload schema across retriever providers is loosely
-    standardised — keys we care about: ``chunk_id``, ``id``, ``doc_id``,
-    ``document_id``, ``content`` / ``text``, ``score``, ``score_type``,
-    ``metadata``. Anything not in the public ``ScoredChunk`` shape is
-    preserved under ``metadata``.
-
-    Qdrant payloads written by the ingest pipeline use ``content`` as the
-    text key; ``text`` is accepted as a fallback so any provider already
-    using the public-facing key keeps working.
+    The helper accepts the payload variants used across xrag retrievers
+    and normalizes them into the public model. Extra fields that do not
+    have first-class slots on :class:`ScoredChunk` are carried through in
+    ``metadata``.
     """
     chunk_id = str(payload.get("chunk_id") or payload.get("id") or "")
     document_id = str(payload.get("document_id") or payload.get("doc_id") or "")

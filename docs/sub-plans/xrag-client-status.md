@@ -107,3 +107,69 @@ and `keep_artifacts=` was unwired.
   env vars).
 - Tests: `tests/unit/test_client_app_config.py` (3 tests covering
   url-mode, path-mode, and `from_app_config` path-only round-trip).
+
+## Tenant-bound API contract mismatch
+
+**Short desc:** `XragTenant` is documented as hiding `tenant_id`, but the
+returned resource methods still expose the kwarg and silently ignore it.
+**Status:** open
+
+- `docs/sub-plans/xrag-public-api.md` §5.4 says methods on
+  `XragTenant` do not expose `tenant_id` at all.
+- Current implementation returns the same generic resource classes from
+  `tenant.documents`, `tenant.retrievals`, and `tenant.rag`, so the
+  signatures still include `tenant_id=...`.
+- Runtime behavior uses `bound_tenant or tenant_id`, so an explicitly
+  supplied `tenant_id` is accepted but has no effect.
+- User impact: the API shape is misleading in IDEs and type hints;
+  callers can believe they are overriding tenancy when they are not.
+
+## from_app_config parity gap
+
+**Short desc:** `Xrag.from_app_config(cfg)` claims to mirror client-level
+fields from `AppConfig`, but currently forwards only a subset.
+**Status:** open
+
+- The constructor docstring currently implies parity with `Xrag(...)`.
+- Implementation forwards Qdrant location, embedding, generation,
+  reranker, and retrieval defaults only.
+- It does not currently preserve client-facing settings such as
+  `parser`, `chunker`, `enrichment`, `artifacts_dir`, `upload_dir`, or
+  `tracing`.
+- User impact: callers who load YAML and then switch to the high-level
+  client can get materially different ingest behavior from the same
+  config.
+
+## Process-local document registry leaks into public semantics
+
+**Short desc:** `documents.get`, `documents.list_chunks`, and
+`documents.delete` look like persistent document-store operations but
+actually depend on this client's in-memory registry.
+**Status:** open
+
+- `documents.ingest` / `documents.index_chunks` register returned docs in
+  `Xrag._doc_registry`.
+- `documents.get`, `documents.list_chunks`, and `documents.delete` use
+  that registry as the source of truth instead of resolving against the
+  vector store alone.
+- After a process restart, a fresh `Xrag(...)` cannot manage a document
+  that was previously ingested even if the chunks still exist in Qdrant.
+- User impact: the surface feels more persistent than it really is,
+  especially for library consumers who instantiate a fresh client per
+  request or per script.
+
+## Premature public config_overrides surface
+
+**Short desc:** `rag.ask(..., config_overrides=...)` is publicly exposed
+before the parameter is implemented.
+**Status:** open
+
+- The method signature accepts `config_overrides`, but the current
+  implementation ignores it and always derives retrieval behavior from
+  `self._retrieval_defaults`.
+- README / API plan already place per-call `config_overrides` in a later
+  phase (`v0.4`), so the implementation surface is ahead of the actual
+  behavior.
+- User impact: calls succeed while silently ignoring supplied overrides,
+  which is worse than raising `NotImplementedError` or omitting the
+  argument until it works.

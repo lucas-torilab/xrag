@@ -1,14 +1,4 @@
-"""Documents resource — ``client.documents.*``.
-
-Wraps :func:`xrag.pipelines.ingest.run_ingest` plus pre-chunked / scroll
-/ delete paths for the high-level v0.2 client. Blocking work runs in a
-worker thread via :func:`asyncio.to_thread`; results are converted into
-:class:`xrag.models.document.Document` / :class:`Chunk` and cached in the
-client's in-memory registry so :meth:`get` can resolve them later.
-
-Methods: ``ingest``, ``get``, ``list_chunks``, ``delete``,
-``index_chunks``, ``export_chunks``.
-"""
+"""Document operations exposed under ``client.documents``."""
 
 from __future__ import annotations
 
@@ -63,16 +53,10 @@ _LOCK_FILENAME = ".xrag_ingest.lock"
 def _should_keep_artifacts(
     *, was_ephemeral: bool, keep: bool | None, success: bool
 ) -> bool:
-    """Apply spec §5.4 cleanup matrix. Returns True if the dir is kept.
+    """Return whether ingest artifacts should be kept.
 
-    | dir       | keep | success | failure |
-    |-----------|------|---------|---------|
-    | ephemeral | None | DELETE  | KEEP    |
-    | ephemeral | True | KEEP    | KEEP    |
-    | ephemeral | False| DELETE  | DELETE  |
-    | explicit  | None | KEEP    | KEEP    |
-    | explicit  | True | KEEP    | KEEP    |
-    | explicit  | False| DELETE  | KEEP    |
+    The decision follows the v0.2 ingest cleanup policy for ephemeral
+    and caller-managed artifact directories.
     """
     if keep is True:
         return True
@@ -96,15 +80,7 @@ def _ingest_lock(
     document_id: str,
     source_name: str,
 ) -> Iterator[None]:
-    """Per-artifacts-dir mutex for concurrent ingest runs.
-
-    Atomically creates ``{artifacts_dir}/.xrag_ingest.lock`` with a JSON
-    payload describing the current holder; raises
-    :class:`XragArtifactsError` (``artifacts_path_collision``) if the
-    file already exists. The file is removed on context exit (success
-    or failure). When ``artifacts_dir`` is ``None``, this is a no-op —
-    nothing on disk to collide on.
-    """
+    """Lock an artifacts directory for the duration of one ingest."""
     if artifacts_dir is None:
         yield
         return
@@ -160,7 +136,7 @@ def _chunk_to_payload(
     document_id: str,
     model_tag: str | None,
 ) -> dict[str, Any]:
-    """Convert a public :class:`Chunk` into the Qdrant payload dict."""
+    """Convert a public :class:`Chunk` into a Qdrant payload."""
     payload: dict[str, Any] = {
         "chunk_id": chunk.id,
         "content": chunk.text,
@@ -186,11 +162,7 @@ def _embed_and_store(
     embed_opts: dict[str, Any],
     model_tag: str | None,
 ) -> int:
-    """Batch-embed ``chunks`` then batch-upsert into ``vs``. Returns chunk count.
-
-    Called inside ``asyncio.to_thread`` so blocking I/O (network round trips
-    to OpenAI and Qdrant) doesn't stall the event loop.
-    """
+    """Embed chunks in batches and upsert them into the vector store."""
     texts = [c.text for c in chunks]
     all_embeddings: list[list[float]] = []
     for i in range(0, len(texts), _INDEX_EMBED_BATCH):
@@ -211,14 +183,10 @@ def _embed_and_store(
 
 
 def _chunk_from_payload(payload: dict[str, Any], *, include_embedding: bool = False) -> Chunk:
-    """Map a Qdrant payload (as returned by scroll/query) into the
-    public :class:`Chunk` shape.
+    """Convert a Qdrant payload into a public :class:`Chunk`.
 
-    When ``include_embedding=True`` and the payload carries an
-    ``__embedding__`` key (added by ``scroll(with_vectors=True)``), the
-    vector is preserved under ``metadata.__embedding__`` so an
-    ``index_chunks`` round trip can re-use it (though re-embedding is
-    still cheap and what we recommend — see public-api spec §5.5.1).
+    When ``include_embedding`` is true, any returned vector is preserved
+    under ``metadata.__embedding__``.
     """
     metadata = {
         k: v
@@ -254,7 +222,7 @@ class DocumentsResource:
         artifacts_dir: str | Path | None = None,
         keep_artifacts: bool | None = None,
     ) -> Document:
-        """Ingest one document end-to-end and return its final state.
+        """Ingest one document and return its resulting document record.
 
         Args:
             keep_artifacts: Cleanup-policy override per spec §5.4.
@@ -366,13 +334,7 @@ class DocumentsResource:
         return doc
 
     async def get(self, document_id: str, *, tenant_id: str = "default") -> Document:
-        """Look up a previously-ingested document.
-
-        v0.2.0 only sees documents ingested via *this* client instance
-        (single-process in-memory registry). Persistent registries live
-        in the wire-API consumer (e.g. llm-agent's
-        ``app/core/rag/registry/``).
-        """
+        """Look up a document in this client's in-memory registry."""
         effective_tenant = self._bound_tenant or tenant_id
         doc = self._client._doc_registry.get(document_id)
         if doc is None or doc.tenant_id != effective_tenant:
@@ -389,15 +351,10 @@ class DocumentsResource:
         cursor: str | None = None,
         limit: int = 50,
     ) -> ChunksPage:
-        """Paginated scroll over chunks belonging to ``document_id``.
+        """List chunks for a document.
 
-        v0.2.0 looks up ``collection`` from this client's in-memory
-        registry (i.e. the doc must have been ingested by *this* Xrag
-        instance). Persistent registries live in the wire-API consumer.
-
-        Pages of ``limit`` chunks; pass the returned ``next_cursor``
-        back as ``cursor=`` to fetch the next page. ``next_cursor=None``
-        on the response means no more pages.
+        The document must be present in this client's in-memory registry.
+        Use the returned ``next_cursor`` to fetch the next page.
         """
         effective_tenant = self._bound_tenant or tenant_id
         if limit < 1 or limit > 1000:
@@ -428,14 +385,7 @@ class DocumentsResource:
         *,
         tenant_id: str = "default",
     ) -> None:
-        """Delete every chunk belonging to ``document_id`` from its
-        collection, then drop the in-memory registry entry.
-
-        Filter-based delete on the cached vector store — single Qdrant
-        round trip, no scroll/materialise of points first. Idempotent:
-        deleting an already-deleted doc raises XragDocumentNotFound
-        (registry is the source of truth).
-        """
+        """Delete a document's chunks and remove its registry entry."""
         effective_tenant = self._bound_tenant or tenant_id
         doc = self._client._doc_registry.get(document_id)
         if doc is None or doc.tenant_id != effective_tenant:
@@ -467,9 +417,8 @@ class DocumentsResource:
     ) -> Document:
         """Index pre-chunked data into a collection.
 
-        Validates the input, batch-embeds texts via the cached embedding
-        provider, and batch-upserts into Qdrant. Returns a :class:`Document`
-        with ``status=READY`` registered in this client's in-memory registry.
+        The input is validated, embedded, stored in the vector store,
+        and registered as a ready document on this client.
 
         Args:
             chunks: A list of :class:`Chunk` objects, a list of dicts with
@@ -587,22 +536,10 @@ class DocumentsResource:
         output: str | Path | None = None,
         include_embeddings: bool = False,
     ) -> list[Chunk] | Path:
-        """Export every chunk in a collection (or one document) to memory
-        or to a JSON envelope file.
+        """Export chunks to memory or to a JSON envelope file.
 
-        Performance / memory:
-            Scrolls in pages of ``_EXPORT_PAGE_SIZE`` (256) chunks so RAM
-            usage is bounded by page size, not by total collection size.
-            File output is written to a sibling ``.tmp`` and atomically
-            renamed at the end — partial writes leave the destination
-            untouched.
-
-        Round-trip safety:
-            What this method writes is consumed verbatim by
-            ``index_chunks``. Reserved payload keys are stripped from
-            ``Chunk.metadata`` (see :func:`_chunk_from_payload`) so
-            re-indexing doesn't double-inject ``tenant_id`` /
-            ``document_id``.
+        Exported files are written through a temporary sibling path and
+        renamed atomically at the end.
 
         Args:
             collection: Required.
@@ -667,8 +604,7 @@ class DocumentsResource:
         out_path: Path,
         include_embeddings: bool,
     ) -> Path:
-        """Stream-write the envelope JSON to a sibling ``.tmp`` then
-        atomically rename. Memory stays at ~one page (256 chunks)."""
+        """Write an export envelope through a temporary sibling file."""
         from xrag import __version__ as xrag_version
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -732,8 +668,11 @@ class DocumentsResource:
         tenant_id: str,
         name: str | None,
     ) -> Path:
-        """Return a Path to a file the parser can read. Spool bytes/file-
-        like objects to ``upload_dir/<tenant>/`` first."""
+        """Return a local file path for the ingest source.
+
+        Bytes and file-like objects are spooled into
+        ``upload_dir/<tenant>/`` first.
+        """
         upload_dir = self._client._upload_dir / tenant_id
         upload_dir.mkdir(parents=True, exist_ok=True)
 

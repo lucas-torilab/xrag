@@ -1,13 +1,4 @@
-"""RAG resource — ``client.rag.ask(...)``.
-
-Retrieve + generate. Requires ``generation=`` to be configured on the
-client; otherwise raises :class:`XragGenerationNotConfigured`
-synchronously.
-
-Same caching discipline as :class:`RetrievalsResource` — providers are
-read from the client cache, only the blocking I/O (retrieval + LLM
-generation) goes through :func:`asyncio.to_thread`.
-"""
+"""RAG operations exposed under ``client.rag``."""
 
 from __future__ import annotations
 
@@ -44,7 +35,12 @@ class RagResource:
         rerank: bool | None = None,
         config_overrides: AppConfig | None = None,  # noqa: ARG002 — surface kept for v0.4
     ) -> RagResult:
-        """Retrieve context and generate an answer."""
+        """Retrieve context and generate an answer.
+
+        Raises:
+            XragGenerationNotConfigured: The client was built without a
+                generation provider.
+        """
         if self._client._generation_cfg is None:
             raise XragGenerationNotConfigured(
                 "client.rag.ask requires `generation=` to be configured at construction. "

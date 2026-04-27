@@ -1,17 +1,9 @@
-"""High-level :class:`Xrag` async client (v0.2).
+"""High-level async client for ``xrag``.
 
-Wraps the functional API (``run_ingest``, ``run_rag``) with:
-
-- resource-namespaced ops (``client.documents.*``, ``client.retrievals.*``,
-  ``client.rag.*``)
-- string-prefix provider config (``"openai:text-embedding-3-small"``)
-- tenant binding via :meth:`Xrag.for_tenant`
-- in-memory document registry (single-process; the wire API is the place
-  to add a persistent registry — see llm-agent's ``app/core/rag/``)
-- typed error hierarchy from :mod:`xrag.errors`
-
-Async-first: every public method is ``async``; the underlying sync
-functional API runs on a worker thread via :func:`asyncio.to_thread`.
+``Xrag`` groups the library surface into resource namespaces such as
+``documents``, ``retrievals``, and ``rag``. It stores shared defaults,
+builds providers lazily, and wraps the lower-level pipeline functions in
+an application-friendly API.
 """
 
 from __future__ import annotations
@@ -57,10 +49,11 @@ _KNOWN_ENRICHMENT_STAGES: frozenset[str] = frozenset(
 
 
 class Xrag:
-    """High-level async client. See ``docs/sub-plans/xrag-public-api.md``.
+    """Async client for ingest, retrieval, and RAG operations.
 
-    Construct directly for full control, or via
-    :meth:`Xrag.from_env` / :meth:`Xrag.from_app_config` for shortcuts.
+    Create the client directly for explicit control, or use
+    :meth:`from_env` or :meth:`from_app_config` as convenience
+    constructors.
     """
 
     def __init__(
@@ -150,10 +143,9 @@ class Xrag:
     def from_env(cls) -> Xrag:
         """Build a client from environment variables.
 
-        Honors ``XRAG_QDRANT_URL`` (required), ``XRAG_DEFAULT_EMBEDDING``,
-        ``XRAG_DEFAULT_GENERATION``, ``XRAG_DEFAULT_RERANKER``,
-        ``XRAG_UPLOAD_DIR``, ``XRAG_ARTIFACTS_DIR``, ``LANGSMITH_API_KEY``
-        (auto-enables langsmith tracing if set + ``LANGSMITH_PROJECT``).
+        This constructor reads the standard xrag environment variables
+        for Qdrant, default providers, upload location, artifacts
+        location, and optional LangSmith tracing.
         """
         qdrant_url = os.environ.get("XRAG_QDRANT_URL") or None
         qdrant_path = os.environ.get("XRAG_QDRANT_PATH") or None
@@ -181,9 +173,11 @@ class Xrag:
 
     @classmethod
     def from_app_config(cls, cfg: AppConfig) -> Xrag:
-        """Build a client from an existing AppConfig (e.g. one loaded
-        from YAML for an eval run). All client-level fields are mirrored
-        from ``cfg``; per-call args still override.
+        """Build a client from the parts of ``AppConfig`` used by v0.2.
+
+        This is a convenience bridge for callers that already load
+        YAML-backed config. It reuses the settings that map cleanly onto
+        the current ``Xrag(...)`` constructor.
         """
         vs_options = (cfg.vector_store.options if cfg.vector_store else {}) or {}
         qdrant_url = vs_options.get("url") or os.environ.get("XRAG_QDRANT_URL") or None
@@ -212,11 +206,7 @@ class Xrag:
     # -------------------------------------------------------------- bindings
 
     def for_tenant(self, tenant_id: str) -> XragTenant:
-        """Return a tenant-bound view of this client.
-
-        Methods on the returned :class:`XragTenant` do not accept
-        ``tenant_id`` — the value passed here is used for every call.
-        """
+        """Return a tenant-bound view of this client."""
         # Lazy import to avoid a circular dependency.
         from xrag.client.tenant import XragTenant as _XragTenant
 
@@ -299,9 +289,11 @@ class Xrag:
         return self._reranker
 
     def _get_generator(self) -> BaseGenerator:
-        """Return the cached generator. Caller must check
-        ``self._generation_cfg is not None`` first; otherwise this
-        raises (resources do that check before calling)."""
+        """Return the cached generator.
+
+        Raises:
+            XragValidationError: No generation provider is configured.
+        """
         if self._generation_cfg is None:
             raise XragValidationError(
                 "generation provider is not configured", code="generation_not_configured"
@@ -327,13 +319,7 @@ class Xrag:
         return self._tracer
 
     def _get_retriever(self, collection: str, *, hybrid: bool) -> BaseRetriever:
-        """Return a cached retriever for ``(collection, hybrid|simple)``.
-
-        First call for a key triggers ``build_retriever`` (cheap) and on
-        first ``retrieve()`` triggers ``HybridRetriever._ensure_bm25``
-        (expensive — scrolls the full collection). Subsequent calls
-        hit the warm cache and the warm BM25 index.
-        """
+        """Return a cached retriever for a collection and retrieval mode."""
         provider = "hybrid" if hybrid else "simple"
         key = (collection, provider)
         cached = self._retrievers.get(key)
@@ -370,17 +356,17 @@ class Xrag:
         artifact_dir: str | Path | None = None,
         enrichment_override: tuple[str, ...] | None = None,
     ) -> AppConfig:
-        """Compose an :class:`AppConfig` from stored client settings
-        plus per-request overrides.
+        """Build an :class:`AppConfig` for one client operation.
 
         Args:
-            tenant_id: Required — multi-tenant invariant.
+            tenant_id: Tenant scope for the operation.
             collection: Qdrant collection name.
-            sources: For ingest paths only. None for retrieve/ask.
-            doc_ids: Restricts retrieval to these doc_ids.
-            artifact_dir: Override the client default artifacts dir.
-            enrichment_override: Three-way semantics — None ⇒ client
-                default, ``()`` ⇒ disable, ``(stages,)`` ⇒ use these.
+            sources: Sources for ingest operations.
+            doc_ids: Optional document restriction for retrieval config.
+            artifact_dir: Artifacts directory to place on the pipeline config.
+            enrichment_override: ``None`` uses the client default, ``()``
+                disables enrichment, and a non-empty tuple replaces the
+                default stage list.
         """
         # vector store — emit exactly the mode the client was constructed
         # with. The factory accepts either ``url`` or ``path``; mixing them
@@ -459,17 +445,10 @@ class Xrag:
         )
 
     def _resolve_artifact_dir(self, per_call: str | Path | None) -> tuple[Path, bool]:
-        """Return ``(artifacts_dir, was_ephemeral)`` for one ingest call.
+        """Resolve the artifacts directory for one ingest call.
 
-        Resolution order:
-          1. Explicit per-call ``artifacts_dir=`` argument → ``ephemeral=False``.
-          2. Client-level ``artifacts_dir=`` from ``__init__`` → ``ephemeral=False``.
-          3. Fresh ``tempfile.mkdtemp(prefix="xrag_ingest_")`` → ``ephemeral=True``.
-
-        Per-call temp dirs (rather than a per-client cached one) match
-        spec §5.4 — each ingest is isolated, ``keep_artifacts`` cleanup
-        applies to that call alone, and parallel calls on a default-config
-        client never collide on the lockfile.
+        Returns:
+            A ``(path, was_ephemeral)`` tuple.
         """
         if per_call is not None:
             return Path(per_call), False
@@ -488,17 +467,7 @@ class Xrag:
         collection: str,
         external_id: str | None,
     ) -> None:
-        """Raise :class:`XragDocumentConflict` if another doc in the same
-        ``(tenant_id, collection)`` already has this ``external_id`` in
-        the in-process registry.
-
-        Best-effort only — this client's registry is per-process and
-        in-memory; persistent uniqueness lives in the wire-API consumer
-        (e.g. llm-agent's ``app/core/rag/registry/``). A process restart
-        clears the registry and a re-ingest with the same ``external_id``
-        would not collide. Use this guard to catch obvious dupes within
-        one long-running service rather than as a global primary key.
-        """
+        """Raise on an ``external_id`` collision in this process-local registry."""
         if external_id is None:
             return
         from xrag.errors import XragDocumentConflict
@@ -516,25 +485,15 @@ class Xrag:
                 )
 
     def _invalidate_retrievers(self, collection: str) -> None:
-        """Drop cached retrievers whose corpus was just written to.
-
-        ``HybridRetriever`` caches the BM25 corpus in memory for the
-        process lifetime — after an ingest, index_chunks, or delete
-        against ``collection``, that snapshot is stale and the next
-        retrieval would either miss new chunks or return ones that no
-        longer exist. Drop the cached entries so the next ``search``
-        rebuilds.
-        """
+        """Drop cached retrievers for a collection after a write."""
         stale = [key for key in self._retrievers if key[0] == collection]
         for key in stale:
             self._retrievers.pop(key, None)
 
     def close(self) -> None:
-        """Release all cached providers and close persistent connections.
+        """Release cached providers and close open connections.
 
-        Call when the client is no longer needed (end of a request,
-        teardown of a long-running process). Safe to call multiple times.
-        Providers that don't expose ``close()`` are skipped silently.
+        Safe to call more than once.
         """
         for vs in self._vector_stores.values():
             try:
@@ -588,10 +547,11 @@ class Xrag:
 
 
 def _provider_to_string(cfg: ProviderConfig | None) -> str | None:
-    """Reverse parse: ProviderConfig → ``"prefix:identifier"`` for the
-    common cases used by ``from_app_config``. Returns ``None`` if the
-    config is not representable as a v0.2 string (caller falls back to
-    defaults)."""
+    """Convert a provider config back into a public provider string.
+
+    Returns ``None`` when the config cannot be represented by the v0.2
+    string form.
+    """
     if cfg is None:
         return None
     model = cfg.options.get("model") if isinstance(cfg.options, dict) else None

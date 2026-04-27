@@ -1,13 +1,4 @@
-"""Retrievals resource — ``client.retrievals.search(...)``.
-
-Pure retrieval (no generation). Available regardless of whether the
-client has ``generation`` configured.
-
-Setup (cached provider lookups + cheap retriever wrapper) runs directly
-in the event loop. Only the actual blocking I/O (``run_retrieval`` —
-embed query + Qdrant search + optional rerank HTTP) is dispatched to a
-worker thread via :func:`asyncio.to_thread`.
-"""
+"""Retrieval operations exposed under ``client.retrievals``."""
 
 from __future__ import annotations
 
@@ -45,12 +36,10 @@ class RetrievalsResource:
         hybrid: bool | None = None,
         config_overrides: RetrievalConfig | None = None,
     ) -> RetrievalResult:
-        """Run hybrid retrieval against an indexed collection.
+        """Search an indexed collection and return scored chunks.
 
-        On a warm client (after first call) this method does no provider
-        construction — it reads embedding/vector_store/reranker from the
-        client cache, builds a cheap retriever wrapper, and dispatches the
-        actual embed-and-search to a worker thread.
+        The client reuses cached providers where possible. Only the
+        blocking retrieval work runs in a worker thread.
         """
         effective_tenant = self._bound_tenant or tenant_id
         request_id = "req_" + uuid.uuid4().hex[:24]
