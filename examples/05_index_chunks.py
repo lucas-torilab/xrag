@@ -1,10 +1,7 @@
-"""Pre-chunked input — ``documents.index_chunks``.
+"""Index pre-built chunks from Python objects.
 
-Skip parser/preprocess/chunker when the caller already has chunks
-(another pipeline, custom code, migrated from a different RAG system).
-Embedding + Qdrant upsert use the same MVP 3 defaults as the ingest
-path. Validation runs first; malformed input raises ``XragChunksInvalid``
-with per-chunk detail before any provider is called.
+Use this when your chunks already exist and you want xrag to handle
+validation, embedding, and storage without running the parser pipeline.
 """
 
 from __future__ import annotations
@@ -53,19 +50,23 @@ async def main() -> None:
                 name="FY-23 highlights (pre-chunked)",
             )
         except XragChunksInvalid as exc:
+            print("== Validation Errors ==")
             for err in exc.detail:
-                print(f"  chunk[{err.index}].{err.field}: {err.message}  ({err.code})")
+                print(f"- chunk[{err.index}].{err.field}: {err.message} ({err.code})")
             raise
 
-        print(f"indexed {doc.chunk_count} chunks under {doc.id}")
+        print("== Indexed Chunks ==")
+        print(f"document_id: {doc.id}")
+        print(f"chunk_count: {doc.chunk_count}")
 
         result = await client.retrievals.search(
             query="how did revenue change in FY-23?",
             collection=COLLECTION,
             top_k=3,
         )
+        print("\n== Top Chunks ==")
         for hit in result.chunks:
-            print(f"  {hit.score:.3f}  {hit.text}")
+            print(f"- score={hit.score:.3f}  text={hit.text}")
     finally:
         client.close()
 

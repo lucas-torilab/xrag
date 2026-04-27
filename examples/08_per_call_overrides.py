@@ -1,17 +1,8 @@
-"""Per-call overrides on the default best-of-MVP3 client.
+"""Override ingest and retrieval behavior per call.
 
-The client itself stays minimal — same construction as every other
-example. Per-call kwargs let you change behaviour for one ingest /
-search without rebuilding providers:
-
-- ``ingest(metadata=...)`` — attach domain metadata to the Document
-- ``ingest(enrichment=("auto_keywords",))`` — narrow which enrichment
-  stages run for one doc (defaults to ``auto_keywords + auto_questions``)
-- ``ingest(keep_artifacts=True)`` — keep the ephemeral artifacts dir
-  for inspection (path lands on ``Document.metadata["artifacts_dir"]``)
-- ``search(filter=..., top_k=..., rerank=...)`` — narrow the candidate
-  pool, change cardinality, toggle reranker (off by default per MVP 3
-  finding — adds 6.6× latency for ~0 gain)
+Use this when you want one shared client but need small request-specific
+changes such as metadata, enrichment stages, filters, or artifact
+retention.
 """
 
 from __future__ import annotations
@@ -38,8 +29,10 @@ async def main() -> None:
             metadata={"source": "investor-relations", "year": 2023},
             keep_artifacts=True,
         )
-        print(f"ingested {doc.id} ({doc.chunk_count} chunks)")
-        print(f"  artifacts kept at: {doc.metadata.get('artifacts_dir')}")
+        print("== Ingest ==")
+        print(f"document_id: {doc.id}")
+        print(f"chunk_count: {doc.chunk_count}")
+        print(f"artifacts_dir: {doc.metadata.get('artifacts_dir')}")
 
         result = await client.retrievals.search(
             query="capex breakdown",
@@ -47,8 +40,9 @@ async def main() -> None:
             top_k=5,
             filter={"chunk_type": "table"},
         )
+        print("\n== Top Chunks ==")
         for hit in result.chunks:
-            print(f"  {hit.score:.3f}  {hit.metadata.get('section_title')!r}")
+            print(f"- score={hit.score:.3f}  section={hit.metadata.get('section_title')!r}")
     finally:
         client.close()
 

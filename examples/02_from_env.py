@@ -1,11 +1,9 @@
-"""Build a client from environment variables.
+"""Build `Xrag` from environment variables.
 
-``Xrag.from_env()`` reads the same defaults as ``Xrag(...)`` (best-of-MVP3
-parser/chunker/enrichment/retrieval) and pulls the Qdrant location plus
-provider strings from env. Use this in services that prefer 12-factor
-config over hard-coded paths.
+Use this pattern in services that prefer environment-based config over
+hard-coded constructor values.
 
-Example shell setup::
+Example shell setup:
 
     export XRAG_QDRANT_PATH=data/dev/xrag_examples/02_from_env
     export XRAG_DEFAULT_GENERATION=openai:gpt-4.1-nano
@@ -29,10 +27,13 @@ async def main() -> None:
             collection=COLLECTION,
             top_k=8,
         )
+        print("== Answer ==")
         print(result.answer)
-        print(f"\n-- grounded by {len(result.chunks)} chunks --")
+        print("\n== Top Chunks ==")
+        print(f"count: {len(result.chunks)}")
         for hit in result.chunks[:3]:
-            print(f"  {hit.score:.3f}  {hit.metadata.get('section_title') or hit.text[:60]!r}")
+            label = hit.metadata.get("section_title") or hit.text[:60]
+            print(f"- score={hit.score:.3f}  label={label!r}")
     finally:
         client.close()
 

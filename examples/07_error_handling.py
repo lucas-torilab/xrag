@@ -1,9 +1,7 @@
-"""Typed error hierarchy.
+"""Handle xrag's typed exceptions.
 
-Every ``Xrag`` operation raises from :class:`XragError`. Catch the base
-for "any xrag op failed", or specific subclasses for fine-grained
-handling (HTTP-status mapping in a wire layer, retry on transient
-failures, surface chunk-validation errors to the user, ...).
+Use this example when you want to map xrag failures into application
+errors, HTTP responses, or user-facing validation messages.
 """
 
 from __future__ import annotations
@@ -33,13 +31,16 @@ async def main() -> None:
                 query="anything", collection="never_existed"
             )
         except XragCollectionNotFound as exc:
-            print(f"collection_not_found: {exc}  request_id={exc.request_id}")
+            print("== Collection Not Found ==")
+            print(f"message: {exc}")
+            print(f"request_id: {exc.request_id}")
 
         # 2. Looking up a document the registry has never seen.
         try:
             await client.documents.get("doc_does_not_exist")
         except XragDocumentNotFound as exc:
-            print(f"document_not_found: {exc}")
+            print("\n== Document Not Found ==")
+            print(f"message: {exc}")
 
         # 3. Chunk validation — duplicate ids, oversize text, etc.
         bad = [
@@ -49,17 +50,22 @@ async def main() -> None:
         try:
             await client.documents.index_chunks(bad, collection="errs")
         except XragChunksInvalid as exc:
-            print(f"chunks_invalid ({len(exc.detail)} issue(s)):")
+            print("\n== Chunk Validation Errors ==")
+            print(f"count: {len(exc.detail)}")
             for err in exc.detail:
-                print(f"  chunk[{err.index}].{err.field}: {err.code}")
+                print(f"- chunk[{err.index}].{err.field}: {err.code}")
 
-        # 4. Catch-all — anything else still inherits from XragError.
+        # 4. Catch-all — every client error still inherits from XragError.
         try:
             await client.documents.index_chunks([], collection="errs")
         except XragValidationError as exc:
-            print(f"validation_error: {exc.code}: {exc}")
+            print("\n== Validation Error ==")
+            print(f"code: {exc.code}")
+            print(f"message: {exc}")
         except XragError as exc:  # pragma: no cover — defensive
-            print(f"other xrag error: {type(exc).__name__}: {exc}")
+            print("\n== Other Xrag Error ==")
+            print(f"type: {type(exc).__name__}")
+            print(f"message: {exc}")
     finally:
         client.close()
 

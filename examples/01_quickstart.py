@@ -1,11 +1,11 @@
-"""Quickstart: ingest one document, ask one question.
+"""Smallest end-to-end `Xrag` example.
 
-Defaults match the MVP 3 best config (parser=unstructured:fast,
-chunker=section_table, enrichment=auto_keywords+auto_questions,
-hybrid retrieval with mvp3 candidate counts, rerank off). Only the
-Qdrant location and ``generation=`` are specified explicitly.
+This script ingests one document, then asks one question against the
+same collection. Use it as the default starting point for application
+code.
 
-Required env: ``OPENAI_API_KEY``.
+Required environment:
+    `OPENAI_API_KEY`
 """
 
 from __future__ import annotations
@@ -26,13 +26,17 @@ async def main() -> None:
     )
     try:
         doc = await client.documents.ingest(DOC_PATH, collection=COLLECTION)
-        print(f"ingested {doc.id} ({doc.chunk_count} chunks)")
+        print("== Ingest ==")
+        print(f"document_id: {doc.id}")
+        print(f"chunk_count: {doc.chunk_count}")
 
         result = await client.rag.ask(
             query="What is this document about?",
             collection=COLLECTION,
         )
-        print(f"\nanswer ({result.took_ms} ms, model={result.model}):")
+        print("\n== Answer ==")
+        print(f"model: {result.model}")
+        print(f"latency_ms: {result.took_ms}")
         print(result.answer)
     finally:
         client.close()

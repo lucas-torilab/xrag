@@ -1,9 +1,7 @@
-"""Retrieve without generating — ``client.retrievals.search``.
+"""Use xrag for retrieval only.
 
-Same client construction as every other example (best-of-MVP3 defaults
-+ generation). When the caller owns its own LLM stack, simply call
-``retrievals.search`` and skip ``rag.ask``; you keep filters, top_k,
-hybrid + RRF, and the typed :class:`ScoredChunk` result.
+Choose this pattern when your application already owns prompting and
+answer generation, and you only want typed chunk retrieval from xrag.
 """
 
 from __future__ import annotations
@@ -27,9 +25,13 @@ async def main() -> None:
             top_k=5,
             filter={"chunk_type": "section"},
         )
+        print("== Retrieved Chunks ==")
         for hit in result.chunks:
-            print(f"{hit.score:.3f}  doc={hit.document_id}  chunk={hit.chunk_id}")
-            print(f"        {hit.text[:120]!r}")
+            print(
+                f"- score={hit.score:.3f}  "
+                f"document_id={hit.document_id}  chunk_id={hit.chunk_id}"
+            )
+            print(f"  text={hit.text[:120]!r}")
     finally:
         client.close()
 

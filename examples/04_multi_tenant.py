@@ -1,13 +1,7 @@
-"""Multi-tenant usage via ``client.for_tenant(tenant_id)``.
+"""Use one client across multiple tenants.
 
-Same baseline client (best-of-MVP3 defaults + generation). Each tenant
-gets a bound view that pre-applies ``tenant_id`` on every call, so
-ingest and retrieve can never cross tenant boundaries — Qdrant is
-filtered server-side and BM25 is filtered client-side after scoring.
-
-Tenant-bound resources reject explicit ``tenant_id=`` overrides; use
-the bare ``client.documents`` / ``client.retrievals`` / ``client.rag``
-to operate across tenants.
+This example shows `client.for_tenant(...)`, which creates a tenant-bound
+view for ingest and query calls.
 """
 
 from __future__ import annotations
@@ -42,8 +36,9 @@ async def main() -> None:
         globex_answer = await globex.rag.ask(
             query="Give a one-sentence summary.", collection=COLLECTION
         )
-        print(f"acme    : {acme_answer.answer}")
-        print(f"globex  : {globex_answer.answer}")
+        print("== Tenant Answers ==")
+        print(f"- tenant=acme    answer={acme_answer.answer}")
+        print(f"- tenant=globex  answer={globex_answer.answer}")
     finally:
         client.close()
 

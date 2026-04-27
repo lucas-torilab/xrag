@@ -1,16 +1,8 @@
-"""Index a chunks JSON file produced by xrag's functional ingest pipeline.
+"""Index chunks from a JSON file on disk.
 
-Companion to ``05_index_chunks.py`` — the only difference is the input
-shape. ``documents.index_chunks`` accepts a path to *any* xrag-flavored
-chunks JSON: the v0.2 envelope, a bare list, or the functional pipeline's
-multi-doc dict (``{"<doc_id>": [...], ...}``). Internal field names
-(``chunk_id`` / ``content`` / ``parent_chunk_id``) are aliased onto the
-public ``Chunk`` shape, and section parents are filtered to match
-MVP 3's ``exclude_parents_from_index=true`` invariant.
-
-If you need the converted ``list[Chunk]`` for any other reason — pass it
-to a custom indexer, inspect it, write your own filter — use
-:func:`xrag.chunks_from_internal_json`.
+This is the file-based version of `05_index_chunks.py`. Use it when your
+chunk data already exists as JSON, including output from xrag's
+functional ingest pipeline.
 """
 
 from __future__ import annotations
@@ -20,8 +12,7 @@ from pathlib import Path
 
 from xrag import Xrag, XragChunksInvalid
 
-# A real MVP 3 run artifact. Substitute any chunked/chunks.json from a
-# functional ingest run; index_chunks handles every supported shape.
+# Substitute any xrag-compatible chunks JSON file here.
 MVP3_CHUNKS_FILE = Path(
     "data/dev/ir_document/"
     "rag-ir-mvp3-all-docs_20260426T155109Z_0c6211a1/chunked/chunks.json"
@@ -34,8 +25,7 @@ async def main() -> None:
     if not MVP3_CHUNKS_FILE.exists():
         raise SystemExit(
             f"chunks file not found: {MVP3_CHUNKS_FILE}\n"
-            "Run an MVP 3 ingest first or point this script at any other "
-            "chunked/chunks.json under data/dev/ir_document/."
+            "Point this script at any compatible chunked/chunks.json file."
         )
 
     client = Xrag(
@@ -51,20 +41,27 @@ async def main() -> None:
                 name="MVP 3 all-docs (re-indexed from chunks.json)",
             )
         except XragChunksInvalid as exc:
+            print("== Validation Errors ==")
             for err in exc.detail[:10]:
-                print(f"  chunk[{err.index}].{err.field}: {err.message}  ({err.code})")
+                print(f"- chunk[{err.index}].{err.field}: {err.message} ({err.code})")
             raise
 
-        print(f"indexed {doc.chunk_count} chunks → {doc.id}")
+        print("== Indexed Chunks ==")
+        print(f"document_id: {doc.id}")
+        print(f"chunk_count: {doc.chunk_count}")
 
         result = await client.retrievals.search(
             query="What is the company's revenue and growth outlook?",
             collection=COLLECTION,
             top_k=5,
         )
+        print("\n== Top Chunks ==")
         for hit in result.chunks:
             heading = (hit.metadata.get("heading_path") or [""])[-1] or "?"
-            print(f"  {hit.score:.3f}  [{heading[:40]}]  {hit.text[:80]}…")
+            print(
+                f"- score={hit.score:.3f}  "
+                f"heading={heading[:40]!r}  text={hit.text[:80]}…"
+            )
     finally:
         client.close()
 

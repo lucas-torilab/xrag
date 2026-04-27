@@ -1,13 +1,7 @@
-"""Export → validate → re-index round-trip.
+"""Export chunks, validate them, then re-index them.
 
-``export_chunks`` writes a versioned JSON envelope; ``index_chunks``
-reads the same shape — round-trip safety is part of the contract.
-``validate_chunks_file`` is a standalone pre-flight check (no Qdrant or
-embedding required), useful in CI lints or custom-chunker test suites.
-
-Self-contained: indexes a small set first, then runs the round-trip
-against it. To run against your own data, replace ``_seed_chunks`` with
-a path to an existing chunks JSON.
+Use this example when you want to see the round-trip story for xrag's
+chunk JSON format.
 """
 
 from __future__ import annotations
@@ -38,28 +32,32 @@ async def main() -> None:
     )
     try:
         await client.documents.index_chunks(_seed_chunks(), collection=SOURCE_COLLECTION)
+        print("== Source Collection ==")
+        print(f"collection: {SOURCE_COLLECTION}")
 
         out = await client.documents.export_chunks(
             collection=SOURCE_COLLECTION,
             output=SNAPSHOT,
         )
-        print(f"exported snapshot to {out}")
+        print("\n== Exported Snapshot ==")
+        print(f"path: {out}")
 
         report = validate_chunks_file(SNAPSHOT)
         if not report.ok:
+            print("\n== Validation Errors ==")
             for err in report.errors:
-                print(f"  invalid chunk[{err.index}].{err.field}: {err.message}")
+                print(f"- chunk[{err.index}].{err.field}: {err.message}")
             raise SystemExit(1)
-        print(
-            f"validated {report.chunk_count} chunks "
-            f"({len(report.warnings)} warnings)"
-        )
+        print("\n== Validation ==")
+        print(f"chunk_count: {report.chunk_count}")
+        print(f"warnings: {len(report.warnings)}")
 
-        # Re-index into a DIFFERENT collection in the same Qdrant store.
-        # Works because the underlying QdrantClient is shared per-Xrag —
-        # two collections, one client, one local-file lock.
+        # Re-index into a different collection in the same Qdrant store.
         doc = await client.documents.index_chunks(SNAPSHOT, collection=TARGET_COLLECTION)
-        print(f"re-indexed {doc.chunk_count} chunks into {TARGET_COLLECTION}")
+        print("\n== Re-indexed Collection ==")
+        print(f"collection: {TARGET_COLLECTION}")
+        print(f"document_id: {doc.id}")
+        print(f"chunk_count: {doc.chunk_count}")
     finally:
         client.close()
 

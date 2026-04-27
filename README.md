@@ -2,20 +2,14 @@
 
 RAG ingest + retrieval engine for documents with text and tables. Section/table-aware chunking, hybrid retrieval, optional Cohere reranking, optional LLM-based enrichment, and end-to-end Q&A generation. Works as both a CLI and an installable Python library.
 
-## Start Here
+`xrag` is designed for teams that want one Python library for:
 
-Use this README as the entrypoint. Detailed docs live under [`docs/`](docs/README.md).
+- ingesting real documents into a retrieval system
+- indexing pre-chunked offline data
+- retrieving typed chunks for downstream LLM apps
+- running a complete retrieve-and-answer flow with one client
 
-Recommended path:
-
-1. Read [`docs/README.md`](docs/README.md) to choose the right doc.
-2. Use [`docs/command.md`](docs/command.md) for exact CLI commands.
-3. Use [`docs/chunker.md`](docs/chunker.md) for chunking strategies and output schema.
-4. Use [`docs/enrichment.md`](docs/enrichment.md) for indexing-time text enrichment.
-5. Use [`docs/rag-baseline.md`](docs/rag-baseline.md) for the simple baseline RAG flow.
-6. Use [`docs/plans.md`](docs/plans.md) and [`docs/sub-plans/`](docs/sub-plans/) for design status and implementation plans, including [`docs/sub-plans/xrag-public-api.md`](docs/sub-plans/xrag-public-api.md) and [`docs/sub-plans/llm-agent-integration.md`](docs/sub-plans/llm-agent-integration.md) for the library extraction.
-
-## Install (as a library)
+## Install
 
 ```toml
 # pyproject.toml — install from a tagged release
@@ -29,6 +23,319 @@ git clone git@github.com:henryle97/xrag.git
 cd xrag
 uv sync
 ```
+
+## 30-Second Quickstart
+
+If you want the main library path, start with `Xrag`:
+
+```python
+from xrag import Xrag
+
+client = Xrag(
+    qdrant_path="data/dev/xrag_quickstart",
+    generation="openai:gpt-4.1-nano",
+)
+
+doc = await client.documents.ingest("F1-file.docx", collection="ir_docs")
+result = await client.rag.ask(
+    query="What is this document about?",
+    collection="ir_docs",
+)
+
+print(doc.id)
+print(result.answer)
+```
+
+See the runnable example: [`examples/01_quickstart.py`](examples/01_quickstart.py)
+For the full Python guide, see [`docs/library.md`](docs/library.md).
+
+## Choose Your Path
+
+`xrag` has three main entrypoints:
+
+- `Xrag`: the higher-level async client for application code
+- `run_ingest` / `run_rag`: the lower-level functional API for callers that want direct control over `AppConfig` and pipeline wiring
+- CLI: local workflows, debugging, artifact inspection, and evaluation runs
+
+Use `Xrag` when you want the application-facing library surface.
+Use the functional API when you already work in terms of `AppConfig`.
+Use the CLI when you are operating the pipeline directly from the shell.
+
+## Using `Xrag`
+
+Create one client and reuse it across operations:
+
+```python
+from xrag import Xrag
+
+client = Xrag(
+    qdrant_url="http://localhost:6333",
+    embedding="openai:text-embedding-3-small",
+    generation="openai:gpt-4.1-nano",
+)
+```
+
+### Ingest A Document
+
+Parse, chunk, embed, and index a source document:
+
+```python
+doc = await client.documents.ingest(
+    "F1-file.docx",
+    collection="ir_docs",
+)
+
+print(doc.id)
+```
+
+Runnable example: [`examples/01_quickstart.py`](examples/01_quickstart.py)
+
+### Index From Offline Chunks
+
+If you already have chunks prepared offline, skip parsing and index them directly:
+
+```python
+doc = await client.documents.index_chunks(
+    "data/chunks.json",
+    collection="ir_docs",
+    name="f1-offline-chunks",
+)
+
+print(doc.id)
+```
+
+Runnable examples:
+
+- [`examples/05_index_chunks.py`](examples/05_index_chunks.py)
+- [`examples/05b_index_chunks_from_json.py`](examples/05b_index_chunks_from_json.py)
+
+### Retrieve Chunks
+
+If you only want retrieval and already have your own LLM stack:
+
+```python
+result = await client.retrievals.search(
+    query="What was revenue?",
+    collection="ir_docs",
+    top_k=5,
+)
+
+for chunk in result.chunks:
+    print(chunk.document_id, chunk.score, chunk.text[:120])
+```
+
+Runnable example: [`examples/03_retrieve_only.py`](examples/03_retrieve_only.py)
+
+### Ask A Question
+
+Retrieve context and generate an answer:
+
+```python
+result = await client.rag.ask(
+    query="What was revenue?",
+    collection="ir_docs",
+)
+
+print(result.answer)
+```
+
+Runnable example: [`examples/01_quickstart.py`](examples/01_quickstart.py)
+
+## Example Gallery
+
+- [`examples/01_quickstart.py`](examples/01_quickstart.py)
+  Ingest one document and ask one question.
+- [`examples/02_from_env.py`](examples/02_from_env.py)
+  Build the client from environment variables.
+- [`examples/03_retrieve_only.py`](examples/03_retrieve_only.py)
+  Use xrag for retrieval only.
+- [`examples/04_multi_tenant.py`](examples/04_multi_tenant.py)
+  Scope operations by tenant with `client.for_tenant(...)`.
+- [`examples/05_index_chunks.py`](examples/05_index_chunks.py)
+  Index pre-built chunks from Python objects.
+- [`examples/05b_index_chunks_from_json.py`](examples/05b_index_chunks_from_json.py)
+  Re-index a chunks JSON file from an offline pipeline run.
+- [`examples/06_export_and_validate.py`](examples/06_export_and_validate.py)
+  Export, validate, and round-trip chunks.
+- [`examples/06b_export_chunks.py`](examples/06b_export_chunks.py)
+  Export chunks from an indexed collection.
+- [`examples/07_error_handling.py`](examples/07_error_handling.py)
+  Handle typed xrag exceptions.
+- [`examples/08_per_call_overrides.py`](examples/08_per_call_overrides.py)
+  Override ingest and retrieval behavior per call.
+
+## Configuring `Xrag`
+
+`Xrag(...)` is the main application-facing configuration surface. In
+practice, most users set storage, embedding, and optionally generation,
+then reuse the same client for ingest and query operations.
+
+### Full Example
+
+This shows the full constructor surface:
+
+```python
+from xrag import Xrag
+from xrag.config.models import RetrievalConfig
+
+client = Xrag(
+    qdrant_url="http://localhost:6333",
+    qdrant_path=None,
+    embedding="openai:text-embedding-3-small",
+    generation="openai:gpt-4.1-nano",
+    enrichment=("auto_keywords", "auto_questions"),
+    reranker=None,
+    parser="unstructured:fast",
+    chunker="section_table",
+    retrieval_defaults=RetrievalConfig(
+        provider="hybrid",
+        options={
+            "top_k": 10,
+            "bm25_candidates": 50,
+            "vector_candidates": 50,
+            "rrf_k": 60,
+            "dedup_family": True,
+        },
+    ),
+    upload_dir="/tmp/xrag_uploads",
+    artifacts_dir=None,
+    timeout_s=30.0,
+    ingest_timeout_s=600.0,
+    tracing=None,
+)
+```
+
+### Parameter Reference
+
+#### Storage
+
+- `qdrant_url: str | None = None`
+  URL of a running Qdrant server.
+  Use this for normal server-backed deployments.
+- `qdrant_path: str | Path | None = None`
+  Local filesystem path for Qdrant local mode.
+  Use this for local development or single-machine experiments.
+
+You must set exactly one of `qdrant_url` or `qdrant_path`.
+
+#### Core Model Configuration
+
+- `embedding: str = "openai:text-embedding-3-small"`
+  Embedding provider string.
+  Required for indexing and retrieval.
+  Example values:
+  `openai:text-embedding-3-small`
+- `generation: str | None = None`
+  Generation provider string for `client.rag.ask(...)`.
+  Omit this for retrieve-only usage.
+  Example values:
+  `openai:gpt-4.1-nano`
+- `reranker: str | None = None`
+  Optional reranker configuration.
+  The client only uses it on calls where reranking is enabled.
+  Example values:
+  `cohere:rerank-v3.5`
+- `tracing: str | None = None`
+  Optional tracing backend.
+  Example values:
+  `langsmith:my-project`
+
+#### Ingest Configuration
+
+- `parser: str = "unstructured:fast"`
+  Parser configuration used by `client.documents.ingest(...)`.
+  Default is the Unstructured parser with the `fast` strategy.
+- `chunker: str = "section_table"`
+  Chunking strategy used during ingest.
+  Default is the section/table-aware chunker.
+- `enrichment: tuple[str, ...] | None = ("auto_keywords", "auto_questions")`
+  Ingest-time enrichment stages.
+  Set `None` or `()` to disable enrichment.
+  Available stage names currently include:
+  `auto_keywords`, `auto_questions`, `table_context`, `table_summary`
+- `upload_dir: str | Path = "/tmp/xrag_uploads"`
+  Local spool directory for byte inputs and file-like inputs passed to
+  `documents.ingest(...)`.
+- `artifacts_dir: str | Path | None = None`
+  Base directory for ingest artifacts.
+  When unset, xrag creates an ephemeral artifacts directory per ingest
+  call.
+
+#### Retrieval Configuration
+
+- `retrieval_defaults: RetrievalConfig | None = None`
+  Default retrieval settings used by `client.retrievals.search(...)` and
+  `client.rag.ask(...)`.
+  If unset, xrag uses:
+
+```python
+RetrievalConfig(
+    provider="hybrid",
+    options={
+        "top_k": 10,
+        "bm25_candidates": 50,
+        "vector_candidates": 50,
+        "rrf_k": 60,
+        "dedup_family": True,
+    },
+)
+```
+
+By default, reranking is still off at call time unless you explicitly
+pass `rerank=True`.
+
+#### Timeouts
+
+- `timeout_s: float = 30.0`
+  General request timeout for non-ingest operations.
+- `ingest_timeout_s: float = 600.0`
+  Longer timeout budget for ingest operations.
+
+### What Most Users Actually Change
+
+For most applications, the parameters that matter most are:
+
+- `qdrant_url` or `qdrant_path`
+- `embedding`
+- `generation` if you use `rag.ask(...)`
+- `reranker` if you want reranked retrieval
+- `enrichment` if you want to disable or change ingest-time enrichment
+- `artifacts_dir` if you want stable ingest artifacts on disk
+
+### Environment-Based Setup
+
+If you prefer environment variables:
+
+```python
+from xrag import Xrag
+
+client = Xrag.from_env()
+```
+
+Useful environment variables:
+
+- `XRAG_QDRANT_URL`
+- `XRAG_QDRANT_PATH`
+- `XRAG_DEFAULT_EMBEDDING`
+- `XRAG_DEFAULT_GENERATION`
+- `XRAG_DEFAULT_RERANKER`
+- `XRAG_UPLOAD_DIR`
+- `XRAG_ARTIFACTS_DIR`
+
+## Docs Map
+
+Detailed docs live under [`docs/`](docs/README.md).
+
+Recommended path:
+
+1. Read [`docs/README.md`](docs/README.md) for library-vs-CLI doc navigation.
+2. Read [`docs/library.md`](docs/library.md) for the dedicated Python library guide.
+3. Use [`docs/command.md`](docs/command.md) for exact CLI commands.
+4. Use [`docs/chunker.md`](docs/chunker.md) for chunking strategies and output schema.
+5. Use [`docs/enrichment.md`](docs/enrichment.md) for indexing-time text enrichment.
+6. Use [`docs/rag-baseline.md`](docs/rag-baseline.md) for the simple baseline RAG flow.
+7. Use [`docs/sub-plans/xrag-public-api.md`](docs/sub-plans/xrag-public-api.md) for the high-level Python client design.
+8. Use [`docs/plans.md`](docs/plans.md) and [`docs/sub-plans/`](docs/sub-plans/) for roadmap and implementation details.
 
 ## Quickstart — library (v0.1, functional API)
 
