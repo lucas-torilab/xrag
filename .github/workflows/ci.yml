@@ -95,9 +95,9 @@ jobs:
         python: ["3.11", "3.12"]
         langchain:
           - label: "0.2.17"
-            spec: "langchain==0.2.17 langchain-core==0.2.43 langchain-openai==0.1.22"
+            spec: "'langchain==0.2.17' 'langchain-core==0.2.43' 'langchain-openai==0.1.22'"
           - label: "0.3-latest"
-            spec: "langchain>=0.3,<0.4 langchain-core>=0.3,<0.4 langchain-openai>=0.3,<0.4"
+            spec: "'langchain>=0.3,<0.4' 'langchain-core>=0.3,<0.4' 'langchain-openai>=0.3,<0.4'"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
