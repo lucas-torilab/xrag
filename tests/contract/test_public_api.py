@@ -15,6 +15,12 @@ from __future__ import annotations
 
 EXPECTED_PUBLIC_API: frozenset[str] = frozenset(
     {
+        # High-level client (v0.2)
+        "Xrag",
+        "XragTenant",
+        "DocumentsResource",
+        "RetrievalsResource",
+        "RagResource",
         # Functional API (lazy)
         "run_ingest",
         "run_rag",
@@ -36,8 +42,29 @@ EXPECTED_PUBLIC_API: frozenset[str] = frozenset(
         "SourceFailed",
         "SourceError",
         "ProgressTick",
-        # Query result
+        # Document / Chunk / Retrieval / RAG models (v0.2)
+        "Document",
+        "DocumentStatus",
+        "Chunk",
+        "ChunksPage",
+        "ScoredChunk",
+        "RetrievalRequest",
+        "RetrievalResult",
+        "RagRequest",
+        "RagResult",
+        "TokenUsage",
         "RagQueryResult",
+        # Errors (v0.2)
+        "XragError",
+        "XragValidationError",
+        "XragDocumentNotFound",
+        "XragCollectionNotFound",
+        "XragCollectionDimMismatch",
+        "XragDocumentConflict",
+        "XragGenerationNotConfigured",
+        "XragChunksInvalid",
+        "XragArtifactsError",
+        "XragTransientError",
         # Version
         "__version__",
     }

@@ -9,13 +9,13 @@ through the chunks-JSON envelope format used by ``index_chunks`` /
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class DocumentStatus(str, Enum):
+class DocumentStatus(StrEnum):
     """Ingest pipeline state machine (matches the wire API)."""
 
     PENDING = "pending"

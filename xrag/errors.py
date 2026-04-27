@@ -126,7 +126,7 @@ class XragChunksInvalid(XragError):
         self,
         message: str,
         *,
-        detail: list["ChunkValidationError"] | None = None,
+        detail: list[ChunkValidationError] | None = None,
         code: str | None = None,
         request_id: str | None = None,
     ) -> None:

@@ -1,0 +1,433 @@
+"""High-level :class:`Xrag` async client (v0.2).
+
+Wraps the functional API (``run_ingest``, ``run_rag``) with:
+
+- resource-namespaced ops (``client.documents.*``, ``client.retrievals.*``,
+  ``client.rag.*``)
+- string-prefix provider config (``"openai:text-embedding-3-small"``)
+- tenant binding via :meth:`Xrag.for_tenant`
+- in-memory document registry (single-process; the wire API is the place
+  to add a persistent registry — see llm-agent's ``app/core/rag/``)
+- typed error hierarchy from :mod:`xrag.errors`
+
+Async-first: every public method is ``async``; the underlying sync
+functional API runs on a worker thread via :func:`asyncio.to_thread`.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from xrag.client.providers import parse_provider
+from xrag.config.models import (
+    AppConfig,
+    PipelineConfig,
+    ProviderConfig,
+    RetrievalConfig,
+    SourceConfig,
+)
+from xrag.errors import XragValidationError
+
+if TYPE_CHECKING:
+    from xrag.client.resources.documents import DocumentsResource
+    from xrag.client.resources.rag import RagResource
+    from xrag.client.resources.retrievals import RetrievalsResource
+    from xrag.client.tenant import XragTenant
+    from xrag.core.embedding.base import BaseEmbedding
+    from xrag.core.generation.base import BaseGenerator
+    from xrag.core.reranker.base import BaseReranker
+    from xrag.core.tracing.base import BaseTracer
+    from xrag.core.vector_store.base import BaseVectorStore
+    from xrag.models.document import Document
+
+logger = logging.getLogger(__name__)
+
+
+_DEFAULT_EMBEDDING = "openai:text-embedding-3-small"
+_DEFAULT_PARSER = "unstructured:fast"
+_DEFAULT_CHUNKER = "section_table"
+_DEFAULT_ENRICHMENT: tuple[str, ...] = ("auto_keywords", "auto_questions")
+_KNOWN_ENRICHMENT_STAGES: frozenset[str] = frozenset(
+    {"auto_keywords", "auto_questions", "table_context", "table_summary"}
+)
+
+
+class Xrag:
+    """High-level async client. See ``docs/sub-plans/xrag-public-api.md``.
+
+    Construct directly for full control, or via
+    :meth:`Xrag.from_env` / :meth:`Xrag.from_app_config` for shortcuts.
+    """
+
+    def __init__(
+        self,
+        *,
+        qdrant_url: str,
+        embedding: str = _DEFAULT_EMBEDDING,
+        generation: str | None = None,
+        enrichment: tuple[str, ...] | None = _DEFAULT_ENRICHMENT,
+        reranker: str | None = None,
+        parser: str = _DEFAULT_PARSER,
+        chunker: str = _DEFAULT_CHUNKER,
+        retrieval_defaults: RetrievalConfig | None = None,
+        upload_dir: str | Path = "/tmp/xrag_uploads",
+        artifacts_dir: str | Path | None = None,
+        timeout_s: float = 30.0,
+        ingest_timeout_s: float = 600.0,
+        tracing: str | None = None,
+    ) -> None:
+        self._qdrant_url = qdrant_url
+        self._embedding_cfg = parse_provider(embedding, role="embedding")
+        self._generation_cfg = parse_provider(generation, role="generation")
+        self._reranker_cfg = parse_provider(reranker, role="reranker")
+        self._tracing_cfg = parse_provider(tracing, role="tracing")
+
+        if enrichment is not None:
+            self._validate_enrichment(enrichment)
+        self._enrichment = enrichment
+
+        self._parser_cfg = self._parse_parser(parser)
+        self._chunker_cfg = self._parse_chunker(chunker)
+
+        self._retrieval_defaults = retrieval_defaults or RetrievalConfig(
+            provider="hybrid",
+            options={
+                "top_k": 10,
+                "bm25_candidates": 50,
+                "vector_candidates": 50,
+                "rrf_k": 60,
+                "dedup_family": True,
+            },
+        )
+        self._upload_dir = Path(upload_dir)
+        self._artifacts_dir = Path(artifacts_dir) if artifacts_dir else None
+        self._timeout_s = timeout_s
+        self._ingest_timeout_s = ingest_timeout_s
+
+        # In-memory registry — single-process. Persistent registry lives
+        # in the wire-API layer (e.g. llm-agent's app/core/rag/registry/).
+        self._doc_registry: dict[str, Document] = {}
+
+        # Provider cache — built lazily on first use, reused for the
+        # lifetime of the client. Saves the per-call cost of constructing
+        # OpenAI / Qdrant / Cohere HTTP clients (~70–300 ms on warm-cache
+        # search/ask calls). Vector stores are keyed by collection name
+        # because the underlying client is per-collection.
+        self._embedding: BaseEmbedding | None = None
+        self._reranker: BaseReranker | None = None
+        self._generator: BaseGenerator | None = None
+        self._tracer: BaseTracer | None = None
+        self._vector_stores: dict[str, BaseVectorStore] = {}
+
+    # -------------------------------------------------------------- factories
+
+    @classmethod
+    def from_env(cls) -> Xrag:
+        """Build a client from environment variables.
+
+        Honors ``XRAG_QDRANT_URL`` (required), ``XRAG_DEFAULT_EMBEDDING``,
+        ``XRAG_DEFAULT_GENERATION``, ``XRAG_DEFAULT_RERANKER``,
+        ``XRAG_UPLOAD_DIR``, ``XRAG_ARTIFACTS_DIR``, ``LANGSMITH_API_KEY``
+        (auto-enables langsmith tracing if set + ``LANGSMITH_PROJECT``).
+        """
+        qdrant_url = os.environ.get("XRAG_QDRANT_URL")
+        if not qdrant_url:
+            raise XragValidationError(
+                "Xrag.from_env() requires XRAG_QDRANT_URL to be set",
+                code="missing_qdrant_url",
+            )
+
+        tracing: str | None = None
+        if os.environ.get("LANGSMITH_API_KEY"):
+            project = os.environ.get("LANGSMITH_PROJECT", "xrag")
+            tracing = f"langsmith:{project}"
+
+        return cls(
+            qdrant_url=qdrant_url,
+            embedding=os.environ.get("XRAG_DEFAULT_EMBEDDING", _DEFAULT_EMBEDDING),
+            generation=os.environ.get("XRAG_DEFAULT_GENERATION") or None,
+            reranker=os.environ.get("XRAG_DEFAULT_RERANKER") or None,
+            upload_dir=os.environ.get("XRAG_UPLOAD_DIR", "/tmp/xrag_uploads"),
+            artifacts_dir=os.environ.get("XRAG_ARTIFACTS_DIR") or None,
+            tracing=tracing,
+        )
+
+    @classmethod
+    def from_app_config(cls, cfg: AppConfig) -> Xrag:
+        """Build a client from an existing AppConfig (e.g. one loaded
+        from YAML for an eval run). All client-level fields are mirrored
+        from ``cfg``; per-call args still override.
+        """
+        vs_options = (cfg.vector_store.options if cfg.vector_store else {}) or {}
+        qdrant_url = vs_options.get("url") or os.environ.get("XRAG_QDRANT_URL", "")
+        if not qdrant_url:
+            raise XragValidationError(
+                "Xrag.from_app_config requires either cfg.vector_store.options.url "
+                "or XRAG_QDRANT_URL in env",
+                code="missing_qdrant_url",
+            )
+
+        embedding = _provider_to_string(cfg.embedding) or _DEFAULT_EMBEDDING
+        generation = _provider_to_string(cfg.generation)
+        reranker_cfg = cfg.retrieval.reranker if cfg.retrieval else None
+        reranker = _provider_to_string(reranker_cfg) if reranker_cfg else None
+
+        return cls(
+            qdrant_url=qdrant_url,
+            embedding=embedding,
+            generation=generation,
+            reranker=reranker,
+            retrieval_defaults=cfg.retrieval,
+        )
+
+    # -------------------------------------------------------------- bindings
+
+    def for_tenant(self, tenant_id: str) -> XragTenant:
+        """Return a tenant-bound view of this client.
+
+        Methods on the returned :class:`XragTenant` do not accept
+        ``tenant_id`` — the value passed here is used for every call.
+        """
+        # Lazy import to avoid a circular dependency.
+        from xrag.client.tenant import XragTenant as _XragTenant
+
+        return _XragTenant(self, tenant_id)
+
+    # -------------------------------------------------------------- resources
+
+    @property
+    def documents(self) -> DocumentsResource:
+        from xrag.client.resources.documents import DocumentsResource as _R
+
+        return _R(self)
+
+    @property
+    def retrievals(self) -> RetrievalsResource:
+        from xrag.client.resources.retrievals import RetrievalsResource as _R
+
+        return _R(self)
+
+    @property
+    def rag(self) -> RagResource:
+        from xrag.client.resources.rag import RagResource as _R
+
+        return _R(self)
+
+    # -------------------------------------------------------------- provider cache
+    #
+    # Lazy build-once, reuse-forever. Multi-thread/coroutine safety: a race
+    # results in two builds and one leaked instance — no correctness bug,
+    # so we skip locks. Add an asyncio.Lock here in v0.2.x if profiling
+    # ever shows it matters.
+
+    def _get_embedding(self) -> BaseEmbedding:
+        if self._embedding is None:
+            from xrag.core.embedding.factory import build_embedding
+
+            if self._embedding_cfg is None:
+                raise XragValidationError(
+                    "embedding provider is required for retrieve/ask but was not configured",
+                    code="missing_embedding",
+                )
+            logger.debug("xrag client: building embedding provider (cold)")
+            self._embedding = build_embedding(self._embedding_cfg)
+        return self._embedding
+
+    def _get_vector_store(self, collection: str) -> BaseVectorStore:
+        cached = self._vector_stores.get(collection)
+        if cached is not None:
+            return cached
+        from xrag.core.vector_store.factory import build_vector_store
+
+        cfg = ProviderConfig(
+            provider="qdrant",
+            options={
+                "url": self._qdrant_url,
+                "collection_name": collection,
+                "distance": "cosine",
+            },
+        )
+        logger.debug("xrag client: building vector store for collection %r (cold)", collection)
+        vs = build_vector_store(cfg)
+        self._vector_stores[collection] = vs
+        return vs
+
+    def _get_reranker(self) -> BaseReranker | None:
+        """Return the cached reranker, or ``None`` if not configured.
+
+        Per-call ``rerank=True/False`` decides whether retrieval actually
+        invokes the reranker; this getter just yields the configured
+        instance.
+        """
+        if self._reranker_cfg is None:
+            return None
+        if self._reranker is None:
+            from xrag.core.reranker.factory import build_reranker
+
+            logger.debug("xrag client: building reranker (cold)")
+            self._reranker = build_reranker(self._reranker_cfg)
+        return self._reranker
+
+    def _get_generator(self) -> BaseGenerator:
+        """Return the cached generator. Caller must check
+        ``self._generation_cfg is not None`` first; otherwise this
+        raises (resources do that check before calling)."""
+        if self._generation_cfg is None:
+            raise XragValidationError(
+                "generation provider is not configured", code="generation_not_configured"
+            )
+        if self._generator is None:
+            from xrag.core.generation.factory import build_generator
+
+            tracer = self._get_tracer()
+            logger.debug("xrag client: building generator (cold)")
+            self._generator = build_generator(
+                self._generation_cfg, callbacks=tracer.get_callbacks()
+            )
+        return self._generator
+
+    def _get_tracer(self) -> BaseTracer:
+        if self._tracer is None:
+            from xrag.core.tracing.factory import build_tracer
+
+            logger.debug("xrag client: building tracer (cold)")
+            tracer = build_tracer(self._tracing_cfg)
+            tracer.setup()
+            self._tracer = tracer
+        return self._tracer
+
+    # -------------------------------------------------------------- internals
+
+    def _build_app_config(
+        self,
+        *,
+        tenant_id: str,
+        collection: str,
+        sources: list[SourceConfig] | None = None,
+        doc_ids: list[str] | None = None,
+        artifact_dir: str | Path | None = None,
+        enrichment_override: tuple[str, ...] | None = None,
+    ) -> AppConfig:
+        """Compose an :class:`AppConfig` from stored client settings
+        plus per-request overrides.
+
+        Args:
+            tenant_id: Required — multi-tenant invariant.
+            collection: Qdrant collection name.
+            sources: For ingest paths only. None for retrieve/ask.
+            doc_ids: Restricts retrieval to these doc_ids.
+            artifact_dir: Override the client default artifacts dir.
+            enrichment_override: Three-way semantics — None ⇒ client
+                default, ``()`` ⇒ disable, ``(stages,)`` ⇒ use these.
+        """
+        # vector store
+        vs_options: dict[str, object] = {
+            "url": self._qdrant_url,
+            "collection_name": collection,
+            "distance": "cosine",
+        }
+        vector_store = ProviderConfig(provider="qdrant", options=vs_options)
+
+        # retrieval — copy defaults, apply doc_ids/tenant filter
+        retrieval = self._retrieval_defaults.model_copy(deep=True)
+        if self._reranker_cfg and "reranker" not in retrieval.options:
+            retrieval = retrieval.model_copy(
+                update={
+                    "options": {
+                        **retrieval.options,
+                        "reranker": self._reranker_cfg.model_dump(),
+                    }
+                }
+            )
+
+        # generation — only if the client has it configured
+        generation = self._generation_cfg.model_copy(deep=True) if self._generation_cfg else None
+        if generation is not None and "temperature" not in generation.options:
+            generation = generation.model_copy(
+                update={"options": {**generation.options, "temperature": 0.1}}
+            )
+
+        # enrichment — three-way override
+        if enrichment_override is None:
+            stages = self._enrichment
+        else:
+            stages = enrichment_override
+        enrichment_cfg = None
+        if stages:
+            from xrag.config.models import EnrichmentConfig
+
+            enrichment_cfg = EnrichmentConfig(pipeline=list(stages), options={})
+
+        # pipeline metadata
+        pipeline = PipelineConfig(
+            name="xrag-client",
+            mode="full",
+            tenant_id=tenant_id,
+            doc_ids=list(doc_ids) if doc_ids else None,
+            artifact_dir=str(artifact_dir) if artifact_dir else None,
+        )
+
+        return AppConfig(
+            pipeline=pipeline,
+            sources=sources,
+            parser=self._parser_cfg,
+            chunker=self._chunker_cfg,
+            embedding=self._embedding_cfg,
+            vector_store=vector_store,
+            retrieval=retrieval,
+            generation=generation,
+            enrichment=enrichment_cfg,
+            tracing=self._tracing_cfg,
+        )
+
+    @staticmethod
+    def _validate_enrichment(stages: tuple[str, ...]) -> None:
+        unknown = sorted(set(stages) - _KNOWN_ENRICHMENT_STAGES)
+        if unknown:
+            raise XragValidationError(
+                f"unknown enrichment stage(s): {unknown}; "
+                f"valid stages: {sorted(_KNOWN_ENRICHMENT_STAGES)}",
+                code="unknown_enrichment_stage",
+            )
+
+    @staticmethod
+    def _parse_parser(spec: str) -> ProviderConfig:
+        """Parse parser strings like ``"unstructured:fast"``."""
+        if ":" not in spec:
+            return ProviderConfig(provider=spec, options={})
+        provider, _, strategy = spec.partition(":")
+        if provider == "unstructured":
+            return ProviderConfig(
+                provider="unstructured_local",
+                options={
+                    "strategy": strategy,
+                    "workers": 8,
+                    "infer_table_structure": True,
+                },
+            )
+        return ProviderConfig(provider=provider, options={"strategy": strategy})
+
+    @staticmethod
+    def _parse_chunker(spec: str) -> ProviderConfig:
+        """Parse chunker strings — currently just the provider name."""
+        return ProviderConfig(provider=spec, options={})
+
+
+def _provider_to_string(cfg: ProviderConfig | None) -> str | None:
+    """Reverse parse: ProviderConfig → ``"prefix:identifier"`` for the
+    common cases used by ``from_app_config``. Returns ``None`` if the
+    config is not representable as a v0.2 string (caller falls back to
+    defaults)."""
+    if cfg is None:
+        return None
+    model = cfg.options.get("model") if isinstance(cfg.options, dict) else None
+    if not model or not isinstance(model, str):
+        return None
+    prefix = cfg.provider
+    # Map internal provider names back to v0.2 string-prefix names.
+    if prefix == "unstructured_local":
+        prefix = "unstructured"
+    return f"{prefix}:{model}"
