@@ -1,18 +1,13 @@
-"""Documents resource — ``client.documents.{ingest, get}``.
+"""Documents resource — ``client.documents.*``.
 
-Wraps :func:`xrag.pipelines.ingest.run_ingest` for the high-level v0.2
-client. The functional API runs synchronously and writes intermediate
-artifacts to disk; this resource runs it in a worker thread via
-:func:`asyncio.to_thread`, converts the result into a
-:class:`xrag.models.document.Document`, and caches it in the client's
-in-memory registry so :meth:`get` can resolve it later.
+Wraps :func:`xrag.pipelines.ingest.run_ingest` plus pre-chunked / scroll
+/ delete paths for the high-level v0.2 client. Blocking work runs in a
+worker thread via :func:`asyncio.to_thread`; results are converted into
+:class:`xrag.models.document.Document` / :class:`Chunk` and cached in the
+client's in-memory registry so :meth:`get` can resolve them later.
 
-Not yet shipped in v0.2.0 (see follow-ups):
-
-- ``index_chunks`` / ``export_chunks`` — pre-chunked path + envelope
-- ``list_chunks`` / ``delete``   — Qdrant scroll + selective delete
-
-These call ``raise NotImplementedError`` with a pointer to the doc.
+Methods: ``ingest``, ``get``, ``list_chunks``, ``delete``,
+``index_chunks``, ``export_chunks``.
 """
 
 from __future__ import annotations
@@ -22,6 +17,7 @@ import contextlib
 import json
 import logging
 import os
+import shutil
 import socket
 import uuid
 from collections.abc import Iterator
@@ -40,7 +36,7 @@ from xrag.errors import (
 from xrag.models.document import Chunk, ChunksPage, Document, DocumentStatus
 
 if TYPE_CHECKING:
-    from xrag.client.base import Xrag
+    from xrag.client.xrag import Xrag
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +49,6 @@ _EXPORT_PAGE_SIZE = 256
 # practical safe maximum (2048 max, 100 for balanced throughput/memory).
 _INDEX_EMBED_BATCH = 100
 
-_BACKLOG_HINT = (
-    "ships in a follow-up release; see docs/sub-plans/xrag-public-api.md "
-    "§5.5.1 / §5.5.4 for the design"
-)
-
 # Payload keys that appear on every Qdrant point and must NOT leak back
 # into Chunk.metadata (they're already first-class fields on Chunk or
 # scoped at the collection level).
@@ -67,6 +58,35 @@ _PAYLOAD_FIRST_CLASS = frozenset(
 
 
 _LOCK_FILENAME = ".xrag_ingest.lock"
+
+
+def _should_keep_artifacts(
+    *, was_ephemeral: bool, keep: bool | None, success: bool
+) -> bool:
+    """Apply spec §5.4 cleanup matrix. Returns True if the dir is kept.
+
+    | dir       | keep | success | failure |
+    |-----------|------|---------|---------|
+    | ephemeral | None | DELETE  | KEEP    |
+    | ephemeral | True | KEEP    | KEEP    |
+    | ephemeral | False| DELETE  | DELETE  |
+    | explicit  | None | KEEP    | KEEP    |
+    | explicit  | True | KEEP    | KEEP    |
+    | explicit  | False| DELETE  | KEEP    |
+    """
+    if keep is True:
+        return True
+    if keep is False:
+        if success:
+            return False
+        # On failure: ephemeral is wiped (caller asked for ephemeral),
+        # explicit path is kept (caller owns it; xrag won't blow away
+        # state they may want to inspect).
+        return not was_ephemeral
+    # keep is None — default policy
+    if was_ephemeral:
+        return not success  # keep on failure (debugging), delete on success
+    return True  # explicit path: never auto-delete
 
 
 @contextlib.contextmanager
@@ -232,15 +252,34 @@ class DocumentsResource:
         metadata: dict[str, Any] | None = None,
         enrichment: tuple[str, ...] | None = None,
         artifacts_dir: str | Path | None = None,
-        keep_artifacts: bool | None = None,  # noqa: ARG002 — wired in v0.2.x lockfile work
+        keep_artifacts: bool | None = None,
     ) -> Document:
-        """Ingest one document end-to-end and return its final state."""
+        """Ingest one document end-to-end and return its final state.
+
+        Args:
+            keep_artifacts: Cleanup-policy override per spec §5.4.
+                ``None`` ⇒ default (ephemeral dirs deleted on success,
+                kept on failure; explicit paths never auto-deleted).
+                ``True`` ⇒ never auto-delete. ``False`` ⇒ delete on
+                success (ephemeral dirs are deleted on failure too).
+                When the dir is kept, ``Document.metadata['artifacts_dir']``
+                holds the path; absent when the dir was cleaned up.
+        """
         effective_tenant = self._bound_tenant or tenant_id
         document_id = "doc_" + uuid.uuid4().hex[:24]
 
         # Validate per-call enrichment override (None ⇒ client default).
         if enrichment is not None:
             self._client._validate_enrichment(enrichment)  # raises XragValidationError
+
+        # Caller-supplied external_id must be unique within (tenant, collection)
+        # in this client's in-process registry. Persistent uniqueness lives
+        # in the wire-API consumer's registry — this is a best-effort guard.
+        self._client._check_external_id_conflict(
+            tenant_id=effective_tenant,
+            collection=collection,
+            external_id=external_id,
+        )
 
         # Spool the source if needed — run_ingest needs a path on disk.
         source_path = await asyncio.to_thread(
@@ -250,16 +289,15 @@ class DocumentsResource:
             name,
         )
 
+        # Resolve once. Per-call temp dir means keep_artifacts cleanup
+        # applies to this call alone; explicit path stays as-is.
+        effective_artifacts_dir, was_ephemeral = self._client._resolve_artifact_dir(
+            artifacts_dir
+        )
+
         def _do() -> Document:
             from xrag.models.ingest import IngestRequest
             from xrag.pipelines.ingest import run_ingest
-
-            # Resolve once — the lock and the AppConfig must point at the
-            # same directory so concurrent ingests always collide on the
-            # lockfile (even when neither the client nor the call set
-            # artifacts_dir, the fallback temp dir is still a stable
-            # mutex point).
-            effective_artifacts_dir = self._client._resolve_artifact_dir(artifacts_dir)
 
             cfg = self._client._build_app_config(
                 tenant_id=effective_tenant,
@@ -300,7 +338,29 @@ class DocumentsResource:
             self._client._doc_registry[document_id] = doc
             return doc
 
-        doc = await asyncio.to_thread(_do)
+        success = False
+        doc: Document | None = None
+        try:
+            doc = await asyncio.to_thread(_do)
+            success = True
+        finally:
+            keep = _should_keep_artifacts(
+                was_ephemeral=was_ephemeral, keep=keep_artifacts, success=success
+            )
+            if not keep:
+                shutil.rmtree(effective_artifacts_dir, ignore_errors=True)
+            elif success and doc is not None:
+                # Annotate the returned doc so callers can locate the
+                # preserved artifacts without remembering their input.
+                # Per spec §5.4 — only set when kept.
+                doc.metadata = {
+                    **doc.metadata,
+                    "artifacts_dir": str(effective_artifacts_dir),
+                }
+
+        # New chunks landed in the collection — drop the stale BM25 cache.
+        self._client._invalidate_retrievers(collection)
+        return doc  # type: ignore[return-value]
         # New chunks landed in the collection — drop the stale BM25 cache.
         self._client._invalidate_retrievers(collection)
         return doc
@@ -430,6 +490,14 @@ class DocumentsResource:
         from xrag.models.chunks import validate_chunks, validate_chunks_file
 
         effective_tenant = self._bound_tenant or tenant_id
+
+        # external_id collision check (in-process registry only — see
+        # Xrag._check_external_id_conflict for caveats).
+        self._client._check_external_id_conflict(
+            tenant_id=effective_tenant,
+            collection=collection,
+            external_id=external_id,
+        )
 
         # ---- 1. Load and validate -----------------------------------------
         if isinstance(chunks, (str, Path)):

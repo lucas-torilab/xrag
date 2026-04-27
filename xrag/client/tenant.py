@@ -1,4 +1,4 @@
-"""Tenant-bound view of an :class:`xrag.client.base.Xrag` client.
+"""Tenant-bound view of an :class:`xrag.client.xrag.Xrag` client.
 
 Returned by ``Xrag.for_tenant(tenant_id)``. Methods on this proxy are
 identical to those on the bare resources but do not accept a
@@ -10,10 +10,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from xrag.client.base import Xrag
     from xrag.client.resources.documents import DocumentsResource
     from xrag.client.resources.rag import RagResource
     from xrag.client.resources.retrievals import RetrievalsResource
+    from xrag.client.xrag import Xrag
 
 
 class XragTenant:

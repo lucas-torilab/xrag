@@ -23,7 +23,7 @@ from xrag.errors import XragError, XragGenerationNotConfigured
 from xrag.models.rag import RagResult, TokenUsage
 
 if TYPE_CHECKING:
-    from xrag.client.base import Xrag
+    from xrag.client.xrag import Xrag
 
 logger = logging.getLogger(__name__)
 

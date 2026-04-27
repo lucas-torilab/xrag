@@ -6,7 +6,7 @@ remains the power-user escape hatch and is what the resources delegate
 to under the hood.
 """
 
-from xrag.client.base import Xrag
 from xrag.client.tenant import XragTenant
+from xrag.client.xrag import Xrag
 
 __all__ = ["Xrag", "XragTenant"]

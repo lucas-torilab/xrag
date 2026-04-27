@@ -85,14 +85,14 @@ def test_app_config_per_call_artifact_dir_wins(tmp_path) -> None:
     assert str(cfg.pipeline.artifact_dir) == str(tmp_path / "explicit")
 
 
-def test_resolve_artifact_dir_caches_fallback() -> None:
-    """The lazy fallback dir is created once and reused — successive
-    ingests must collide on the same lockfile."""
+def test_resolve_artifact_dir_creates_ephemeral_dirs() -> None:
+    """Default artifact resolution creates a fresh ephemeral dir per call."""
     c = _client_url()
-    a = c._resolve_artifact_dir(None)
-    b = c._resolve_artifact_dir(None)
-    assert a == b
-    assert c._default_artifacts_dir == a
+    a, a_ephemeral = c._resolve_artifact_dir(None)
+    b, b_ephemeral = c._resolve_artifact_dir(None)
+    assert a != b
+    assert a_ephemeral is True
+    assert b_ephemeral is True
 
 
 def test_from_app_config_accepts_path_only(tmp_path) -> None:

@@ -117,9 +117,6 @@ class Xrag:
         )
         self._upload_dir = Path(upload_dir)
         self._artifacts_dir = Path(artifacts_dir) if artifacts_dir else None
-        # Lazily-allocated fallback when neither the client nor the per-call
-        # ingest specifies an artifacts_dir. See _resolve_artifact_dir.
-        self._default_artifacts_dir: Path | None = None
         self._timeout_s = timeout_s
         self._ingest_timeout_s = ingest_timeout_s
 
@@ -438,8 +435,14 @@ class Xrag:
         }
         if doc_ids:
             pipeline_kwargs["doc_ids"] = list(doc_ids)
-        resolved_artifact_dir = self._resolve_artifact_dir(artifact_dir)
-        pipeline_kwargs["artifact_dir"] = str(resolved_artifact_dir)
+        # Caller (documents.ingest) is responsible for resolving the dir
+        # via _resolve_artifact_dir before getting here. When called for
+        # paths that don't actually use artifacts (retrieve-only AppConfig
+        # synthesis), fall back to a fresh ephemeral dir so PipelineConfig
+        # has a valid Path.
+        if artifact_dir is None:
+            artifact_dir, _ = self._resolve_artifact_dir(None)
+        pipeline_kwargs["artifact_dir"] = str(artifact_dir)
         pipeline = PipelineConfig(**pipeline_kwargs)
 
         return AppConfig(
@@ -455,34 +458,62 @@ class Xrag:
             tracing=self._tracing_cfg,
         )
 
-    def _resolve_artifact_dir(self, per_call: str | Path | None) -> Path:
-        """Return the artifacts dir for one ingest call.
+    def _resolve_artifact_dir(self, per_call: str | Path | None) -> tuple[Path, bool]:
+        """Return ``(artifacts_dir, was_ephemeral)`` for one ingest call.
 
         Resolution order:
-          1. Explicit per-call ``artifacts_dir=`` argument.
-          2. Client-level ``artifacts_dir=`` from ``__init__``.
-          3. A per-client temp directory created lazily on first use.
+          1. Explicit per-call ``artifacts_dir=`` argument → ``ephemeral=False``.
+          2. Client-level ``artifacts_dir=`` from ``__init__`` → ``ephemeral=False``.
+          3. Fresh ``tempfile.mkdtemp(prefix="xrag_ingest_")`` → ``ephemeral=True``.
 
-        Step 3 ensures default-constructed clients can ingest without
-        any configuration; the directory persists for the client's
-        lifetime so successive ingests can collide on the lockfile and
-        artifacts are inspectable on failure.
+        Per-call temp dirs (rather than a per-client cached one) match
+        spec §5.4 — each ingest is isolated, ``keep_artifacts`` cleanup
+        applies to that call alone, and parallel calls on a default-config
+        client never collide on the lockfile.
         """
         if per_call is not None:
-            return Path(per_call)
+            return Path(per_call), False
         if self._artifacts_dir is not None:
-            return self._artifacts_dir
-        if self._default_artifacts_dir is None:
-            import tempfile
+            return self._artifacts_dir, False
+        import tempfile
 
-            self._default_artifacts_dir = Path(
-                tempfile.mkdtemp(prefix="xrag_artifacts_")
-            )
-            logger.debug(
-                "xrag client: created fallback artifacts dir at %s",
-                self._default_artifacts_dir,
-            )
-        return self._default_artifacts_dir
+        ephemeral = Path(tempfile.mkdtemp(prefix="xrag_ingest_"))
+        logger.debug("xrag client: created ephemeral artifacts dir at %s", ephemeral)
+        return ephemeral, True
+
+    def _check_external_id_conflict(
+        self,
+        *,
+        tenant_id: str,
+        collection: str,
+        external_id: str | None,
+    ) -> None:
+        """Raise :class:`XragDocumentConflict` if another doc in the same
+        ``(tenant_id, collection)`` already has this ``external_id`` in
+        the in-process registry.
+
+        Best-effort only — this client's registry is per-process and
+        in-memory; persistent uniqueness lives in the wire-API consumer
+        (e.g. llm-agent's ``app/core/rag/registry/``). A process restart
+        clears the registry and a re-ingest with the same ``external_id``
+        would not collide. Use this guard to catch obvious dupes within
+        one long-running service rather than as a global primary key.
+        """
+        if external_id is None:
+            return
+        from xrag.errors import XragDocumentConflict
+
+        for existing in self._doc_registry.values():
+            if (
+                existing.tenant_id == tenant_id
+                and existing.collection == collection
+                and existing.external_id == external_id
+            ):
+                raise XragDocumentConflict(
+                    f"document with external_id {external_id!r} already exists "
+                    f"in collection {collection!r} for tenant {tenant_id!r} "
+                    f"(internal id: {existing.id!r})"
+                )
 
     def _invalidate_retrievers(self, collection: str) -> None:
         """Drop cached retrievers whose corpus was just written to.

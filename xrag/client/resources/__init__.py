@@ -1,4 +1,4 @@
-"""Resource modules for the high-level :class:`xrag.client.base.Xrag`
+"""Resource modules for the high-level :class:`xrag.client.xrag.Xrag`
 client. Each resource is a thin async wrapper around the functional
 API in :mod:`xrag.pipelines`.
 """

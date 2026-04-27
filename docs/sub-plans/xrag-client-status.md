@@ -18,21 +18,23 @@ the same change.
   the option is absent.
 - Test: `tests/unit/test_vector_store.py::test_build_vector_store_qdrant_honors_config_url`.
 
-## Default artifacts dir
+## Default artifacts dir + keep_artifacts cleanup
 
-**Short desc:** `documents.ingest()` fails on the default client path.
+**Short desc:** `documents.ingest()` fails on the default client path,
+and `keep_artifacts=` was unwired.
 **Status:** resolved (2026-04-27)
 
-- `Xrag._resolve_artifact_dir` is the single point of truth: per-call
-  `artifacts_dir=` wins, then `Xrag(artifacts_dir=...)`, then a lazy
-  per-client `tempfile.mkdtemp(prefix="xrag_artifacts_")`.
-- `_build_app_config` no longer passes `None` into `PipelineConfig` —
-  optional kwargs are filtered out so field defaults still apply.
-- `documents.ingest._do()` routes the AppConfig artifact dir AND the
-  ingest lockfile through the same resolver so concurrent default-config
-  ingests still collide on the lock.
-- Tests: `tests/unit/test_client_app_config.py::test_app_config_default_artifact_dir_falls_back_to_tempdir`,
-  `::test_resolve_artifact_dir_caches_fallback`.
+- `Xrag._resolve_artifact_dir(per_call)` returns `(path, was_ephemeral)`.
+  Per-call ephemeral tempdirs (no per-client caching) so cleanup applies
+  per ingest. Order: per-call > client-level > fresh `tempfile.mkdtemp`.
+- `_build_app_config` no longer passes `None` into `PipelineConfig`.
+- `documents.ingest` resolves once, runs ingest in a try/finally, and
+  applies the spec §5.4 cleanup matrix in `_should_keep_artifacts`.
+  When the dir is kept, `Document.metadata['artifacts_dir']` is set;
+  absent otherwise.
+- Tests: `tests/unit/test_keep_artifacts.py` (6 matrix cells),
+  `tests/unit/test_client_ingest_cleanup.py` (8 end-to-end with stubbed
+  `run_ingest`).
 
 ## Hybrid retrieval tenant filter
 
@@ -74,6 +76,24 @@ the same change.
   use `content`; the public-facing key remains accepted so any provider
   already using it keeps working.
 - Test: `tests/unit/test_chunk_convert.py::test_reads_content_key_used_by_qdrant_payloads`.
+
+## external_id conflict detection
+
+**Short desc:** `XragDocumentConflict` was declared but never raised.
+**Status:** resolved (2026-04-27)
+
+- `Xrag._check_external_id_conflict(tenant_id, collection, external_id)`
+  raises `XragDocumentConflict` (`code="external_id_conflict"`) when a
+  doc with the same `external_id` already exists in this client's
+  in-process registry under the same `(tenant_id, collection)`.
+- Wired into `documents.ingest` and `documents.index_chunks` — fail
+  fast before any embedding / Qdrant calls.
+- Documented as a best-effort guard: persistent uniqueness lives in
+  the wire-API consumer's registry; a process restart clears the
+  guard.
+- Tests: `tests/unit/test_external_id_conflict.py` (7 tests covering
+  uniqueness, multi-tenant isolation, multi-collection isolation, and
+  fail-fast behaviour in `index_chunks`).
 
 ## Local Qdrant ingest config
 

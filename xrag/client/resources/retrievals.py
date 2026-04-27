@@ -23,7 +23,7 @@ from xrag.errors import XragCollectionNotFound, XragError
 from xrag.models.retrieval import RetrievalResult
 
 if TYPE_CHECKING:
-    from xrag.client.base import Xrag
+    from xrag.client.xrag import Xrag
 
 logger = logging.getLogger(__name__)
 
