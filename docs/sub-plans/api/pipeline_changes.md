@@ -1,7 +1,7 @@
 # Pipeline & Core Changes — Backing the Two Phase-1 Endpoints
 
-> Concrete plan for code changes in `src/pipelines/`, `src/core/`,
-> `src/models/`, and the new `src/api/services/` that the two
+> Concrete plan for code changes in `xrag/pipelines/`, `xrag/core/`,
+> `xrag/models/`, and the new `xrag/api/services/` that the two
 > Phase-1 endpoints need. Companion to [`phase1.md`](phase1.md);
 > consumes findings from [`phase1_review.md`](phase1_review.md) and
 > [`schema_review.md`](schema_review.md).
@@ -17,16 +17,16 @@
 The two endpoints share ~95% of existing pipeline code. The work
 splits cleanly into:
 
-1. **Three refactor-lifts in `src/pipelines/` and `src/core/`** —
+1. **Three refactor-lifts in `xrag/pipelines/` and `xrag/core/`** —
    each is small, each has its own commit, each is dependency-free
    for the others. Lift `_apply_pipeline_filter`; add
    `BaseVectorStore.scroll`; add a `score_type` class attribute on
    retrievers.
-2. **Three contract tightenings in `src/pipelines/ingest.py` and
-   `src/pipelines/indexing.py`** — per-stage timeout wrapping,
+2. **Three contract tightenings in `xrag/pipelines/ingest.py` and
+   `xrag/pipelines/indexing.py`** — per-stage timeout wrapping,
    ingest result with `chunk_count` confirmation, and a forward-
    compat hook for cancellation tokens (Phase 2).
-3. **New code in `src/api/services/`** — two services
+3. **New code in `xrag/api/services/`** — two services
    (`IngestService`, `RetrievalService`), one filter parser, one
    chunk projector. ~400 LOC total, all wrapping existing primitives.
 
@@ -44,7 +44,7 @@ wiring already in [`phase1.md`](phase1.md).
 ### 1.1 `POST /v1/documents` call site
 
 Today: `run_ingest_pipeline(IngestRequest)` at
-`src/pipelines/ingest.py:45`.
+`xrag/pipelines/ingest.py:45`.
 
 | Need | Status | Action |
 |---|---|---|
@@ -66,18 +66,18 @@ hooks.
 ### 1.2 `POST /v1/retrievals` call site
 
 Today: `run_retrieval(retriever, reranker, query, retrieval_config)`
-at `src/pipelines/helpers.py:122`.
+at `xrag/pipelines/helpers.py:122`.
 
 | Need | Status | Action |
 |---|---|---|
 | Reuse retriever across requests | ✅ — `HybridRetriever.warmup()` already supports it | API holds a singleton, see § 6.2 |
 | Embed query once per request | ✅ — handled inside `retriever.retrieve()` | None |
-| Tenant-id filter always applied | ⚠️ — only via `_apply_pipeline_filter` private to `rag_query.py` | **Lift to `helpers.py`** (refactor 1) |
+| Tenant-id filter always applied | ⚠️ — only via `_apply_pipeline_filter` private to `rag.py` | **Lift to `helpers.py`** (refactor 1) |
 | Per-request `top_k` override | ✅ — `retrieval_config.options["top_k"]` | None (mutate cloned config) |
 | Per-request reranker on/off | ✅ — `RetrievalConfig.effective_reranker` + `enable` flag | None |
 | **`score_type` signal in response** | ❌ — retrievers don't expose which algorithm they used | Add class attr (refactor 3) |
 | **`took_ms` on response** | ❌ — `@traceable` wraps timing but doesn't surface it | Time at the API service layer, see § 6.2 |
-| **`embedding_model` on response** | ⚠️ — present in chunk payloads (`src/pipelines/indexing.py:142`) | Project out at API layer |
+| **`embedding_model` on response** | ⚠️ — present in chunk payloads (`xrag/pipelines/indexing.py:142`) | Project out at API layer |
 | **Filter expression (Mongo-style)** | ❌ — vector store accepts a flat dict only | Parse + translate, see § 6.3 |
 | **`document_id` filter** | ✅ — already supported via `pipeline.doc_ids` → `_apply_pipeline_filter` | Wire from request |
 
@@ -98,11 +98,11 @@ unfiltered, unpaginated, full collection walk.
 
 ## 2. Refactor 1 — lift `_apply_pipeline_filter`
 
-**File:** `src/pipelines/rag_query.py:21-35` → `src/pipelines/helpers.py`.
+**File:** `xrag/pipelines/rag.py:21-35` → `xrag/pipelines/helpers.py`.
 
 ### 2.1 What
 
-Today (`rag_query.py:21-35`) — private helper that mutates
+Today (`rag.py:21-35`) — private helper that mutates
 `retrieval_config.options["filter"]` in place to add `tenant_id` and
 `doc_ids`:
 
@@ -118,7 +118,7 @@ def _apply_pipeline_filter(retrieval_config, config):
 
 ### 2.2 New shape
 
-Public, in `src/pipelines/helpers.py`, takes the two relevant fields
+Public, in `xrag/pipelines/helpers.py`, takes the two relevant fields
 directly (so callers without an `AppConfig` can use it):
 
 ```python
@@ -142,18 +142,18 @@ def apply_pipeline_filter(
 
 Three existing callers, one new:
 
-- `src/pipelines/rag_query.py:63`: replace `_apply_pipeline_filter(
+- `xrag/pipelines/rag.py:63`: replace `_apply_pipeline_filter(
   retrieval_config, config)` → `apply_pipeline_filter(retrieval_config,
   tenant_id=config.pipeline.tenant_id, doc_ids=config.pipeline.doc_ids)`.
-- `src/pipelines/rag_query.py:119`: same.
-- **`src/pipelines/eval_run.py:91`**: same — this file imports
-  `_apply_pipeline_filter` directly from `rag_query` and calls it.
-  Must be updated in the same commit as `rag_query.py` (or add a
+- `xrag/pipelines/rag.py:119`: same.
+- **`xrag/pipelines/eval_run.py:91`**: same — this file imports
+  `_apply_pipeline_filter` directly from `rag` and calls it.
+  Must be updated in the same commit as `rag.py` (or add a
   one-cycle backwards-compat alias
-  `_apply_pipeline_filter = apply_pipeline_filter` in `rag_query.py`
+  `_apply_pipeline_filter = apply_pipeline_filter` in `rag.py`
   if a separate eval PR is preferred — remove the alias in the
   following commit).
-- New API site: `src/api/services/retrieval.py` (§ 6.2).
+- New API site: `xrag/api/services/retrieval.py` (§ 6.2).
 
 ### 2.4 Tests
 
@@ -170,9 +170,9 @@ Three existing callers, one new:
 
 ## 3. Refactor 2 — `BaseVectorStore.scroll`
 
-**Files:** `src/core/vector_store/base.py`,
-`src/core/vector_store/qdrant.py`,
-`src/core/vector_store/chroma.py`.
+**Files:** `xrag/core/vector_store/base.py`,
+`xrag/core/vector_store/qdrant.py`,
+`xrag/core/vector_store/chroma.py`.
 
 ### 3.1 New abstract method
 
@@ -223,7 +223,7 @@ def decode_cursor(cursor: str) -> dict:
     return obj
 ```
 
-Lives in `src/core/vector_store/cursor.py` (shared by Qdrant + Chroma
+Lives in `xrag/core/vector_store/cursor.py` (shared by Qdrant + Chroma
 implementations).
 
 ### 3.3 Qdrant implementation
@@ -247,7 +247,7 @@ def scroll(self, *, filter, limit, cursor):
 ```
 
 `_build_qdrant_filter` already exists at
-`src/core/vector_store/qdrant.py:242` — reused unchanged.
+`xrag/core/vector_store/qdrant.py:242` — reused unchanged.
 
 ### 3.4 Chroma implementation
 
@@ -299,7 +299,7 @@ shift the page. Acceptable for our use case (paging chunks of a
 
 ### 4.1 Per-stage timeouts
 
-**File:** `src/pipelines/ingest.py`.
+**File:** `xrag/pipelines/ingest.py`.
 
 Today the pipeline runs each stage synchronously with no time bound.
 We add an outer wrapper, **not** in `run_ingest_pipeline` itself
@@ -307,7 +307,7 @@ We add an outer wrapper, **not** in `run_ingest_pipeline` itself
 the API service uses:
 
 ```python
-# src/pipelines/ingest_runner.py  (new file)
+# xrag/pipelines/ingest_runner.py  (new file)
 
 @dataclass
 class StageTimeouts:
@@ -343,7 +343,7 @@ per-stage events; honour the same boundary in failure mode.
 
 ### 4.2 Cancellation token (Phase 2 hook)
 
-**File:** `src/models/ingest.py`.
+**File:** `xrag/models/ingest.py`.
 
 Add (now, behind a default of None):
 
@@ -355,7 +355,7 @@ class IngestRequest(BaseModel):
     returns True, raises CancelledError. Phase 1 does not wire it."""
 ```
 
-Pipeline check (`src/pipelines/ingest.py`, between stages):
+Pipeline check (`xrag/pipelines/ingest.py`, between stages):
 
 ```python
 def _check_cancelled(req: IngestRequest) -> None:
@@ -369,8 +369,8 @@ to `None`. Phase 2's queue worker wires it to a Redis key.
 
 ### 4.3 Indexing self-check
 
-**Placement (amended — Option A):** `src/api/services/ingest.py` —
-**not** `src/pipelines/indexing.py`.
+**Placement (amended — Option A):** `xrag/api/services/ingest.py` —
+**not** `xrag/pipelines/indexing.py`.
 
 > **Why:** `tests/unit/test_indexing_pipeline.py` uses `MagicMock()`
 > for the vector store in all ~10 tests (lines 32, 76, 114, 155, 189,
@@ -381,7 +381,7 @@ to `None`. Phase 2's queue worker wires it to a Redis key.
 > function's contract is to index; whether the index is externally
 > visible is a service-level concern that belongs in the caller.
 
-`_verify_visible` is defined in `src/api/services/ingest.py` and
+`_verify_visible` is defined in `xrag/api/services/ingest.py` and
 called from `IngestService.run()` after the ingest result is received,
 before writing the terminal `ready` status row:
 
@@ -426,9 +426,9 @@ to `tests/unit/test_indexing_pipeline.py`**):
 
 ## 5. Refactor 3 — retriever `score_type` signal
 
-**Files:** `src/core/retrieval/base.py`,
-`src/core/retrieval/simple.py`,
-`src/core/retrieval/hybrid.py`.
+**Files:** `xrag/core/retrieval/base.py`,
+`xrag/core/retrieval/simple.py`,
+`xrag/core/retrieval/hybrid.py`.
 
 ### 5.1 Add class attribute on `BaseRetriever`
 
@@ -474,7 +474,7 @@ def _resolve_score_type(retriever, used_reranker: bool) -> str:
 
 ## 6. New API services and helpers
 
-### 6.1 IngestService — `src/api/services/ingest.py`
+### 6.1 IngestService — `xrag/api/services/ingest.py`
 
 Wraps `run_ingest_with_timeouts` (§ 4.1) inside a
 `BackgroundTaskQueue` job and threads `IngestEvent`s into registry
@@ -525,7 +525,7 @@ Tests (`tests/unit/api/test_services_ingest.py`):
   status=`failed`, error contains "none visible under".
 - Crash: monkeypatch indexing to raise `RuntimeError` → status=`failed`.
 
-### 6.2 RetrievalService — `src/api/services/retrieval.py`
+### 6.2 RetrievalService — `xrag/api/services/retrieval.py`
 
 Lazy singleton. Built on first request behind `threading.Lock`. Same
 shape as the master plan, refined to use the lifted helper and the
@@ -585,7 +585,7 @@ class RetrievalService:
         )
 ```
 
-`RetrievalResult` lives in `src/api/services/retrieval.py` next to
+`RetrievalResult` lives in `xrag/api/services/retrieval.py` next to
 the service. Caller (route handler) projects it into the wire DTO.
 
 Tests (`tests/unit/api/test_services_retrieval.py`):
@@ -598,7 +598,7 @@ Tests (`tests/unit/api/test_services_retrieval.py`):
 - `took_ms` is positive and < 1 000 for the in-memory test.
 - Empty result still carries `embedding_model` from base config.
 
-### 6.3 Filter parser — `src/api/filters.py`
+### 6.3 Filter parser — `xrag/api/filters.py`
 
 Phase-1 minimal Mongo-style parser. Supports exactly:
 
@@ -673,7 +673,7 @@ Tests (`tests/unit/api/test_filters.py`):
 - Unknown field, unknown operator, multiple operators, empty `$in`,
   non-string item, wrong type — each raises `FilterError`.
 
-### 6.4 Chunk projector — `src/api/projections.py`
+### 6.4 Chunk projector — `xrag/api/projections.py`
 
 Convert internal chunk dicts to wire DTOs at the API boundary. One
 function each for retrievals (with `score`) and chunk listing.
@@ -766,7 +766,7 @@ def doc_row_to_response(row: DocumentRow) -> DocumentResponse:
     )
 ```
 
-Lives in `src/api/projections.py` next to `project_chunk`. No new
+Lives in `xrag/api/projections.py` next to `project_chunk`. No new
 pipeline / core code.
 
 ### 7.2 `GET /v1/documents/{id}/chunks`
@@ -792,18 +792,18 @@ cross-PR conflicts. Each commit ships green.
 
 | # | Commit subject | Files | Effort | Depends on |
 |---|---|---|---|---|
-| 1 | `refactor(retrieval): lift apply_pipeline_filter to helpers` | `src/pipelines/{rag_query.py,helpers.py}`, `tests/unit/pipelines/test_helpers.py` | 0.5 h | — |
-| 2 | `feat(vs): add BaseVectorStore.scroll + cursor helpers` | `src/core/vector_store/{base.py,qdrant.py,chroma.py,cursor.py}`, tests | 2 h | — |
-| 3 | `feat(retrieval): SCORE_TYPE class attr on retrievers` | `src/core/retrieval/{base.py,simple.py,hybrid.py}`, tests | 0.25 h | — |
-| 4 | `feat(ingest): cancel_token hook (Phase-2 ready, default off)` | `src/models/ingest.py`, `src/pipelines/ingest.py` | 0.5 h | — |
-| 5 | `feat(ingest): per-stage timeout wrapper run_ingest_with_timeouts` | `src/pipelines/ingest_runner.py` (new), tests | 1.5 h | 4 |
-| 6 | `feat(api): indexing self-check in IngestService via vector_store.scroll` | `src/api/services/ingest.py` (adds `_verify_visible`), `tests/unit/api/test_services_ingest.py` | 0.5 h | 2 |
-| 7 | `feat(api): IngestService background runner` | `src/api/services/ingest.py`, tests | 1.5 h | 5, 6, registry (phase1.md step 3) |
-| 8 | `feat(api): RetrievalService singleton` | `src/api/services/retrieval.py`, tests | 1 h | 1, 3 |
-| 9 | `feat(api): filter expression parser (document_id only)` | `src/api/filters.py`, tests | 0.5 h | — |
-| 10 | `feat(api): chunk projection + ChunkMetadata DTO` | `src/api/projections.py`, tests | 0.75 h | — |
-| 11 | `feat(api): wire POST /v1/documents + POST /v1/retrievals routes` | `src/api/routes/{documents.py,retrievals.py}`, `src/api/main.py` | 1 h | 7, 8, 9, 10 |
-| 12 | `feat(api): GET /v1/documents/{id} + /chunks routes` | `src/api/routes/documents.py` | 0.5 h | 2, 10, 11 |
+| 1 | `refactor(retrieval): lift apply_pipeline_filter to helpers` | `xrag/pipelines/{rag.py,helpers.py}`, `tests/unit/pipelines/test_helpers.py` | 0.5 h | — |
+| 2 | `feat(vs): add BaseVectorStore.scroll + cursor helpers` | `xrag/core/vector_store/{base.py,qdrant.py,chroma.py,cursor.py}`, tests | 2 h | — |
+| 3 | `feat(retrieval): SCORE_TYPE class attr on retrievers` | `xrag/core/retrieval/{base.py,simple.py,hybrid.py}`, tests | 0.25 h | — |
+| 4 | `feat(ingest): cancel_token hook (Phase-2 ready, default off)` | `xrag/models/ingest.py`, `xrag/pipelines/ingest.py` | 0.5 h | — |
+| 5 | `feat(ingest): per-stage timeout wrapper run_ingest_with_timeouts` | `xrag/pipelines/ingest_runner.py` (new), tests | 1.5 h | 4 |
+| 6 | `feat(api): indexing self-check in IngestService via vector_store.scroll` | `xrag/api/services/ingest.py` (adds `_verify_visible`), `tests/unit/api/test_services_ingest.py` | 0.5 h | 2 |
+| 7 | `feat(api): IngestService background runner` | `xrag/api/services/ingest.py`, tests | 1.5 h | 5, 6, registry (phase1.md step 3) |
+| 8 | `feat(api): RetrievalService singleton` | `xrag/api/services/retrieval.py`, tests | 1 h | 1, 3 |
+| 9 | `feat(api): filter expression parser (document_id only)` | `xrag/api/filters.py`, tests | 0.5 h | — |
+| 10 | `feat(api): chunk projection + ChunkMetadata DTO` | `xrag/api/projections.py`, tests | 0.75 h | — |
+| 11 | `feat(api): wire POST /v1/documents + POST /v1/retrievals routes` | `xrag/api/routes/{documents.py,retrievals.py}`, `xrag/api/main.py` | 1 h | 7, 8, 9, 10 |
+| 12 | `feat(api): GET /v1/documents/{id} + /chunks routes` | `xrag/api/routes/documents.py` | 0.5 h | 2, 10, 11 |
 
 **Total: ~10.5 h of pipeline/core/service work** (on top of the
 ~22 h Phase-1 plan budget once `phase1_review.md` and `schema_review.md`
@@ -833,11 +833,11 @@ Tests guard each — list explicit so they show up in code review.
    and a negative (wrong tenant) case.
 
 2. **Backwards compatibility for existing pipeline callers.**
-   `run_rag_query`, `run_rag_query_batch`, `run_baseline_rag`, and
-   the eval pipeline (`src/pipelines/eval_run.py`) all continue to
+   `run_rag`, `run_rag_batch`, `run_baseline_rag`, and
+   the eval pipeline (`xrag/pipelines/eval_run.py`) all continue to
    work unchanged. The lifted `apply_pipeline_filter` is the only
    surface change; all three existing call sites
-   (`rag_query.py:63`, `rag_query.py:119`, `eval_run.py:91`) are
+   (`rag.py:63`, `rag.py:119`, `eval_run.py:91`) are
    updated in commit 1 (or covered by a one-cycle backwards-compat
    alias).
 
@@ -871,7 +871,7 @@ Real risks worth flagging up front.
 ### Risk A — Hybrid BM25 corpus build at warmup
 
 `HybridRetriever.warmup()` calls `vector_store.get_all()`
-(`src/core/retrieval/hybrid.py:127`). On the first ingest under a
+(`xrag/core/retrieval/hybrid.py:127`). On the first ingest under a
 fresh collection, that returns a small corpus. As the corpus grows
 (thousands of docs), warmup latency grows linearly.
 
@@ -903,7 +903,7 @@ docs older than N days.
 
 If `verify_visible` runs before Qdrant's WAL flushes, it might miss
 chunks that were just written. Qdrant's `upsert(wait=True)` already
-addresses this (`src/core/vector_store/qdrant.py:103`), so the race
+addresses this (`xrag/core/vector_store/qdrant.py:103`), so the race
 is closed in the current code.
 
 **Mitigation:** test explicitly that `wait=True` is set; regression
@@ -932,8 +932,8 @@ We are deliberately **not** changing:
   no changes to existing ones.
 - `Settings` (env-backed). No new fields needed for the two endpoints
   beyond what `ApiSettings` covers.
-- Eval pipelines (`src/pipelines/eval_*`). Not touched.
-- The CLI (`src/cli.py`). The HTTP API is additive; CLI commands
+- Eval pipelines (`xrag/pipelines/eval_*`). Not touched.
+- The CLI (`xrag/cli.py`). The HTTP API is additive; CLI commands
   unchanged.
 
 If anyone proposes a chunker / retriever / embedder / reranker
@@ -956,7 +956,7 @@ For the pipeline/core changes specifically:
   - new `tests/unit/api/test_filters.py`
   - new `tests/unit/api/test_projections.py`
 - [ ] `tests/unit/pipelines/` existing tests pass unchanged (no
-      regressions in `run_rag_query` / `run_rag_query_batch` /
+      regressions in `run_rag` / `run_rag_batch` /
       `run_ingest_pipeline`).
 - [ ] `make check` passes.
 - [ ] Live smoke: `uv run rag-cli ingest --config configs/rag-ir-mvp3.yml`

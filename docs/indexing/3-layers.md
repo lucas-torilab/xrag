@@ -27,28 +27,28 @@ The whole indexing call chain (`uv run python -m src.cli indexing`):
 chunks.json (from `chunk prepare`)
    │
    ▼
-flatten_chunks()                                src/pipelines/helpers.py
+flatten_chunks()                                xrag/pipelines/helpers.py
    │
    ▼
-run_enrichment_pipeline(chunks, config)         src/core/enrichment/pipeline.py
+run_enrichment_pipeline(chunks, config)         xrag/core/enrichment/pipeline.py
    │  ├── table_context                         (Layer 1 + Layer 2)
    │  ├── auto_keywords                         (Layer 2)
    │  └── auto_questions                        (Layer 1 swap)
    ▼
-exclude_parents_from_index?                     src/config/settings.py
+exclude_parents_from_index?                     xrag/config/settings.py
    │  yes → chunks_for_vector = leaves only      (Layer 3)
    │  no  → chunks_for_vector = all chunks
    ▼
-stamp embedding_model + tenant_id               src/pipelines/indexing.py
+stamp embedding_model + tenant_id               xrag/pipelines/indexing.py
    │
    ▼
-texts = [_build_embed_text(c) for c in chunks]  src/pipelines/indexing.py
+texts = [_build_embed_text(c) for c in chunks]  xrag/pipelines/indexing.py
    │  priority: question_kwd → content_with_weight → content
    ▼
-embedding.embed_texts(batch)                    src/core/embedding/openai.py
+embedding.embed_texts(batch)                    xrag/core/embedding/openai.py
    │  batch size = settings.embed_batch_size
    ▼
-vector_store.add_chunks(batch, embeddings)      src/core/vector_store/qdrant.py
+vector_store.add_chunks(batch, embeddings)      xrag/core/vector_store/qdrant.py
    │  batch size = settings.store_batch_size
    │  on first call: _ensure_collection() also builds payload indexes
    ▼
@@ -69,7 +69,7 @@ The three layers compose at this point:
 
 ### 1.1 The selector — `_build_embed_text`
 
-Source: [`src/pipelines/indexing.py:35-51`](../../src/pipelines/indexing.py).
+Source: [`xrag/pipelines/indexing.py:35-51`](../../xrag/pipelines/indexing.py).
 
 Three-tier priority:
 
@@ -101,7 +101,7 @@ matches.
 
 ### 1.2 `table_summary` (Layer 1, Option B for tables — opt-in, NOT default)
 
-Source: [`src/core/enrichment/table_summary.py`](../../src/core/enrichment/table_summary.py).
+Source: [`xrag/core/enrichment/table_summary.py`](../../xrag/core/enrichment/table_summary.py).
 
 > **Status (post-ablation):** `table_summary` is **opt-in**, not in
 > the default `configs/enrichment/all.yml` recipe. The pj-doc
@@ -142,7 +142,7 @@ from the chunker's output — no separate neighbor walk inside
 
 ### 1.3 `table_context` (optional refresher — no longer default)
 
-Source: [`src/core/enrichment/table_context.py`](../../src/core/enrichment/table_context.py).
+Source: [`xrag/core/enrichment/table_context.py`](../../xrag/core/enrichment/table_context.py).
 
 For every `chunk_type=table` chunk, attach sentence-bounded neighbor
 text from sibling chunks (not source elements — chunks). The result
@@ -189,7 +189,7 @@ a cleaner prompt input than the chunker's element-level neighbors.
 
 ### 1.4 `auto_questions` (the Layer-1 swap)
 
-Source: [`src/core/enrichment/auto_questions.py`](../../src/core/enrichment/auto_questions.py).
+Source: [`xrag/core/enrichment/auto_questions.py`](../../xrag/core/enrichment/auto_questions.py).
 
 For every chunk with non-empty content, prompt an OpenAI model
 (default `gpt-4.1-mini`, temperature 0.2) to propose `topn=3` questions
@@ -236,7 +236,7 @@ Every chunk that comes out of `chunk prepare` already carries a rich
 schema (see [`docs/chunk_strategy/section_table.md`](../chunk_strategy/section_table.md) §6
 for the full per-type list). All of these fields **survive into the
 Qdrant payload** because `_build_payload(chunk)` in
-[`qdrant.py:167-169`](../../src/core/vector_store/qdrant.py) is
+[`qdrant.py:167-169`](../../xrag/core/vector_store/qdrant.py) is
 literally:
 
 ```python
@@ -273,7 +273,7 @@ So the chunker is the source of truth for everything it stamps.
 
 ### 2.3 Indexing-stamped fields
 
-Source: [`src/pipelines/indexing.py:97-102`](../../src/pipelines/indexing.py).
+Source: [`xrag/pipelines/indexing.py:97-102`](../../xrag/pipelines/indexing.py).
 
 Stamped on every chunk just before embedding, in this order:
 
@@ -291,7 +291,7 @@ for chunk in chunks_for_vector:
 
 ### 2.4 Qdrant payload indexes
 
-Source: [`src/core/vector_store/qdrant.py:140-189`](../../src/core/vector_store/qdrant.py).
+Source: [`xrag/core/vector_store/qdrant.py:140-189`](../../xrag/core/vector_store/qdrant.py).
 
 Created lazily on first `add_chunks` call (when the collection is also
 created). Idempotent — re-runs no-op if the index already exists.
@@ -345,12 +345,12 @@ filtered.
 
 ### 3.2 `exclude_parents_from_index`
 
-Source: [`src/config/settings.py:107-126`](../../src/config/settings.py).
+Source: [`xrag/config/settings.py:107-126`](../../xrag/config/settings.py).
 
 Single setting (env var `EXCLUDE_PARENTS_FROM_INDEX`) gates whether
 parents enter the vector store. Default `False`.
 
-Implementation: [`src/pipelines/indexing.py:80-89`](../../src/pipelines/indexing.py).
+Implementation: [`xrag/pipelines/indexing.py:80-89`](../../xrag/pipelines/indexing.py).
 
 ```python
 def _is_parent(chunk):
@@ -375,12 +375,12 @@ TL;DR for MVP 3:
 
 ### 3.3 Family dedup at retrieval (Gap 0d, commit `06e1275`)
 
-Source: [`src/core/retrieval/dedup.py`](../../src/core/retrieval/dedup.py),
-called from [`src/pipelines/helpers.py:run_retrieval`](../../src/pipelines/helpers.py).
+Source: [`xrag/core/retrieval/dedup.py`](../../xrag/core/retrieval/dedup.py),
+called from [`xrag/pipelines/helpers.py:run_retrieval`](../../xrag/pipelines/helpers.py).
 
 When `retrieval.options.dedup_family=true`, post-retrieval the helper
 calls `dedup_by_family(candidates, top_k)` which collapses
-parent+child near-duplicates by a stable family key (`_family_key`).
+parent+child near-duplicates by a stable family key (`family_key`).
 Over-fetches by `DEDUP_OVERFETCH=2` so the final top-k still has the
 right size after collapses.
 
@@ -546,11 +546,11 @@ summaries** to match the published Anthropic Contextual Retrieval gain.
 - MVP 3 plan and Gap log: [`docs/sub-plans/indexing-mvp3-plan.md`](../sub-plans/indexing-mvp3-plan.md).
 - Multi-tenant primitives: [`docs/sub-plans/multi-doc-rag-mvp-plan.md`](../sub-plans/multi-doc-rag-mvp-plan.md), Step 1.
 - Code:
-  - [`src/pipelines/indexing.py`](../../src/pipelines/indexing.py)
-  - [`src/core/enrichment/pipeline.py`](../../src/core/enrichment/pipeline.py)
-  - [`src/core/enrichment/table_context.py`](../../src/core/enrichment/table_context.py)
-  - [`src/core/enrichment/auto_keywords.py`](../../src/core/enrichment/auto_keywords.py)
-  - [`src/core/enrichment/auto_questions.py`](../../src/core/enrichment/auto_questions.py)
-  - [`src/core/vector_store/qdrant.py`](../../src/core/vector_store/qdrant.py)
-  - [`src/config/settings.py`](../../src/config/settings.py)
+  - [`xrag/pipelines/indexing.py`](../../xrag/pipelines/indexing.py)
+  - [`xrag/core/enrichment/pipeline.py`](../../xrag/core/enrichment/pipeline.py)
+  - [`xrag/core/enrichment/table_context.py`](../../xrag/core/enrichment/table_context.py)
+  - [`xrag/core/enrichment/auto_keywords.py`](../../xrag/core/enrichment/auto_keywords.py)
+  - [`xrag/core/enrichment/auto_questions.py`](../../xrag/core/enrichment/auto_questions.py)
+  - [`xrag/core/vector_store/qdrant.py`](../../xrag/core/vector_store/qdrant.py)
+  - [`xrag/config/settings.py`](../../xrag/config/settings.py)
 - Benchmark history: [`docs/BENCHMARK.md`](../BENCHMARK.md), per-chunker [`docs/BENCHMARK-chunk.md`](../BENCHMARK-chunk.md).

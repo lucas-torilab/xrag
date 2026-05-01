@@ -49,7 +49,7 @@ Reading `externals/ragflow/rag/svr/task_executor.py` and `rag/nlp/__init__.py`:
 6. Retrieval returns full chunk dict
 7. LLM sees `chunk["content"]`
 
-### Table chunk (reference: `src/core/chunker/section_table.py::_build_table_chunk`)
+### Table chunk (reference: `xrag/core/chunker/section_table.py::_build_table_chunk`)
 1. `content` = `"Section: X\n\nPre-context:\n...\n\nTable:\n<flattened cell text>\n\nPost-context:\n..."`
 2. Side fields: `table_html`, `table_text`, **`table_text_markdown` (computed but never used!)**, `pre_text`, `post_text`
 3. Embedding sees the whole wrapped `content` — Pre-/Post-context adds noise
@@ -78,13 +78,13 @@ Reading `externals/ragflow/rag/svr/task_executor.py` and `rag/nlp/__init__.py`:
 ### Phase 1 — Structural (must-do)
 
 **P1a. Skip parents at indexing time**
-- File: `src/pipelines/indexing.py`
+- File: `xrag/pipelines/indexing.py`
 - Rule: chunk is a parent iff `chunk.get("child_chunk_ids")` is non-empty
 - Add config: `settings.exclude_parents_from_index: bool = True` (opt-out)
 - Log: `"Embedding N/M chunks (skipping K parents)"`
 
 **P1b. Heading prepend for embed text**
-- File: `src/pipelines/indexing.py` — new helper:
+- File: `xrag/pipelines/indexing.py` — new helper:
   ```python
   def _build_embed_text(chunk: dict) -> str:
       # Table chunks: embed clean table_text + heading (no Pre-/Post-wrapper) - P2d
@@ -110,11 +110,11 @@ Reading `externals/ragflow/rag/svr/task_executor.py` and `rag/nlp/__init__.py`:
 **P2a. question_kwd drives embedding** — baked into `_build_embed_text` above.
 
 **P2b. important_kwd boosts BM25**
-- File: `src/core/retrieval/hybrid.py::_ensure_bm25`
+- File: `xrag/core/retrieval/hybrid.py::_ensure_bm25`
 - Change tokenization source to `content + " " + " ".join(chunk.get("important_kwd", []))`
 
 **P2c. LLM sees table markdown, not flattened text** (biggest table win)
-- File: `src/core/generation/openai.py::_chunks_to_documents`
+- File: `xrag/core/generation/openai.py::_chunks_to_documents`
 - When `chunk["chunk_type"] == "table"`:
   - `page_content = chunk.get("table_text_markdown") or chunk.get("content")`
 - Adds aligned column structure to the LLM context for numeric queries.
@@ -124,7 +124,7 @@ Reading `externals/ragflow/rag/svr/task_executor.py` and `rag/nlp/__init__.py`:
 ### Phase 3 — Schema alignment
 
 **P3a. Emit RAGFlow field aliases in chunkers**
-- `src/core/chunker/section_table.py`, `src/core/chunker/section_token.py`
+- `xrag/core/chunker/section_table.py`, `xrag/core/chunker/section_token.py`
 - Add to each emitted chunk:
   ```python
   chunk["docnm_kwd"] = doc_id
@@ -134,7 +134,7 @@ Reading `externals/ragflow/rag/svr/task_executor.py` and `rag/nlp/__init__.py`:
   ```
 
 **P3b. Extend Chroma metadata allowlist**
-- File: `src/core/vector_store/chroma.py::_extract_metadata`
+- File: `xrag/core/vector_store/chroma.py::_extract_metadata`
 - Add to allowlist: `table_html`, `table_text_markdown`, `pre_text`, `post_text`,
   `doc_type_kwd`, `docnm_kwd`. (Keep JSON-serialization for lists.)
 - Qdrant already handles these — Chroma needs explicit allowlisting.
@@ -143,16 +143,16 @@ Reading `externals/ragflow/rag/svr/task_executor.py` and `rag/nlp/__init__.py`:
 
 | Phase | File | Change |
 |---|---|---|
-| P1a | `src/pipelines/indexing.py` | Filter parents before embed |
-| P1a | `src/config/settings.py` | `exclude_parents_from_index: bool = True` |
-| P1b | `src/pipelines/indexing.py` | `_build_embed_text` helper |
+| P1a | `xrag/pipelines/indexing.py` | Filter parents before embed |
+| P1a | `xrag/config/settings.py` | `exclude_parents_from_index: bool = True` |
+| P1b | `xrag/pipelines/indexing.py` | `_build_embed_text` helper |
 | P1c | `configs/rag-ir-mvp2.yml` (new) | Section_table + hybrid k=10 + qdrant |
 | P1c | `scripts/eval/ir_mvp2.sh` (new) | Eval runner |
-| P2b | `src/core/retrieval/hybrid.py` | `_tokenize_for_bm25` appends `important_kwd` |
-| P2c | `src/core/generation/openai.py` | Tables use `table_text_markdown` |
-| P3a | `src/core/chunker/section_table.py` | Emit RAGFlow alias fields |
-| P3a | `src/core/chunker/section_token.py` | Emit RAGFlow alias fields |
-| P3b | `src/core/vector_store/chroma.py` | Extend `_extract_metadata` allowlist |
+| P2b | `xrag/core/retrieval/hybrid.py` | `_tokenize_for_bm25` appends `important_kwd` |
+| P2c | `xrag/core/generation/openai.py` | Tables use `table_text_markdown` |
+| P3a | `xrag/core/chunker/section_table.py` | Emit RAGFlow alias fields |
+| P3a | `xrag/core/chunker/section_token.py` | Emit RAGFlow alias fields |
+| P3b | `xrag/core/vector_store/chroma.py` | Extend `_extract_metadata` allowlist |
 
 Tests:
 - `tests/unit/test_indexing_pipeline.py` — parent exclusion + heading prepend + table embed text + question_kwd preference

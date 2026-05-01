@@ -190,14 +190,14 @@ The current benefit comes from:
 - persisted keyword/question metadata
 - hybrid retrieval preferring `content_with_weight` when present
 
-The preview script uses the same `src/core/enrichment/` pipeline as indexing.
+The preview script uses the same `xrag/core/enrichment/` pipeline as indexing.
 It does not embed text or call the vector store.
 
 ## Related Files
 
-- [`src/core/enrichment/`](/data/lucas/projects/rag/ir_v2/src/core/enrichment)
+- [`xrag/core/enrichment/`](/data/lucas/projects/rag/ir_v2/xrag/core/enrichment)
 - [`scripts/enrichment/preview.py`](/data/lucas/projects/rag/ir_v2/scripts/enrichment/preview.py)
 - [`scripts/enrichment/show_chunks.py`](/data/lucas/projects/rag/ir_v2/scripts/enrichment/show_chunks.py)
-- [`src/pipelines/indexing.py`](/data/lucas/projects/rag/ir_v2/src/pipelines/indexing.py)
+- [`xrag/pipelines/indexing.py`](/data/lucas/projects/rag/ir_v2/xrag/pipelines/indexing.py)
 - [`docs/command.md`](/data/lucas/projects/rag/ir_v2/docs/command.md)
 - [`docs/sub-plans/ragflow-port-plan.md`](/data/lucas/projects/rag/ir_v2/docs/sub-plans/ragflow-port-plan.md)

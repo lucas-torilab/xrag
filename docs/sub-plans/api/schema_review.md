@@ -130,11 +130,11 @@ key (`doc_id`). Pin it.
 ```
 
 But the chunker actually emits more fields — see
-`src/core/chunker/section_table.py:62-91` and the enrichment pass
+`xrag/core/chunker/section_table.py:62-91` and the enrichment pass
 that adds `important_kwd`, `question_kwd`, `summary_kwd`,
-`content_with_weight` (`src/core/enrichment/`), plus
+`content_with_weight` (`xrag/core/enrichment/`), plus
 `embedding_model` and `tenant_id` from
-`src/pipelines/indexing.py:142-147`.
+`xrag/pipelines/indexing.py:142-147`.
 
 **The unspecified question:** which of those flow through to the
 public `metadata` block?
@@ -238,7 +238,7 @@ Whatever ships first wins by default — millisecond OR microsecond.
 Both are valid ISO 8601. But mixing them across endpoints is a
 schema break.
 
-**Recommendation.** One helper in `src/api/datetime_utils.py`:
+**Recommendation.** One helper in `xrag/api/datetime_utils.py`:
 
 ```python
 def utcnow_iso_ms() -> str:
@@ -421,7 +421,7 @@ Two issues:
 
 **Issue 1.** The pipeline emits `ProgressTick` for the indexing
 stage with two sub-labels: `"embedding"` and `"storing"`
-(`src/pipelines/indexing.py:155-196`). Naive math
+(`xrag/pipelines/indexing.py:155-196`). Naive math
 `progress_pct = 70 + completed * 30 / total` resets back to 70 when
 the second sub-stage starts. The bar **goes backwards** in the UI.
 
@@ -569,7 +569,7 @@ Add `embedding_model` to the retrieval response:
 
 Reasons:
 - The vector store stamps every chunk with `embedding_model`
-  (`src/pipelines/indexing.py:142-147`). The retriever just queried
+  (`xrag/pipelines/indexing.py:142-147`). The retriever just queried
   one — surface it. Catches "I changed the embedding model and
   forgot to reindex" the day it happens.
 - Phase 2 multi-tenant case: different tenants on different models.

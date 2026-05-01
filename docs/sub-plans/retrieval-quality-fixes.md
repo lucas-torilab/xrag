@@ -25,7 +25,7 @@ to a harder testset.
 
 ### I1 — Parent/child duplication wastes ~30–40% of top-k
 
-`exclude_parents_from_index` defaults to `False` (`src/config/settings.py:107`)
+`exclude_parents_from_index` defaults to `False` (`xrag/config/settings.py:107`)
 and no `rag-ir-*.yml` overrides it. Every `section` chunk gets indexed
 alongside its `text`/`table` children, so top-10 reliably contains
 duplicate pairs:
@@ -112,7 +112,7 @@ the 100-Q testset.
   wire it through an eval-level override. (Today the only way to flip
   it is via env var — that's fine for A/B but not for config
   provenance.) Alternatively update the default in
-  `src/config/settings.py:107` once the A/B validates.
+  `xrag/config/settings.py:107` once the A/B validates.
 - **Expected effect.** Frees ~30–40% of top-k slots for novel content.
   On the two sampled queries that means 3–4 new distinct sections land
   in top-10 instead of duplicates.
@@ -124,7 +124,7 @@ the 100-Q testset.
 
 ### F2 — Fix the `section_table` chunker heading-detection bug
 
-- **Touch points.** `src/core/chunker/section_table.py` — the heading
+- **Touch points.** `xrag/core/chunker/section_table.py` — the heading
   assignment pass that populates `heading_path`.
 - **Bug.** The italicised/styled caption `(Stated in U.S. Dollars
   ("US$"))` is being treated as a heading. The balance sheet and income
@@ -148,7 +148,7 @@ the 100-Q testset.
 
 ### F3 — Fix section-body self-duplication in `section_table` chunker
 
-- **Touch points.** `src/core/chunker/section_table.py` — the
+- **Touch points.** `xrag/core/chunker/section_table.py` — the
   section-body assembly that concatenates children's content.
 - **Bug.** Some paragraphs are emitted twice in the section body. Chunks
   107 and 86 are confirmed; likely affects every multi-paragraph
@@ -165,7 +165,7 @@ the 100-Q testset.
 
 ### F4 — Split long financial tables into row-group sub-chunks
 
-- **Touch points.** `src/core/chunker/section_table.py` — table-chunk
+- **Touch points.** `xrag/core/chunker/section_table.py` — table-chunk
   emitter.
 - **Change.** When a table has ≥ N rows (start with N=15) and has a
   clear category grouping (subtotal rows or blank-row separators, like
@@ -185,8 +185,8 @@ the 100-Q testset.
 
 ### F5 — Post-retrieval dedup by `parent_chunk_id` / `child_chunk_ids`
 
-- **Touch points.** `src/core/retrieval/hybrid.py` (or a new
-  post-processing layer in `src/pipelines/helpers.py`).
+- **Touch points.** `xrag/core/retrieval/hybrid.py` (or a new
+  post-processing layer in `xrag/pipelines/helpers.py`).
 - **Change.** After RRF, walk top-(top_k × 2) and drop a chunk if its
   `parent_chunk_id` or any of its `child_chunk_ids` already appeared at
   a higher rank. Truncate back to `top_k`.

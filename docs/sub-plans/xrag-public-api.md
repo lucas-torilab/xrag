@@ -15,7 +15,7 @@
 4. **Resource-namespaced operations** — `client.documents.*`, `client.retrievals.*`, `client.rag.*` mirror the wire API and match Stripe/OpenAI SDK ergonomics.
 5. **Composable, not all-or-nothing.** Retrieve-only consumers (callers who own their own LLM stack) configure `Xrag` without `generation=` and use `documents.* + retrievals.*` only. Enrichment is similarly opt-out. xrag's value-add is *retrieval quality*; generation is a convenience layer on top.
 6. **Stable contract** — only what's exported in `xrag/__init__.py` is SemVer-bound. Everything under `xrag.core.*` is internal.
-7. **Existing functional API stays** — `run_ingest_pipeline` / `run_rag_query` remain importable as power-user escape hatches; the high-level client is built on them.
+7. **Existing functional API stays** — `run_ingest_pipeline` / `run_rag` remain importable as power-user escape hatches; the high-level client is built on them.
 
 ## 2. Non-goals
 
@@ -40,7 +40,7 @@ Concrete patterns observed in current docs (April 2026), via Context7. Survey is
 
 ### Patterns worth stealing
 
-1. **A 5-liner default path.** All five frameworks have one. xrag's current `run_rag_query(query, config: AppConfig)` requires building an `AppConfig` — too verbose.
+1. **A 5-liner default path.** All five frameworks have one. xrag's current `run_rag(query, config: AppConfig)` requires building an `AppConfig` — too verbose.
 2. **String-prefix model IDs.** Pydantic AI's `'openai:gpt-5.2'` lets users skip importing provider classes for the common case. Apply to xrag's embedding/generation/reranker config.
 3. **Resource-namespaced methods.** Stripe / OpenAI SDK style (`client.files.create(...)`, `client.embeddings.create(...)`). Cleaner than a flat method list when the surface grows past ~6 verbs.
 4. **Triple of run / run_sync / run_stream.** Separate methods, not flags. Streaming returns a different result type with extra controls — not just an iterator.
@@ -61,7 +61,7 @@ Concrete patterns observed in current docs (April 2026), via Context7. Survey is
 
 1. **Async is primary.** llm-agent is FastAPI. Sync surface is a wrapper, not the default.
 2. **Pydantic v2 everywhere.** All config, request, and response objects are `BaseModel` subclasses with `model_config = ConfigDict(extra="forbid")`.
-3. **Two layers of escape hatch.** High-level `Xrag` for ergonomics; functional `run_ingest_pipeline` / `run_rag_query` for power. Both are SemVer-bound; pick the one that fits.
+3. **Two layers of escape hatch.** High-level `Xrag` for ergonomics; functional `run_ingest_pipeline` / `run_rag` for power. Both are SemVer-bound; pick the one that fits.
 4. **Tenant + collection are first-class.** Every retrieval and ingest operation requires both. The client supports binding a tenant once via `client.for_tenant(...)`.
 5. **String-prefix provider IDs** for the simple cases (`"openai:text-embedding-3-small"`), full `ProviderConfig` objects for power users.
 6. **`__all__` is the contract.** Anything not in `__all__` may move.
@@ -92,7 +92,7 @@ Concrete patterns observed in current docs (April 2026), via Context7. Survey is
                       ┌────────────────▼────────────────────────┐
                       │  Functional API (existing, unchanged)   │
                       │   run_ingest_pipeline(req)              │
-                      │   run_rag_query(query, config)          │
+                      │   run_rag(query, config)          │
                       └────────────────┬────────────────────────┘
                                        │ uses
                       ┌────────────────▼────────────────────────┐
@@ -707,8 +707,6 @@ print(client.rag.ask(query="...", collection="ir_docs", tenant_id="dev").answer)
 
 ### 5.10 Functional API
 
-> Renamed from `run_ingest_pipeline` / `run_rag_query` to `run_ingest` / `run_rag` in v0.1.0 — drops the redundant suffixes and matches the convention in OpenAI Agents SDK / Pydantic AI (`run`).
-
 ```python
 from xrag import run_ingest, run_rag, IngestRequest, AppConfig
 
@@ -772,7 +770,7 @@ from xrag.models.ingest import (
 
 # Functional API
 from xrag.pipelines.ingest import run_ingest
-from xrag.pipelines.rag_query import run_rag
+from xrag.pipelines.rag import run_rag
 
 # Errors
 from xrag.errors import (
@@ -922,15 +920,15 @@ No deprecation. Both APIs are public and supported.
 
 **Before (today's xrag):**
 ```python
-from src.config.loader import load_config_yaml
-from src.config.models import AppConfig
-from src.pipelines.ingest import run_ingest_pipeline
-from src.pipelines.rag_query import run_rag_query
-from src.models.ingest import IngestRequest
+from xrag.config.loader import load_config_yaml
+from xrag.config.models import AppConfig
+from xrag.pipelines.ingest import run_ingest_pipeline
+from xrag.pipelines.rag import run_rag
+from xrag.models.ingest import IngestRequest
 
 cfg = load_config_yaml("configs/rag-ir-mvp3-all-docs.yml")
 ingest_result = run_ingest_pipeline(IngestRequest(config=cfg, output_dir=Path("./data")))
-query_result = run_rag_query("What's the revenue?", cfg)
+query_result = run_rag("What's the revenue?", cfg)
 ```
 
 **After (high-level, full RAG):**
@@ -999,7 +997,7 @@ The high-level client is **not** a Phase-0 deliverable. Phase 0 (the library sha
 
 | Version | Surface |
 |---|---|
-| **v0.1.0** | Functional API (`run_ingest_pipeline`, `run_rag_query`), Pydantic models, configs, loaders. Already exists; just renamed and exported cleanly. |
+| **v0.1.0** | Functional API (`run_ingest_pipeline`, `run_rag`), Pydantic models, configs, loaders. Already exists; just renamed and exported cleanly. |
 | **v0.2.0** | `Xrag` async client + `DocumentsResource` + `RetrievalsResource` + `RagResource`. Tenant binding via `for_tenant`. Error hierarchy. |
 | **v0.3.0** | `XragSync` mirror. |
 | **v0.4.0** | Per-call `config_overrides`, batch ingest, persistent ingest registry contract. |
@@ -1018,7 +1016,7 @@ llm-agent's wire endpoints (`POST /api/v1/rag/documents`, `POST /api/v1/rag/ask`
 - **Tenant default (resolved 2026-04-27):** **`tenant_id: str = "default"`** on every per-call method (and stored on `XragTenant` from `for_tenant()`). Single-tenant prototypes get the 5-liner without thinking about tenancy; multi-tenant servers pass it explicitly. xrag's retrieval still filters on `tenant_id` even when it's the literal `"default"` — no special-case path.
 - **Provider-string registry (resolved 2026-04-27):** **Closed set in v0.2.** Recognized prefixes: `openai:` (embedding, generation), `cohere:` (reranker), `langsmith:` (tracing). Unknown prefixes raise `XragValidationError("unknown_provider")` at construction time. User-extensible registry deferred — revisit when third-party demand surfaces.
 - **Reranker default (resolved 2026-04-27):** **`rerank=None` per-call ⇒ OFF**, even when the client was constructed with a reranker. mvp3 eval evidence: rerank costs 6.6× retrieval p95 for ~0 quality gain (`docs/BENCHMARK.md` row 02). Documented prominently in §5.6. Override at construction via `retrieval_defaults=RetrievalConfig(rerank=True)`.
-- **Functional API names (resolved 2026-04-27):** **Renamed `run_ingest_pipeline` → `run_ingest` and `run_rag_query` → `run_rag`.** Drops the redundant suffixes; matches OpenAI Agents SDK / Pydantic AI convention. v0.1.0 ships the new names; no aliases for the old ones (since v0.1.0 is the first xrag release — internal names changing is in scope).
+- **Functional API names (resolved 2026-04-27):** **`run_ingest` / `run_rag`.** Matches OpenAI Agents SDK / Pydantic AI convention; no `_pipeline` / `_query` suffixes.
 - **`Xrag.from_app_config(cfg)` (resolved 2026-04-27):** **Keep** as a documented constructor (§5.10). For callers who already build `AppConfig` from YAML and want the high-level surface anyway.
 - **License (resolved 2026-04-27):** **MIT.** Standard SPDX `MIT` in `pyproject.toml`. `LICENSE` file at repo root with the full text.
 - **Repo name (resolved 2026-04-27):** **Rename `henryle97/fin-rag` → `henryle97/xrag`** before tagging v0.1.0. Set up GitHub redirect from old name (automatic for GitHub) so existing checkouts still pull.

@@ -17,10 +17,10 @@
 The service is a thin FastAPI app that wraps two existing library
 entry points:
 
-- `run_ingest_pipeline` (`src/pipelines/ingest.py:45`) — parser →
+- `run_ingest_pipeline` (`xrag/pipelines/ingest.py:45`) — parser →
   preprocess → chunk → index. Sync. Emits `IngestEvent` callbacks.
-- `run_retrieval` (`src/pipelines/helpers.py:122-160`) and
-  `run_rag_query` (`src/pipelines/rag_query.py:38`) — retrieve and
+- `run_retrieval` (`xrag/pipelines/helpers.py:122-160`) and
+  `run_rag` (`xrag/pipelines/rag.py:38`) — retrieve and
   optionally generate.
 
 Phase 1 keeps everything in one process and uses
@@ -40,7 +40,7 @@ ships first and is what the master plan's implementation steps build.
 │        │                                                           │
 │        ▼                                                           │
 │  ┌──────────────────────── uvicorn / FastAPI ─────────────────┐    │
-│  │ src/api/main.py                                             │    │
+│  │ xrag/api/main.py                                             │    │
 │  │  ├─ middleware: request_id, logging, error envelope         │    │
 │  │  ├─ lifespan: load AppConfig, init DB, build               │    │
 │  │  │           RetrievalService (lazy)                        │    │
@@ -76,7 +76,7 @@ only.
 ## 3. Module layout
 
 ```
-src/api/
+xrag/api/
   __init__.py
   main.py                # app factory, lifespan, middleware wiring
   config.py              # ApiSettings + load_base_app_config()
@@ -152,7 +152,7 @@ cfg.pipeline.doc_ids = req.filter_document_ids or []
 The retrieval clone is cheap (Pydantic deep-copy), and we **must**
 clone — `_apply_pipeline_filter` mutates
 `retrieval_config.options["filter"]` in place
-(`src/pipelines/rag_query.py:31-35`), so passing the global config
+(`xrag/pipelines/rag.py:31-35`), so passing the global config
 by reference would leak per-request filters across requests.
 
 > **Why not expose every config field on the API?** The API is not
@@ -168,7 +168,7 @@ Phase 1 uses one Qdrant collection across all tenants and relies on
 the `tenant_id` payload filter for isolation — this is what the
 existing `_apply_pipeline_filter` already does, and Qdrant's
 multi-tenant index optimisation (`is_tenant=True` on the payload index,
-`src/core/vector_store/qdrant.py:188-208`) makes it fast.
+`xrag/core/vector_store/qdrant.py:188-208`) makes it fast.
 
 Phase 2 may switch to one collection per tenant (`collection_for`
 returns `rag_<tenant_hash16>`) when a tenant exceeds ~10M chunks; the
@@ -240,7 +240,7 @@ is committed; no I/O on the hot path waits for the pipeline.
 
 ### 5.3 Filter translation
 
-`src/api/filters.py` walks the Mongo-style filter object and emits a
+`xrag/api/filters.py` walks the Mongo-style filter object and emits a
 Qdrant `Filter` object plus a residual SQL `WHERE` fragment for
 columns that do not exist on chunk payloads (e.g. `created_at` for
 list-documents). The translator is dual-use because the same operators
@@ -308,7 +308,7 @@ class RetrievalService:
 
 Built once, on first hit, behind a `threading.Lock` (the
 `HybridRetriever` already does the same thing for its BM25 corpus —
-see `src/core/retrieval/hybrid.py:116-133`). Reasons for laziness:
+see `xrag/core/retrieval/hybrid.py:116-133`). Reasons for laziness:
 
 - `HybridRetriever.warmup()` reads every chunk from Qdrant to build
   BM25; we want to charge that to the first retrieval, not to startup
@@ -321,7 +321,7 @@ see `src/core/retrieval/hybrid.py:116-133`). Reasons for laziness:
 
 `GET /v1/documents/{id}/chunks` requires a **filtered + paginated**
 read of the vector store; `BaseVectorStore.get_all()`
-(`src/core/vector_store/base.py:48-58`) walks the entire collection
+(`xrag/core/vector_store/base.py:48-58`) walks the entire collection
 and is unsuitable. We add:
 
 ```python
@@ -492,16 +492,16 @@ What changes from Phase 1:
 | Process count | 1 | API pods + worker pods, scaled independently |
 | Job queue | `fastapi.BackgroundTasks` | Arq + Redis (master plan P2-1) |
 | Registry | SQLite WAL on local disk | Postgres (P2-2) |
-| Uploads | Local disk under `data/api/uploads/` | Object storage via `src/core/artifact_store/s3.py` (P2-3) |
+| Uploads | Local disk under `data/api/uploads/` | Object storage via `xrag/core/artifact_store/s3.py` (P2-3) |
 | Auth | `X-Tenant-ID` header (trusted) | `Authorization: Bearer` → `tenants` table (P2-4) |
 | Idempotency | None | `Idempotency-Key` cache + content-hash dedup (P2-5) |
 | Rate limiting | None | `slowapi` on Redis (P2-6) |
 | Observability | stdout logs | structured logs + Prometheus + OTEL (P2-7) |
 | Health probes | None | `/healthz` + `/readyz` (P2-8) |
 
-Module changes are local: `src/api/services/ingest.py` swaps
-`BackgroundTasks` for an Arq enqueue; `src/api/registry.py` swaps the
-`sqlite3` driver for `asyncpg`; `src/api/storage.py` switches the
+Module changes are local: `xrag/api/services/ingest.py` swaps
+`BackgroundTasks` for an Arq enqueue; `xrag/api/registry.py` swaps the
+`sqlite3` driver for `asyncpg`; `xrag/api/storage.py` switches the
 `stage_upload` implementation to write to S3 via the existing
 `artifact_store` interface. Routes and DTOs do **not** change. A
 single feature flag (`RAG_API_PHASE`, default `1`) in `ApiSettings`
@@ -553,7 +553,7 @@ the cutover.
 - stdout JSON via Python `logging` (no `structlog` yet — keep deps
   thin). Each log record carries `request_id`, `tenant_id`,
   `document_id` where applicable.
-- The pipeline's existing tracer (`src/core/tracing/`) continues to
+- The pipeline's existing tracer (`xrag/core/tracing/`) continues to
   emit LangSmith spans for retrieve/rerank/generate. We extend it
   with a single FastAPI middleware that injects `request_id` into the
   context so spans link to log records.

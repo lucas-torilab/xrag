@@ -157,3 +157,108 @@ artifact_store:
 
     with pytest.raises(FileNotFoundError, match="source file not found"):
         validate_config(config, command="parser")
+
+
+# --- P0 #3: registry-based validators for query/eval ---
+
+
+def _build_rag_config_yaml(tmp_path: Path, *, omit: str | None = None) -> Path:
+    """Write a minimal RAG-shaped YAML config; optionally omit one section."""
+    sections = {
+        "embedding": "embedding:\n  provider: openai\n  options: {}",
+        "vector_store": "vector_store:\n  provider: chroma\n  options: {}",
+        "retrieval": "retrieval:\n  provider: simple\n  options:\n    top_k: 3",
+        "generation": "generation:\n  provider: openai\n  options: {}",
+    }
+    if omit is not None:
+        sections.pop(omit)
+
+    base = """
+pipeline:
+  name: test
+  mode: full
+  artifact_dir: data/artifacts
+sources:
+  - path: dummy.pdf
+    doc_id: test
+parser:
+  provider: unstructured
+  options: {}
+""".strip()
+    body = base + "\n" + "\n".join(sections.values()) + "\n"
+    path = tmp_path / "rag.yml"
+    path.write_text(body)
+    return path
+
+
+def test_validate_config_query_requires_embedding(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``validate_config(config, "query")`` rejects a config missing embedding."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    config_path = _build_rag_config_yaml(tmp_path, omit="embedding")
+    config = load_config(config_path)
+    with pytest.raises(ValueError, match="embedding"):
+        validate_config(config, command="query")
+
+
+def test_validate_config_query_requires_vector_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``validate_config(config, "query")`` rejects a config missing vector_store."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    config_path = _build_rag_config_yaml(tmp_path, omit="vector_store")
+    config = load_config(config_path)
+    with pytest.raises(ValueError, match="vector_store"):
+        validate_config(config, command="query")
+
+
+def test_validate_config_query_requires_retrieval(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``validate_config(config, "query")`` rejects a config missing retrieval."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    config_path = _build_rag_config_yaml(tmp_path, omit="retrieval")
+    config = load_config(config_path)
+    with pytest.raises(ValueError, match="retrieval"):
+        validate_config(config, command="query")
+
+
+def test_validate_config_query_requires_generation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``validate_config(config, "query")`` rejects a config missing generation."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    config_path = _build_rag_config_yaml(tmp_path, omit="generation")
+    config = load_config(config_path)
+    with pytest.raises(ValueError, match="generation"):
+        validate_config(config, command="query")
+
+
+def test_validate_config_eval_uses_same_rag_validator(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``eval`` validates against the same RAG schema as ``query``."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    config_path = _build_rag_config_yaml(tmp_path, omit="vector_store")
+    config = load_config(config_path)
+    with pytest.raises(ValueError, match="vector_store"):
+        validate_config(config, command="eval")
+
+
+def test_validate_config_query_accepts_complete_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A fully populated RAG config passes ``query`` validation."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    config_path = _build_rag_config_yaml(tmp_path)
+    config = load_config(config_path)
+    validate_config(config, command="query")
+
+
+def test_validate_config_unknown_command_is_tolerated(tmp_path: Path) -> None:
+    """Commands without a registered validator are no-ops, not errors."""
+    config_path = _build_rag_config_yaml(tmp_path)
+    config = load_config(config_path)
+    # No raise — gives us room to wire validators command-by-command.
+    validate_config(config, command="not-yet-wired")

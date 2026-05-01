@@ -19,16 +19,9 @@ from langsmith import traceable
 from tools.eval_dataset.base import EvalQuestion
 from tools.eval_dataset.factory import build_eval_dataset
 from tools.evaluation.factory import build_evaluator
-from xrag.config.models import AppConfig, ProviderConfig, RetrievalConfig
-from xrag.core.embedding.factory import build_embedding
-from xrag.core.generation.factory import build_generator
-from xrag.core.reranker.factory import build_reranker
-from xrag.core.retrieval.factory import build_retriever
-from xrag.core.tracing.factory import build_tracer
-from xrag.core.vector_store.factory import build_vector_store
+from xrag.config.models import AppConfig, ProviderConfig
 from xrag.models.result import EvalRunResult
-from xrag.pipelines.helpers import count_context_chars, run_retrieval
-from xrag.pipelines.rag_query import _apply_pipeline_filter
+from xrag.pipelines.rag import _run_eval_question, build_rag_stack
 
 logger = logging.getLogger(__name__)
 
@@ -78,19 +71,6 @@ def run_eval_pipeline(
     if filter_doc:
         _log(f"Filter:    {filter_doc}")
 
-    if config.embedding is None:
-        raise ValueError(
-            "config.embedding is required: must match the model used at index time. "
-            "Silently defaulting would risk drifting against the indexed vectors."
-        )
-    embedding_config = config.embedding
-    vs_config = config.vector_store or ProviderConfig(provider="chroma", options={})
-    retrieval_config = config.retrieval or RetrievalConfig(provider="simple", options={"top_k": 5})
-    generation_config = config.generation or ProviderConfig(
-        provider="openai", options={"model": "gpt-4.1-nano"}
-    )
-    _apply_pipeline_filter(retrieval_config, config)
-
     # Recall@k cutoffs to compute. Default = [10] (the canonical KPI).
     # Add more (e.g. [10, 20]) via evaluation_options.recall_ks to expose
     # reranker headroom or debug specific configs.
@@ -100,6 +80,26 @@ def run_eval_pipeline(
         raise ValueError(
             f"evaluation_options.recall_ks must be a list of positive ints, got {recall_ks!r}"
         )
+
+    resolved_dir = output_dir or _auto_experiment_dir(config_name)
+    resolved_dir.mkdir(parents=True, exist_ok=True)
+
+    # Default LangSmith session to the experiment dir when config does not
+    # pin one, so each eval run appears as its own group in the UI. Done
+    # before build_rag_stack() so the tracer it constructs picks the
+    # session up.
+    if (
+        config.tracing
+        and config.tracing.provider == "langsmith"
+        and not (config.tracing.options or {}).get("session")
+    ):
+        os.environ["LANGSMITH_SESSION"] = resolved_dir.name
+
+    # Single source of truth for stack building, validation, and the
+    # tenant_id/doc_ids filter merge.
+    stack = build_rag_stack(config)
+    retrieval_config = stack.retrieval_config
+    generation_config = stack.generation_config
 
     top_k = retrieval_config.options.get("top_k", "?")
     retrieval_line = f"Retrieval: {retrieval_config.provider} (top_k={top_k})"
@@ -114,38 +114,18 @@ def run_eval_pipeline(
         retrieval_line += f" → rerank: {retrieval_config.reranker.provider} (disabled)"
     _log(retrieval_line)
     _log(f"Generator: {generation_config.options.get('model', '?')}")
-
-    resolved_dir = output_dir or _auto_experiment_dir(config_name)
-    resolved_dir.mkdir(parents=True, exist_ok=True)
     _log(f"Output:    {resolved_dir}")
     _log("")
 
-    # Default LangSmith session to the experiment dir when config does not
-    # pin one, so each eval run appears as its own group in the UI.
-    if (
-        config.tracing
-        and config.tracing.provider == "langsmith"
-        and not (config.tracing.options or {}).get("session")
-    ):
-        os.environ["LANGSMITH_SESSION"] = resolved_dir.name
-
-    tracer = build_tracer(config.tracing)
-    tracer.setup()
     eval_tags = [resolved_dir.name, eval_dataset_config.provider]
     if config_name:
         eval_tags.append(config_name)
 
-    embedding = build_embedding(embedding_config)
-    vector_store = build_vector_store(vs_config)
-    retriever = build_retriever(retrieval_config, embedding, vector_store)
-    reranker = build_reranker(rr_effective) if rr_effective else None
-    generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
-
     # Warm up retriever state that would otherwise race on first-query init
     # (e.g. BM25 corpus build in the hybrid retriever).
-    if hasattr(retriever, "warmup"):
+    if hasattr(stack.retriever, "warmup"):
         t_warm = time.time()
-        retriever.warmup()
+        stack.retriever.warmup()
         _log(f"Retriever warmup: {time.time() - t_warm:.1f}s")
 
     _log(f"=== Retrieve + Generate (workers={max_workers}) ===")
@@ -157,61 +137,21 @@ def run_eval_pipeline(
 
     @traceable(name="rag_eval_question", run_type="chain")
     def _traced_process(question: EvalQuestion) -> dict[str, Any]:
-        t_e2e = time.time()
-
-        t0 = time.time()
-        retrieved = run_retrieval(retriever, reranker, question.question, retrieval_config)
-        t_retrieval = time.time() - t0
-
-        t0 = time.time()
-        gen_result = generator.generate(question.question, retrieved, generation_config.options)
-        t_generation = time.time() - t0
-
-        t_e2e_total = time.time() - t_e2e
-
-        contexts = [chunk.get("content", "") for chunk in retrieved]
-        retrieved_ids = gen_result.get("context_chunk_ids", [])
-        retrieved_family_ids = [_family_key(chunk) for chunk in retrieved]
-        # Per-position list of source-element-ID lists. Enables
-        # chunker-agnostic retrieval metrics — `section_table`,
-        # `section_token`, and `title_hierarchy` produce different
-        # chunk_ids for the same source content, so chunk-id-keyed
-        # hit/recall is unfair across chunkers. Element IDs come from
-        # the parser and are stable across chunkers.
-        retrieved_source_element_ids = [
-            list(chunk.get("source_element_ids") or []) for chunk in retrieved
-        ]
-
-        ctx_chars_total, ctx_chars_mean = count_context_chars(retrieved)
-
-        record: dict[str, Any] = {
-            "query": question.question,
-            "answer": gen_result["answer"],
-            "contexts": contexts,
-            "ground_truth": question.ground_truth,
-            "retrieved_chunk_ids": retrieved_ids,
-            "retrieved_family_ids": retrieved_family_ids,
-            "question_id": question.question_id,
-            "doc_id": question.doc_id,
-            "evidence_chunk_ids": question.evidence_chunk_ids,
-            "answer_type": question.answer_type,
-            "latency": {
-                "retrieval_ms": round(t_retrieval * 1000, 1),
-                "generation_ms": round(t_generation * 1000, 1),
-                "e2e_ms": round(t_e2e_total * 1000, 1),
-            },
-            "context": {
-                "chars_total": ctx_chars_total,
-                "chars_mean": ctx_chars_mean,
-                "chunks_retrieved": len(retrieved),
-            },
-        }
+        record = _run_eval_question(question, stack)
+        if "error" in record:
+            record["deterministic"] = {}
+            return record
+        # Eval-specific enrichment: ground_truth and deterministic metrics.
+        # The shared helper deliberately stops at retrieve+generate so the
+        # SDK and library can use the same shape without dragging eval
+        # concerns into xrag/pipelines/.
+        record["ground_truth"] = question.ground_truth
         record["deterministic"] = _compute_deterministic_metrics(
             question,
-            gen_result["answer"],
-            retrieved_ids,
-            retrieved_family_ids,
-            retrieved_source_element_ids,
+            record["answer"],
+            record["retrieved_chunk_ids"],
+            record["retrieved_family_ids"],
+            record["retrieved_source_element_ids"],
             recall_ks=recall_ks,
         )
         return record
@@ -230,6 +170,17 @@ def run_eval_pipeline(
                 },
             },
         )
+
+        if "error" in record:
+            lat = record.get("latency", {})
+            with log_lock:
+                completed[0] += 1
+                _log(
+                    f"  [{completed[0]:3d}/{len(questions)}] FAIL  "
+                    f"e2e={lat.get('e2e_ms', 0):6.0f}ms  "
+                    f"{record['error']['type']}: {q.question[:50]}"
+                )
+            return idx, record
 
         ret_hit = record["deterministic"].get("retrieval_hit")
         hit_tag = "HIT " if ret_hit == 1.0 else ("MISS" if ret_hit == 0.0 else "    ")
@@ -260,6 +211,13 @@ def run_eval_pipeline(
     eval_records: list[dict[str, Any]] = [results_by_idx[i] for i in range(len(questions))]
     _log(f"Retrieve+Generate phase: {time.time() - t_phase:.1f}s")
 
+    n_failed = sum(1 for r in eval_records if "error" in r)
+    if n_failed:
+        _log(
+            f"WARNING: {n_failed}/{len(eval_records)} questions failed "
+            f"(see per_question.jsonl for error.type/error.message)"
+        )
+
     timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     config_snapshot = _build_config_snapshot(config, eval_dataset_config)
 
@@ -281,16 +239,20 @@ def run_eval_pipeline(
 
     if full_eval:
         _log("=== RAGAS Scoring ===")
+        # RAGAS judges expect answer/contexts/ground_truth fields. Error
+        # records have none, so they're filtered out of judge inputs (the
+        # row remains in per_question.jsonl with its error block).
+        ragas_records = [r for r in eval_records if "error" not in r]
         metric_names = evaluation_options.get("metrics") or ["faithfulness", "answer_relevancy"]
         # Expected LLM-call count so progress can be reasoned about.
         # Each metric typically issues ~1 judge call per sample; `answer_relevancy`
         # asks the LLM for N (default 3) generations per sample. `context_precision`
         # scales with retrieved contexts (top_k per sample).
-        expected_calls = len(eval_records) * len(metric_names)
+        expected_calls = len(ragas_records) * len(metric_names)
         _log(
             f"Evaluator: {evaluation_config.provider} "
             f"(metrics={metric_names}, "
-            f"samples={len(eval_records)}, "
+            f"samples={len(ragas_records)}, "
             f"≈{expected_calls} judge jobs, "
             f"workers={evaluation_options.get('max_workers', 32)}, "
             f"judge={evaluation_options.get('judge_model', 'gpt-4o-mini')})"
@@ -298,12 +260,15 @@ def run_eval_pipeline(
         _log("  (RAGAS tqdm bar follows — one bar per metric)")
         t_ragas = time.time()
         evaluator = build_evaluator(evaluation_config)
-        eval_output = evaluator.evaluate(eval_records, evaluation_options)
+        eval_output = evaluator.evaluate(ragas_records, evaluation_options)
         ragas_elapsed = time.time() - t_ragas
-        _log(
-            f"RAGAS completed in {ragas_elapsed:.1f}s "
-            f"({ragas_elapsed / len(eval_records):.2f}s/sample)"
-        )
+        if ragas_records:
+            _log(
+                f"RAGAS completed in {ragas_elapsed:.1f}s "
+                f"({ragas_elapsed / len(ragas_records):.2f}s/sample)"
+            )
+        else:
+            _log(f"RAGAS completed in {ragas_elapsed:.1f}s (no successful records to score)")
     else:
         _log(
             "=== RAGAS Scoring SKIPPED (deterministic-only; rerun with --full-eval to include) ==="
@@ -333,7 +298,7 @@ def run_eval_pipeline(
         )
     )
 
-    tracer.shutdown()
+    stack.tracer.shutdown()
 
     experiment_log_path = _append_experiment(
         run_dir=resolved_dir,
@@ -606,19 +571,6 @@ def _append_experiment(
     return str(experiments_log)
 
 
-def _family_key(chunk: dict[str, Any]) -> str:
-    """Group key that unifies a parent with its children for redundancy accounting.
-
-    Children map to their parent's chunk_id; standalone/parent chunks map to
-    their own chunk_id. Two retrieved chunks with the same family key are
-    redundant for top-k budget purposes.
-    """
-    parent_id = chunk.get("parent_chunk_id")
-    if parent_id:
-        return str(parent_id)
-    return str(chunk.get("chunk_id", ""))
-
-
 def _compute_deterministic_metrics(
     question: EvalQuestion,
     generated_answer: str,
@@ -634,7 +586,8 @@ def _compute_deterministic_metrics(
         generated_answer: The RAG-generated answer.
         retrieved_chunk_ids: Chunk IDs retrieved for this question.
         retrieved_family_ids: Per-position family group keys (from
-            ``_family_key``). Enables top-k redundancy accounting.
+            ``xrag.pipelines.helpers.family_key``). Enables top-k
+            redundancy accounting.
         retrieved_source_element_ids: Per-position list of source
             element IDs carried on each retrieved chunk. Enables
             chunker-agnostic ``element_*`` metrics keyed on the parser's

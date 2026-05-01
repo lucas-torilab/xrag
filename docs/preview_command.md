@@ -196,7 +196,7 @@ When you add a new pipeline stage that produces an inspectable artifact,
 follow the existing pattern:
 
 1. **Module placement.** Put the renderer in
-   `src/core/<subsystem>/{review,preview}.py`, mirroring the chunker
+   `xrag/core/<subsystem>/{review,preview}.py`, mirroring the chunker
    and eval examples. One pure function: `generate_X_html(payload) -> str`.
    For self-contained HTML, embed JSON inline:
 
@@ -206,7 +206,7 @@ follow the existing pattern:
    ```
 
 2. **CLI command.** Register under the right subcommand group in
-   `src/cli.py` (e.g. `@chunk_app.command("review")`). Default the
+   `xrag/cli.py` (e.g. `@chunk_app.command("review")`). Default the
    output path to a sibling of the input so users don't need a flag.
 
 3. **Lint exception.** Long CSS / JSX template strings can't be wrapped

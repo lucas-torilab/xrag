@@ -86,7 +86,7 @@ except ImportError:
 # (e.g. ``unstructured`` for parser_preprocess). Resolved on first access.
 _LAZY_ATTRS: dict[str, tuple[str, str]] = {
     "run_ingest": ("xrag.pipelines.ingest", "run_ingest"),
-    "run_rag": ("xrag.pipelines.rag_query", "run_rag"),
+    "run_rag": ("xrag.pipelines.rag", "run_rag"),
 }
 
 

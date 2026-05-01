@@ -122,7 +122,7 @@ The command prints JSON:
 
 Code lives in:
 
-- [`src/pipelines/rag_baseline.py`](/data/lucas/projects/rag/ir_v2/src/pipelines/rag_baseline.py)
+- [`xrag/pipelines/rag_baseline.py`](/data/lucas/projects/rag/ir_v2/xrag/pipelines/rag_baseline.py)
 
 It uses:
 

@@ -77,7 +77,7 @@ This note defines the main terms used in this repo so naming stays consistent.
 
 ## Naming Rules
 
-- Use `parser` for the concrete document-reading subsystem under `src/core/parser/`.
+- Use `parser` for the concrete document-reading subsystem under `xrag/core/parser/`.
 - Use `ingest` only as a broad concept if needed in docs, not as the main subsystem name.
 - In this repo, `parser` is narrower and more precise than `ingest`.
 - Use `provider` for concrete implementations.

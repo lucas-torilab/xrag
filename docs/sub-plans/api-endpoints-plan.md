@@ -10,12 +10,12 @@
 ## Summary
 
 Today the codebase exposes ingestion and retrieval as **library functions**:
-`run_ingest_pipeline` (`src/pipelines/ingest.py`) and `run_rag_query` /
-`run_retrieval` (`src/pipelines/rag_query.py`, `src/pipelines/helpers.py`).
+`run_ingest_pipeline` (`xrag/pipelines/ingest.py`) and `run_rag` /
+`run_retrieval` (`xrag/pipelines/rag.py`, `xrag/pipelines/helpers.py`).
 There is no HTTP layer — a backend service has to import the package
 directly.
 
-This plan adds a thin **FastAPI service** under `src/api/` that wraps those
+This plan adds a thin **FastAPI service** under `xrag/api/` that wraps those
 library calls in four HTTP endpoints, modeled after the
 [Ragie API](https://docs.ragie.ai/reference/createdocument):
 
@@ -38,8 +38,8 @@ library calls in four HTTP endpoints, modeled after the
   `/generations` endpoint is listed under [Future work](#future-work).
 - **No auth in v1.** `X-Tenant-ID` header (defaults to `"default"`)
   is the only tenant signal.
-- **Lives in `src/api/`** inside this repo. Imports `src.pipelines.*`
-  and `src.config.*` directly; ships as part of the same package.
+- **Lives in `xrag/api/`** inside this repo. Imports `xrag.pipelines.*`
+  and `xrag.config.*` directly; ships as part of the same package.
 
 ### Phase split
 
@@ -78,18 +78,18 @@ HTTP client
     │
     ▼
 ┌──────────────────────────── FastAPI app ───────────────────────────┐
-│ src/api/main.py                                                    │
+│ xrag/api/main.py                                                    │
 │   ├─ routes/documents.py      POST /documents, GET ...             │
 │   └─ routes/retrievals.py     POST /retrievals                     │
 │                                                                    │
-│ src/api/services/                                                  │
+│ xrag/api/services/                                                  │
 │   ├─ ingest.py        ── BackgroundTask wrapper around              │
 │   │                       run_ingest_pipeline + on_event status   │
 │   │                       update on documents row                  │
 │   └─ retrieval.py     ── builds embedding+vector_store+retriever  │
 │                          once at startup, reuses per request       │
 │                                                                    │
-│ src/api/                                                           │
+│ xrag/api/                                                           │
 │   ├─ registry.py      ── SQLite docs table CRUD                    │
 │   ├─ storage.py       ── staged-upload writer                      │
 │   ├─ config.py        ── base AppConfig loader (env var)           │
@@ -117,7 +117,7 @@ HTTP client
 ### Module layout
 
 ```
-src/api/
+xrag/api/
     __init__.py
     main.py                      # FastAPI app factory + lifespan
     config.py                    # ApiSettings + base AppConfig loader
@@ -153,7 +153,7 @@ The HTTP layer does not own a YAML schema — it leans on the existing
 
 1. Read env var `RAG_API_BASE_CONFIG` (default
    `configs/rag-ir-mvp3.yml`) → load to `AppConfig` once via
-   `src.config.loader.load_rag_config`.
+   `xrag.config.loader.load_rag_config`.
 2. Cache the parsed config on `app.state.base_config` for the
    lifetime of the process.
 3. Per-request, **clone** the base config and override only the
@@ -357,7 +357,7 @@ Headers: `X-Tenant-ID` (optional, defaults to `"default"`).
 
 **Behavior:**
 - Tenant filter is **always** added (`tenant_id == X-Tenant-ID`),
-  identical to `_apply_pipeline_filter` in `rag_query.py:21-35`.
+  identical to `_apply_pipeline_filter` in `rag.py:21-35`.
 - `filter.document_ids` becomes a Qdrant `MatchAny` on the `doc_id`
   payload key.
 - Reranker built once at app startup (lazy on first call) and cached;
@@ -399,7 +399,7 @@ to the events the ingest module already emits.
 ### `documents` table (SQLite)
 
 ```sql
--- src/api/schema.sql
+-- xrag/api/schema.sql
 
 CREATE TABLE IF NOT EXISTS documents (
     id              TEXT PRIMARY KEY,            -- "doc_" + ULID
@@ -435,7 +435,7 @@ writers don't block reads from request handlers.
 **Connection handling:** one `sqlite3.Connection` per request via a
 FastAPI dependency. The background task opens its own connection
 (SQLite `Connection` is not thread-safe across threads). All DDL +
-queries live in `src/api/registry.py`.
+queries live in `xrag/api/registry.py`.
 
 **Why no migrations framework?** v1 has one table. If the schema
 changes during development, dropping `data/api/registry.db` and
@@ -446,7 +446,7 @@ across schema versions yet. Once that promise lands, switch to
 ## Module API sketches
 
 ```python
-# src/api/models.py
+# xrag/api/models.py
 
 class DocumentResponse(BaseModel):
     id: str
@@ -499,7 +499,7 @@ class RetrievalResponse(BaseModel):
 ```
 
 ```python
-# src/api/registry.py — key signatures only
+# xrag/api/registry.py — key signatures only
 
 def init_db(db_path: Path) -> None: ...
 
@@ -514,7 +514,7 @@ def update_status(conn, *, document_id, status,
 ```
 
 ```python
-# src/api/services/ingest.py
+# xrag/api/services/ingest.py
 
 def run_ingest_for_document(
     document_id: str,
@@ -527,7 +527,7 @@ def run_ingest_for_document(
 ```
 
 ```python
-# src/api/services/retrieval.py
+# xrag/api/services/retrieval.py
 
 class RetrievalService:
     """Lazy singleton: builds embedding + vector_store + retriever +
@@ -542,7 +542,7 @@ class RetrievalService:
 
 ## Configuration surface
 
-New `src/api/config.py`:
+New `xrag/api/config.py`:
 
 ```python
 class ApiSettings(BaseSettings):
@@ -571,18 +571,18 @@ Each step lands as its own commit; tests where noted.
    rag-api = "src.api.main:run"` invoking uvicorn programmatically so
    `uv run rag-api` works without remembering the module path.
 
-2. **`src/api/config.py` + `ApiSettings`** — env-driven settings.
+2. **`xrag/api/config.py` + `ApiSettings`** — env-driven settings.
    Unit test: defaults + env override.
 
-3. **`src/api/schema.sql` + `src/api/registry.py`** — DDL, CRUD
+3. **`xrag/api/schema.sql` + `xrag/api/registry.py`** — DDL, CRUD
    helpers. Unit tests for `insert_document`, `update_status`,
    `get_document`, including the status state transitions.
 
-4. **`src/api/storage.py`** — `stage_upload(file, tenant_id,
+4. **`xrag/api/storage.py`** — `stage_upload(file, tenant_id,
    document_id) -> Path`. Unit test: writes file, returns expected
    path, refuses bad mime types.
 
-5. **`src/api/main.py` skeleton** — FastAPI app factory, `lifespan`
+5. **`xrag/api/main.py` skeleton** — FastAPI app factory, `lifespan`
    that loads `base_config`, opens DB, runs `init_db`, builds
    `RetrievalService` lazily on first hit. Wire `routes/documents.py`
    and `routes/retrievals.py`.
@@ -602,7 +602,7 @@ Each step lands as its own commit; tests where noted.
    3-chunk doc and stops at `next_cursor=null`.
 
 9. **`POST /retrievals` route + `services/retrieval.py`** — reuses
-   `_apply_pipeline_filter` shape from `rag_query.py:21-35` (lift
+   `_apply_pipeline_filter` shape from `rag.py:21-35` (lift
    into a shared helper rather than duplicating). Unit test: tenant
    filter present, document_ids filter applied, reranker toggle
    works.
@@ -634,9 +634,9 @@ implementation step.
 
 | # | Change | File(s) | Why |
 |---|---|---|---|
-| 1 | Lift `_apply_pipeline_filter` from `rag_query.py:21-35` into `src/pipelines/helpers.py` so retrieval routes can reuse it. | `src/pipelines/rag_query.py`, `src/pipelines/helpers.py` | Avoid copy-pasting tenant + doc_id filter logic. |
-| 2 | Add `Settings` injection to `run_rag_query` / `run_retrieval` (mirrors what `run_ingest_pipeline` already accepts). | `src/pipelines/rag_query.py`, `src/pipelines/helpers.py` | API holds one `Settings` per process; pipeline call sites should not re-call `get_settings()` mid-request. |
-| 3 | Expose Qdrant `scroll(filter=...)` via the `BaseVectorStore` interface. Today `get_all` walks every chunk; we need a filtered + paginated variant. | `src/core/vector_store/base.py`, `src/core/vector_store/qdrant.py`, `src/core/vector_store/chroma.py` | `GET /documents/{id}/chunks` cannot use `get_all`. |
+| 1 | Lift `_apply_pipeline_filter` from `rag.py:21-35` into `xrag/pipelines/helpers.py` so retrieval routes can reuse it. | `xrag/pipelines/rag.py`, `xrag/pipelines/helpers.py` | Avoid copy-pasting tenant + doc_id filter logic. |
+| 2 | Add `Settings` injection to `run_rag` / `run_retrieval` (mirrors what `run_ingest_pipeline` already accepts). | `xrag/pipelines/rag.py`, `xrag/pipelines/helpers.py` | API holds one `Settings` per process; pipeline call sites should not re-call `get_settings()` mid-request. |
+| 3 | Expose Qdrant `scroll(filter=...)` via the `BaseVectorStore` interface. Today `get_all` walks every chunk; we need a filtered + paginated variant. | `xrag/core/vector_store/base.py`, `xrag/core/vector_store/qdrant.py`, `xrag/core/vector_store/chroma.py` | `GET /documents/{id}/chunks` cannot use `get_all`. |
 
 Item 3 is the biggest — it adds a new abstract method (`scroll(filter,
 limit, cursor)`) that all vector stores must implement. Chroma's
@@ -671,12 +671,12 @@ limiting — the "how do we operate this" set.
 
 | # | Change | Why | Files | Est. |
 |---|---|---|---|---|
-| **P2-1** | Replace `BackgroundTasks` with a real job queue. **Recommended:** Arq + Redis (async-native, ~150 LOC of integration). **Alt:** DB-backed work queue (no Redis dep, but write the worker loop yourself). The `documents` row plus a `worker_lease(document_id, leased_until)` row is enough; a separate `rag-api-worker` process polls. | A process crash mid-ingest must not strand a document in `parsing` forever. Need retry-on-crash + visibility + horizontal scale. | `src/api/services/ingest.py`, new `src/api/worker.py`, `pyproject.toml` (`arq` or `redis`) | 1–2 days |
-| **P2-2** | Swap SQLite → Postgres. Same schema, same SQL. Use `asyncpg` directly (matches FastAPI's async story) or `psycopg` if sync is fine. Connection pool sized to `(workers × concurrency)`. | Multi-host workers cannot share SQLite. WAL mode helps single-host concurrency but breaks the moment two pods exist. | `src/api/registry.py`, `src/api/schema.sql` (TEXT timestamps → `TIMESTAMPTZ`), `src/api/config.py`, `pyproject.toml` | 0.5–1 day |
-| **P2-3** | Move staged uploads from local disk to **object storage** (S3 / GCS) via the existing `artifact_store` abstraction. The ingest worker downloads to a temp dir before parsing. Add `s3` provider to `src/core/artifact_store/`. | Local disk doesn't survive multi-host deploys. Already on the ingest plan's future-work list — pull it forward. | `src/core/artifact_store/s3.py` (new), `src/api/storage.py`, `src/api/config.py` | 0.5 day |
-| **P2-4** | **Auth.** API key per tenant, hashed (`argon2` or `bcrypt`) at rest. New table `tenants(id, key_hash, created_at, disabled_at)`. Middleware reads `Authorization: Bearer <key>` → resolves to tenant_id. Reject `X-Tenant-ID` entirely. CLI command `rag-api create-tenant <id>` returns one-time-display key. | Without this, anyone with the URL reads any tenant's data. **This is the #1 deploy blocker.** | `src/api/auth.py` (new), `src/api/registry.py` (tenants table), `src/cli.py` (admin command), `src/api/main.py` (middleware) | 1 day |
-| **P2-5** | Idempotency. (a) **`Idempotency-Key` header**: cache `(tenant_id, key) → response` for 24h in `idempotency_keys` table. (b) **Content-hash dedup**: SHA-256 the upload, store on the row, refuse second upload with same hash + tenant unless `?force=true`. Both layers — they protect against different failure modes. | Network retries duplicate documents → duplicate chunks → duplicate OpenAI spend. Stripe-style idempotency is the standard. | `src/api/registry.py`, `src/api/routes/documents.py` | 0.5 day |
-| **P2-6** | Rate limiting. Per-tenant token bucket: 10 uploads/min, 100 retrievals/min (configurable in `ApiSettings`). Use `slowapi` — drops in as a FastAPI middleware, backed by Redis (already there from P2-1). | One client uploading 1000 PDFs DoS's the queue and burns spend. Tenant-scoped buckets contain blast radius. | `pyproject.toml` (`slowapi`), `src/api/main.py`, `src/api/config.py` | 0.25 day |
+| **P2-1** | Replace `BackgroundTasks` with a real job queue. **Recommended:** Arq + Redis (async-native, ~150 LOC of integration). **Alt:** DB-backed work queue (no Redis dep, but write the worker loop yourself). The `documents` row plus a `worker_lease(document_id, leased_until)` row is enough; a separate `rag-api-worker` process polls. | A process crash mid-ingest must not strand a document in `parsing` forever. Need retry-on-crash + visibility + horizontal scale. | `xrag/api/services/ingest.py`, new `xrag/api/worker.py`, `pyproject.toml` (`arq` or `redis`) | 1–2 days |
+| **P2-2** | Swap SQLite → Postgres. Same schema, same SQL. Use `asyncpg` directly (matches FastAPI's async story) or `psycopg` if sync is fine. Connection pool sized to `(workers × concurrency)`. | Multi-host workers cannot share SQLite. WAL mode helps single-host concurrency but breaks the moment two pods exist. | `xrag/api/registry.py`, `xrag/api/schema.sql` (TEXT timestamps → `TIMESTAMPTZ`), `xrag/api/config.py`, `pyproject.toml` | 0.5–1 day |
+| **P2-3** | Move staged uploads from local disk to **object storage** (S3 / GCS) via the existing `artifact_store` abstraction. The ingest worker downloads to a temp dir before parsing. Add `s3` provider to `xrag/core/artifact_store/`. | Local disk doesn't survive multi-host deploys. Already on the ingest plan's future-work list — pull it forward. | `xrag/core/artifact_store/s3.py` (new), `xrag/api/storage.py`, `xrag/api/config.py` | 0.5 day |
+| **P2-4** | **Auth.** API key per tenant, hashed (`argon2` or `bcrypt`) at rest. New table `tenants(id, key_hash, created_at, disabled_at)`. Middleware reads `Authorization: Bearer <key>` → resolves to tenant_id. Reject `X-Tenant-ID` entirely. CLI command `rag-api create-tenant <id>` returns one-time-display key. | Without this, anyone with the URL reads any tenant's data. **This is the #1 deploy blocker.** | `xrag/api/auth.py` (new), `xrag/api/registry.py` (tenants table), `xrag/cli.py` (admin command), `xrag/api/main.py` (middleware) | 1 day |
+| **P2-5** | Idempotency. (a) **`Idempotency-Key` header**: cache `(tenant_id, key) → response` for 24h in `idempotency_keys` table. (b) **Content-hash dedup**: SHA-256 the upload, store on the row, refuse second upload with same hash + tenant unless `?force=true`. Both layers — they protect against different failure modes. | Network retries duplicate documents → duplicate chunks → duplicate OpenAI spend. Stripe-style idempotency is the standard. | `xrag/api/registry.py`, `xrag/api/routes/documents.py` | 0.5 day |
+| **P2-6** | Rate limiting. Per-tenant token bucket: 10 uploads/min, 100 retrievals/min (configurable in `ApiSettings`). Use `slowapi` — drops in as a FastAPI middleware, backed by Redis (already there from P2-1). | One client uploading 1000 PDFs DoS's the queue and burns spend. Tenant-scoped buckets contain blast radius. | `pyproject.toml` (`slowapi`), `xrag/api/main.py`, `xrag/api/config.py` | 0.25 day |
 
 **Estimated total for P2-blockers: 4–6 days.**
 
@@ -687,15 +687,15 @@ them. Each is one commit.
 
 | # | Change | Files | Est. |
 |---|---|---|---|
-| **P2-7** | **Observability.** Structured JSON logs with `request_id` (generated middleware) threaded through ingest task + every pipeline call. Prometheus metrics on `/metrics` (request count, latency p50/p95/p99 per route, ingest duration per stage, queue depth). OTEL traces on each route — the pipeline already has `src/core/tracing/`; extend over HTTP. | `src/api/middleware/logging.py`, `src/api/middleware/metrics.py`, `src/api/main.py`, `pyproject.toml` (`structlog`, `prometheus-client`, `opentelemetry-instrumentation-fastapi`) | 1 day |
-| **P2-8** | **Health + readiness probes.** `/healthz` (process up — always 200). `/readyz` (DB ping + Qdrant ping + embedding service reachable — 503 if any fail). K8s won't deploy without these. | `src/api/routes/health.py` | 0.25 day |
-| **P2-9** | **Real MIME sniffing.** `python-magic` (libmagic) reads the actual file bytes; reject if it doesn't match `application/pdf` / DOCX. Client-supplied `content_type` is advisory only. | `src/api/storage.py`, `pyproject.toml` (`python-magic`) | 0.25 day |
-| **P2-10** | **Per-stage timeouts.** Wrap parser / embed / index in `asyncio.wait_for` (or thread-based equivalent for sync stages). Defaults: parser 5min, chunk 1min, embed 10min, index 5min — all in `ApiSettings`. Cancellation propagates as a `failed` status with a clear `error`. | `src/api/services/ingest.py`, possibly `src/pipelines/ingest.py` (cancellation hook) | 0.5 day |
-| **P2-11** | **Retry endpoint.** `POST /documents/{id}:retry` re-queues a `failed` document. Cheap once the queue from P2-1 exists. Increment a `retry_count` column; reject after 3 attempts. | `src/api/routes/documents.py`, `src/api/registry.py` | 0.25 day |
-| **P2-12** | **API versioning.** Mount routes under `/v1/`. Costs nothing now, locks you out of breaking changes if you skip it. | `src/api/main.py` | 5 min |
-| **P2-13** | **Progress percentage.** Persist `progress_pct` on `documents`. The pipeline already emits `ProgressTick(completed, total)` — wire it into the on_event callback. Surface in `GET /documents/{id}`. Big UX win for free. | `src/api/services/ingest.py`, `src/api/registry.py`, `src/api/models.py` | 0.25 day |
-| **P2-14** | **Reconciliation job.** Cron / scheduled task: find rows in `parsing` / `chunking` / `indexing` older than `2 × max_stage_timeout` and mark them `failed` with reason `"stranded"`. Belt-and-braces against the queue dropping a job. | New `src/api/jobs/reconcile.py`, runs via `arq.cron_jobs` (P2-1) | 0.5 day |
-| **P2-15** | **Strict tenant_id validation.** Regex `^[a-z0-9_-]{1,64}$` enforced in middleware. Hash tenant_id (SHA-256, first 16 hex) for the upload directory name so user-supplied input never lands on disk verbatim. Defends against path traversal even if validation slips. | `src/api/auth.py`, `src/api/storage.py` | 0.25 day |
+| **P2-7** | **Observability.** Structured JSON logs with `request_id` (generated middleware) threaded through ingest task + every pipeline call. Prometheus metrics on `/metrics` (request count, latency p50/p95/p99 per route, ingest duration per stage, queue depth). OTEL traces on each route — the pipeline already has `xrag/core/tracing/`; extend over HTTP. | `xrag/api/middleware/logging.py`, `xrag/api/middleware/metrics.py`, `xrag/api/main.py`, `pyproject.toml` (`structlog`, `prometheus-client`, `opentelemetry-instrumentation-fastapi`) | 1 day |
+| **P2-8** | **Health + readiness probes.** `/healthz` (process up — always 200). `/readyz` (DB ping + Qdrant ping + embedding service reachable — 503 if any fail). K8s won't deploy without these. | `xrag/api/routes/health.py` | 0.25 day |
+| **P2-9** | **Real MIME sniffing.** `python-magic` (libmagic) reads the actual file bytes; reject if it doesn't match `application/pdf` / DOCX. Client-supplied `content_type` is advisory only. | `xrag/api/storage.py`, `pyproject.toml` (`python-magic`) | 0.25 day |
+| **P2-10** | **Per-stage timeouts.** Wrap parser / embed / index in `asyncio.wait_for` (or thread-based equivalent for sync stages). Defaults: parser 5min, chunk 1min, embed 10min, index 5min — all in `ApiSettings`. Cancellation propagates as a `failed` status with a clear `error`. | `xrag/api/services/ingest.py`, possibly `xrag/pipelines/ingest.py` (cancellation hook) | 0.5 day |
+| **P2-11** | **Retry endpoint.** `POST /documents/{id}:retry` re-queues a `failed` document. Cheap once the queue from P2-1 exists. Increment a `retry_count` column; reject after 3 attempts. | `xrag/api/routes/documents.py`, `xrag/api/registry.py` | 0.25 day |
+| **P2-12** | **API versioning.** Mount routes under `/v1/`. Costs nothing now, locks you out of breaking changes if you skip it. | `xrag/api/main.py` | 5 min |
+| **P2-13** | **Progress percentage.** Persist `progress_pct` on `documents`. The pipeline already emits `ProgressTick(completed, total)` — wire it into the on_event callback. Surface in `GET /documents/{id}`. Big UX win for free. | `xrag/api/services/ingest.py`, `xrag/api/registry.py`, `xrag/api/models.py` | 0.25 day |
+| **P2-14** | **Reconciliation job.** Cron / scheduled task: find rows in `parsing` / `chunking` / `indexing` older than `2 × max_stage_timeout` and mark them `failed` with reason `"stranded"`. Belt-and-braces against the queue dropping a job. | New `xrag/api/jobs/reconcile.py`, runs via `arq.cron_jobs` (P2-1) | 0.5 day |
+| **P2-15** | **Strict tenant_id validation.** Regex `^[a-z0-9_-]{1,64}$` enforced in middleware. Hash tenant_id (SHA-256, first 16 hex) for the upload directory name so user-supplied input never lands on disk verbatim. Defends against path traversal even if validation slips. | `xrag/api/auth.py`, `xrag/api/storage.py` | 0.25 day |
 
 **Estimated total for P2-30-day: 4 days.**
 
@@ -765,7 +765,7 @@ re-ingest semantics) stay valid post-cutover.
 Captured so we do not lose them. Each becomes its own sub-plan when
 it lands.
 
-- **`POST /generations`.** Wraps `run_rag_query` — same retrieval
+- **`POST /generations`.** Wraps `run_rag` — same retrieval
   filter shape, returns `{answer, model, context_chunk_ids,
   scored_chunks}`. The retrieval service already does the heavy
   lifting; this is mostly plumbing the generator + tracer.

@@ -44,7 +44,7 @@ Primary input:
 
 - `chunked/chunks.json`
 
-Each chunk includes (from `src/core/chunker/base.py`):
+Each chunk includes (from `xrag/core/chunker/base.py`):
 
 - `chunk_id` — format `{doc_id}:chunk:{index}`
 - `doc_id`
@@ -141,7 +141,7 @@ llm:
   temperature: 0.3
 ```
 
-Recommended Pydantic models in `src/config/models.py`:
+Recommended Pydantic models in `xrag/config/models.py`:
 
 ```python
 class LlmConfig(BaseModel):
@@ -162,7 +162,7 @@ class DatasetGenerationConfig(BaseModel):
     llm: LlmConfig = Field(default_factory=LlmConfig)
 ```
 
-Add a loader in `src/config/loader.py`:
+Add a loader in `xrag/config/loader.py`:
 
 ```python
 def load_dataset_generation_config(path: str | Path) -> DatasetGenerationConfig:
@@ -321,7 +321,7 @@ Best use:
 Use a provider-based subsystem:
 
 ```text
-src/core/dataset_generation/
+xrag/core/dataset_generation/
 ├── base.py
 ├── factory.py
 ├── ragas.py
@@ -332,7 +332,7 @@ src/core/dataset_generation/
 And a pipeline:
 
 ```text
-src/pipelines/eval_create_dataset.py
+xrag/pipelines/eval_create_dataset.py
 ```
 
 CLI shape:

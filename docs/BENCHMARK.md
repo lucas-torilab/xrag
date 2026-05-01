@@ -214,7 +214,7 @@ Best result across 40-Q and 100-Q testsets.
 ## IR document — 100 LLM-generated questions
 
 Dataset: `data/artifacts/ir_document/eval-llm-100/testset.jsonl` (100 Qs).
-Embedding: `text-embedding-3-small` · Judge: `gpt-4.1-mini` · RAGAS metrics: `faithfulness, answer_relevancy` (context_precision dropped from defaults — see `src/core/evaluation/ragas_eval.py`).
+Embedding: `text-embedding-3-small` · Judge: `gpt-4.1-mini` · RAGAS metrics: `faithfulness, answer_relevancy` (context_precision dropped from defaults — see `xrag/core/evaluation/ragas_eval.py`).
 
 | # | Config | Chunker | Retriever | top_k | LLM | Recall@10 | fa | ar | cp | ret_p95 | e2e_p95 | ragas_s | Artifacts |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|

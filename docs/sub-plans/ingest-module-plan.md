@@ -26,7 +26,7 @@ work](#future-work).
 
 After this plan:
 
-- A backend can `from src.pipelines.ingest import run_ingest_pipeline`,
+- A backend can `from xrag.pipelines.ingest import run_ingest_pipeline`,
   build an `AppConfig` from a request body (no YAML file required), call
   the function, and get back a typed `IngestResult` with `run_id`,
   per-stage results, and the `collection_name` the retrieve+generate
@@ -46,7 +46,7 @@ These are real concerns, but explicitly **out of scope** for v1. Each is
 re-listed with motivation in [Future work](#future-work).
 
 - **Re-ingest / orphan cleanup.** Qdrant already upserts on `chunk_id`
-  (`src/core/vector_store/qdrant.py:91-104, 220-234`), so re-ingesting
+  (`xrag/core/vector_store/qdrant.py:91-104, 220-234`), so re-ingesting
   the *same* chunks is idempotent. Stale chunks from prior runs (after
   chunker config or doc content changes) will linger. Acceptable for v1.
 - **S3 / remote artifact store.** `local_fs` only.
@@ -60,9 +60,9 @@ re-listed with motivation in [Future work](#future-work).
 ### Module layout
 
 ```
-src/pipelines/ingest.py        # NEW — orchestrator (~150 LOC)
-src/models/ingest.py           # NEW — IngestRequest / IngestEvent / IngestResult
-src/cli.py                     # ADD — `ingest` command (~30 LOC shim)
+xrag/pipelines/ingest.py        # NEW — orchestrator (~150 LOC)
+xrag/models/ingest.py           # NEW — IngestRequest / IngestEvent / IngestResult
+xrag/cli.py                     # ADD — `ingest` command (~30 LOC shim)
 ```
 
 ### Data flow
@@ -106,14 +106,14 @@ IngestResult
 ## Module API
 
 ```python
-# src/models/ingest.py
+# xrag/models/ingest.py
 
 from typing import Callable, Literal, Union
 from pydantic import BaseModel
 from pathlib import Path
-from src.config.models import AppConfig
-from src.config.settings import Settings
-from src.models.result import (
+from xrag.config.models import AppConfig
+from xrag.config.settings import Settings
+from xrag.models.result import (
     PipelineResult, PreprocessResult, ChunkPrepareResult, IndexingResult,
 )
 
@@ -201,7 +201,7 @@ class IngestResult(BaseModel):
 ```
 
 ```python
-# src/pipelines/ingest.py
+# xrag/pipelines/ingest.py
 
 def run_ingest_pipeline(req: IngestRequest) -> IngestResult:
     """Run parser → preprocess → chunk → index in one call.
@@ -291,10 +291,10 @@ backend-friendly. Each is small and locally scoped.
 
 | # | Change | File(s) | Why |
 |---|---|---|---|
-| 1 | Add `on_event` callback path through `run_indexing_pipeline`; keep `rich.Progress` as a default adapter when no callback is passed. | `src/pipelines/indexing.py:136-198` | Today rich.Progress is hardcoded and writes to stdout — unusable from a backend. |
-| 2 | Lift the single-doc constraint OR loop per doc inside `ingest.py`. Recommend the loop in `ingest.py` (less invasive). | `src/pipelines/parser_preprocess.py:87-90` | Parser produces multi-doc payloads; preprocess rejects them. |
-| 3 | Thread `Settings` through `run_indexing_pipeline` (defaults to `get_settings()` if None). Same pattern for any other place that calls `get_settings()` mid-pipeline. | `src/pipelines/indexing.py:106`, others as found | Backend wants per-request/per-tenant settings without touching the global. |
-| 4 | Move `Settings.exclude_parents_from_index` into `AppConfig.indexing` (or `AppConfig.pipeline`) so it's per-config not per-process. | `src/config/models.py`, `src/config/settings.py` | Currently env-var-driven (see comment in `configs/rag-ir-mvp3.yml:8-11`). Two tenants on one process can't have different values. |
+| 1 | Add `on_event` callback path through `run_indexing_pipeline`; keep `rich.Progress` as a default adapter when no callback is passed. | `xrag/pipelines/indexing.py:136-198` | Today rich.Progress is hardcoded and writes to stdout — unusable from a backend. |
+| 2 | Lift the single-doc constraint OR loop per doc inside `ingest.py`. Recommend the loop in `ingest.py` (less invasive). | `xrag/pipelines/parser_preprocess.py:87-90` | Parser produces multi-doc payloads; preprocess rejects them. |
+| 3 | Thread `Settings` through `run_indexing_pipeline` (defaults to `get_settings()` if None). Same pattern for any other place that calls `get_settings()` mid-pipeline. | `xrag/pipelines/indexing.py:106`, others as found | Backend wants per-request/per-tenant settings without touching the global. |
+| 4 | Move `Settings.exclude_parents_from_index` into `AppConfig.indexing` (or `AppConfig.pipeline`) so it's per-config not per-process. | `xrag/config/models.py`, `xrag/config/settings.py` | Currently env-var-driven (see comment in `configs/rag-ir-mvp3.yml:8-11`). Two tenants on one process can't have different values. |
 
 Items 1–3 are required for v1. Item 4 is recommended but can land
 afterwards without breaking the ingest API.
@@ -339,9 +339,9 @@ Illustrative only — not part of this repo, but shows the API shape works:
 
 ```python
 # in some backend repo
-from src.pipelines.ingest import run_ingest_pipeline
-from src.models.ingest import IngestRequest
-from src.config.models import AppConfig, SourceConfig
+from xrag.pipelines.ingest import run_ingest_pipeline
+from xrag.models.ingest import IngestRequest
+from xrag.config.models import AppConfig, SourceConfig
 
 @app.post("/ingest")
 async def ingest_endpoint(body: IngestApiRequest, user: User):
@@ -385,15 +385,15 @@ CLI already uses, just programmatic.
 2. **Refactor item 3** — make `Settings` injectable into
    `run_indexing_pipeline`. Default `get_settings()` if None.
 
-3. **Add `src/models/ingest.py`** — `IngestRequest`, `IngestEvent`
+3. **Add `xrag/models/ingest.py`** — `IngestRequest`, `IngestEvent`
    union, `IngestResult`, `SourceError`. Pydantic models, no behavior.
 
-4. **Add `src/pipelines/ingest.py`** — `run_ingest_pipeline`.
+4. **Add `xrag/pipelines/ingest.py`** — `run_ingest_pipeline`.
    Sequencing logic only; delegates each stage to the existing
    pipeline functions. Per-doc preprocess loop inside (refactor
    item 2 stays out of `parser_preprocess.py`).
 
-5. **Add `rag-cli ingest`** — Typer command in `src/cli.py`. Builds
+5. **Add `rag-cli ingest`** — Typer command in `xrag/cli.py`. Builds
    a `RichProgressAdapter` that translates `IngestEvent` →
    `rich.Progress` updates.
 
@@ -423,7 +423,7 @@ CLI already uses, just programmatic.
   asked for.
 - **Where does the `RichProgressAdapter` live?** Probably
   `src/cli_helpers/progress.py` (new file) — it's CLI-only code and
-  shouldn't sit in `src/pipelines/`. Confirm during implementation.
+  shouldn't sit in `xrag/pipelines/`. Confirm during implementation.
 - **Strict mode default.** Today every CLI command is implicitly
   strict (raises on first error). v1 keeps the same default
   (`strict=False` collects, but the CLI defaults to `--strict`). May

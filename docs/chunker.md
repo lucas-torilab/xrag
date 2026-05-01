@@ -33,7 +33,7 @@ data/artifacts/<run_id>/chunked/chunks.json
 ## Code layout
 
 ```text
-src/core/chunker/
+xrag/core/chunker/
 ├── base.py             # BaseChunker interface
 ├── factory.py          # provider → implementation
 ├── _title_levels.py    # shared level-resolver helpers
@@ -50,7 +50,7 @@ src/core/chunker/
 | `current` | `section_table` |
 | `ragflow` | `section_token` |
 
-The orchestration pipeline is `src/pipelines/chunk_prepare.py`.
+The orchestration pipeline is `xrag/pipelines/chunk_prepare.py`.
 
 ---
 

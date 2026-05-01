@@ -354,7 +354,7 @@ Preprocessing is supposed to be cheap. Track:
 
 What's already in `parser preprocess` vs the literature.
 
-### 5.1 Steps shipped (`src/pipelines/parser_preprocess.py`, [`configs/preprocess.yml`](../../configs/preprocess.yml))
+### 5.1 Steps shipped (`xrag/pipelines/parser_preprocess.py`, [`configs/preprocess.yml`](../../configs/preprocess.yml))
 
 | Step | Type | Status |
 |---|---|---|

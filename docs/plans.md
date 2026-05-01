@@ -11,8 +11,8 @@ This document is the master plan for the repo. It defines the stable direction o
 - what should be built first
 
 The docs entrypoint is `docs/README.md`. Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/sub-plans/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`. Eval dataset generation lives in `docs/sub-plans/eval-dataset-generation-plan.md`.
-Current implementation issue tracking for the new `xrag` client lives in
-`docs/sub-plans/xrag-client-status.md`.
+Open cleanup tasks for the library and SDK live in
+[`docs/sub-plans/cleanup-tasks.md`](sub-plans/cleanup-tasks.md).
 
 ## Product Shape
 
@@ -143,10 +143,10 @@ ir_v2/
 
 ## Subsystem Layout
 
-Every subsystem under `src/core/` should use the same layout:
+Every subsystem under `xrag/core/` should use the same layout:
 
 ```text
-src/core/<subsystem>/
+xrag/core/<subsystem>/
 ├── base.py
 ├── factory.py
 └── <provider>.py
@@ -154,10 +154,10 @@ src/core/<subsystem>/
 
 Examples:
 
-- `src/core/parser/base.py`
-- `src/core/parser/factory.py`
-- `src/core/parser/unstructured.py`
-- `src/core/vector_store/qdrant.py`
+- `xrag/core/parser/base.py`
+- `xrag/core/parser/factory.py`
+- `xrag/core/parser/unstructured.py`
+- `xrag/core/vector_store/qdrant.py`
 
 This layout is preferred over splitting interfaces and adapters into separate top-level packages.
 
@@ -312,13 +312,13 @@ Details for this phase live in `docs/parser-plan.md`.
 
 ### Phase 3: Indexing baseline — DONE
 
-- implemented enrichment subsystem (`src/core/enrichment/`) for RAGFlow-aligned `table_context`, `auto_keywords`, and `auto_questions`
-- implemented embedding subsystem (`src/core/embedding/`) with OpenAI provider
-- implemented vector store subsystem (`src/core/vector_store/`) with Chroma provider
-- implemented retrieval subsystem (`src/core/retrieval/`) with simple vector similarity
-- implemented generation subsystem (`src/core/generation/`) with OpenAI provider
-- implemented evaluation subsystem (`src/core/evaluation/`) with RAGAS provider
-- implemented `pipelines/indexing.py`, `pipelines/rag_query.py`, `pipelines/eval_run.py`
+- implemented enrichment subsystem (`xrag/core/enrichment/`) for RAGFlow-aligned `table_context`, `auto_keywords`, and `auto_questions`
+- implemented embedding subsystem (`xrag/core/embedding/`) with OpenAI provider
+- implemented vector store subsystem (`xrag/core/vector_store/`) with Chroma provider
+- implemented retrieval subsystem (`xrag/core/retrieval/`) with simple vector similarity
+- implemented generation subsystem (`xrag/core/generation/`) with OpenAI provider
+- implemented evaluation subsystem (`xrag/core/evaluation/`) with RAGAS provider
+- implemented `pipelines/indexing.py`, `pipelines/rag.py`, `pipelines/eval_run.py`
 - added CLI commands: `indexing`, `query`, `eval run`
 - created `configs/rag-baseline.yml` (AMD 2022 10-K + FinanceBench)
 
@@ -355,7 +355,7 @@ Details for this phase live in `docs/sub-plans/eval-dataset-generation-plan.md`.
 
 - CLI name is `rag-cli`
 - use `parser`, not `ingest`, as the subsystem and command name
-- keep implementation grouped under `src/core/`
+- keep implementation grouped under `xrag/core/`
 - use provider-based extension with `base.py` and `factory.py`
 - base `xrag` install includes hosted Unstructured API support and lightweight local parsing; heavy local PDF/OCR parsing lives behind an extra
 - use Python `3.11+`, `uv`, `typer`, `pydantic`, `pydantic-settings`, `langchain`, and `ruff`

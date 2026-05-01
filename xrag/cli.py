@@ -41,7 +41,7 @@ from xrag.pipelines.indexing import run_indexing_pipeline
 from xrag.pipelines.ingest import run_ingest
 from xrag.pipelines.parser import run_parser_pipeline
 from xrag.pipelines.parser_preprocess import run_parser_preprocess_pipeline
-from xrag.pipelines.rag_query import run_rag, run_rag_batch
+from xrag.pipelines.rag import run_rag, run_rag_batch
 
 app = typer.Typer(help="Config-driven RAG CLI")
 eval_app = typer.Typer(help="Evaluation workflows")
@@ -832,6 +832,7 @@ def query_command(
         raise typer.BadParameter("Provide either --question or --input for batch mode.")
 
     parsed_config = load_rag_config(config)
+    validate_config(parsed_config, command="query")
     if tenant_id is not None:
         parsed_config.pipeline.tenant_id = tenant_id
     if doc_id:
@@ -984,6 +985,7 @@ def eval_run_command(
         pretty: Whether to pretty-print the JSON result.
     """
     parsed_config = load_rag_config(config)
+    validate_config(parsed_config, command="eval")
     if tenant_id is not None:
         parsed_config.pipeline.tenant_id = tenant_id
     if doc_id:

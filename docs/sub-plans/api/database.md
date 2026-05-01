@@ -8,7 +8,7 @@
 > Two stores. The **registry** (this document) is the operational
 > database that backs the HTTP API: documents, tenants, jobs,
 > idempotency. The **vector store** (Qdrant) holds chunk payloads and
-> embeddings — managed by `src/core/vector_store/qdrant.py`, not by
+> embeddings — managed by `xrag/core/vector_store/qdrant.py`, not by
 > this service. The two are linked by `(tenant_id, doc_id)`; nothing
 > crosses the boundary except those two columns.
 
@@ -30,7 +30,7 @@ five (`documents`, `tenants`, `idempotency_keys`, `partitions`,
 `document_jobs`) with optional sixth (`document_audit_log`) once the
 ops case appears.
 
-The schema lives in `src/api/schema.sql` and is applied by `init_db`
+The schema lives in `xrag/api/schema.sql` and is applied by `init_db`
 at startup. The same file double-records as the source of truth for
 this document — when the schema changes, edit `schema.sql` and update
 this file in the same commit.
@@ -219,7 +219,7 @@ the application is the source of truth.
                     └─────────────────┘
 ```
 
-Invariants — enforced in code (`src/api/registry.py:update_status`)
+Invariants — enforced in code (`xrag/api/registry.py:update_status`)
 rather than in the DB:
 
 - A row never moves backwards through `pending → parsing → chunking →
@@ -256,7 +256,7 @@ INSERT INTO documents (
 );
 ```
 
-All accessors live in `src/api/registry.py`; routes never hand-write
+All accessors live in `xrag/api/registry.py`; routes never hand-write
 SQL.
 
 ---
@@ -479,7 +479,7 @@ concurrent uploaders, which is far above Phase-1 capacity.
 ## 9. Filtering: registry vs vector store
 
 Two filter targets, one syntax. The translator in
-`src/api/filters.py` (see [`system.md` § 5.3](system.md#53-filter-translation))
+`xrag/api/filters.py` (see [`system.md` § 5.3](system.md#53-filter-translation))
 splits a Mongo-style filter into:
 
 - A registry-side `WHERE` fragment for `GET /v1/documents` — operates
@@ -502,7 +502,7 @@ references a field that exists on neither side.
 
 ### 10.1 Phase 1
 
-Drop and recreate. The schema lives in `src/api/schema.sql` and is
+Drop and recreate. The schema lives in `xrag/api/schema.sql` and is
 applied with `CREATE ... IF NOT EXISTS`. A schema change during
 development is a `rm data/api/registry.db` away. We are not promising
 data durability across schema versions yet.

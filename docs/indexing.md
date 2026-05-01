@@ -173,7 +173,7 @@ emit parent `section` chunks with `child_chunk_ids`, plus child `text` /
 #### `exclude_parents_from_index`
 
 The follow-up decision is **which records to embed**. The
-`exclude_parents_from_index` setting (in `src/config/settings.py` → env
+`exclude_parents_from_index` setting (in `xrag/config/settings.py` → env
 var `EXCLUDE_PARENTS_FROM_INDEX`) mirrors RAGFlow's `available_int=0`
 pattern: when `True`, parents stay in `chunks.json` but are skipped at
 embed-time, so only leaf chunks get vectors and compete in top-k.

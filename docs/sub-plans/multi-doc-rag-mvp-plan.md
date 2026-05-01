@@ -75,7 +75,7 @@ After this plan:
      `client.create_payload_index(...)` once; idempotent.
 
 3. **Retrieval filter wiring.**
-   - Update `src/pipelines/rag_query.py` and any retriever provider
+   - Update `xrag/pipelines/rag.py` and any retriever provider
      to **always** pass a `must` filter on `tenant_id` (mandatory)
      and an optional `must` filter on `doc_id IN [...]` when scoped.
    - Plumb `tenant_id` and optional `doc_ids` through the eval
@@ -175,7 +175,7 @@ docs — keep it for v1.
 **2.2 Validation pass (~30–60 min, mostly automated)**
 
 Build a small validator (extend `eval_create_dataset.py` or new
-`src/core/dataset_generation/validator.py`). Drop a row if any of:
+`xrag/core/dataset_generation/validator.py`). Drop a row if any of:
 
 | Check | Reason |
 |---|---|
@@ -449,7 +449,7 @@ Add 5–10 questions the auto-gen pipeline can't produce:
   columns per row, split currency cells, and repeated multi-row date
   headers. Once the converter is fixed (drop pad columns, merge
   currency cells, collapse repeated headers), flip the priority in
-  `src/core/generation/openai.py:_chunks_to_documents` so markdown
+  `xrag/core/generation/openai.py:_chunks_to_documents` so markdown
   wins by default and HTML is the fallback. Saves ~2–3× tokens per
   retrieved table.
 

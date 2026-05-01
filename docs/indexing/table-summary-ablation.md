@@ -210,4 +210,4 @@ re-eval:
   chunks have `pj-doc:chunk:N`. Element IDs are stable across
   chunkers / re-runs because they come from the parser, so element-
   level metrics compare fairly. See `_compute_deterministic_metrics`
-  in `src/pipelines/eval_run.py` for the implementation.
+  in `xrag/pipelines/eval_run.py` for the implementation.

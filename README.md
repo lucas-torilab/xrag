@@ -503,7 +503,7 @@ uv sync --group dev --extra cli --extra chroma --extra rerank-cohere --extra par
 - [`xrag/cli.py`](xrag/cli.py): Typer CLI entrypoint (gated behind `[cli]` extra).
 - [`xrag/config/`](xrag/config/): YAML config and settings.
 - [`xrag/core/`](xrag/core/): parser, chunker, enrichment, embedding, retrieval, reranker, generation, and tracing subsystems.
-- [`xrag/pipelines/`](xrag/pipelines/): library pipelines — `parser`, `parser_preprocess`, `chunk_prepare`, `indexing`, `ingest`, `rag_query`. (Eval/dataset/HTML-viewer pipelines live under [`tools/`](tools/).)
+- [`xrag/pipelines/`](xrag/pipelines/): library pipelines — `parser`, `parser_preprocess`, `chunk_prepare`, `indexing`, `ingest`, `rag` (single-query, batch, and eval-shaped retrieve+generate). Eval scoring/dataset/HTML-viewer pipelines live under [`tools/`](tools/).
 - [`tools/`](tools/): **dev-only** — eval scoring, dataset generation, HTML viewers, eval datasets. Excluded from the wheel.
 - [`configs/`](configs/): runtime YAML configs.
 - [`docs/`](docs/README.md): user docs, plans, surveys, and terminology.

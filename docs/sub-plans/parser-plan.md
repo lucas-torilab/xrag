@@ -44,7 +44,7 @@ The chunk preparation workflow is responsible for:
 - reading saved `normalized/elements.json`
 - producing parent-child chunk artifacts for retrieval
 - preserving table structure and nearby context in chunk metadata
-- supporting multiple chunker strategies through `src/core/chunker/`
+- supporting multiple chunker strategies through `xrag/core/chunker/`
 
 It does not build vector or sparse indexes. That belongs to indexing.
 
@@ -63,9 +63,9 @@ Environment:
 
 Files:
 
-- `src/core/parser/base.py`
-- `src/core/parser/factory.py`
-- `src/core/parser/unstructured.py`
+- `xrag/core/parser/base.py`
+- `xrag/core/parser/factory.py`
+- `xrag/core/parser/unstructured.py`
 
 Contract:
 
@@ -78,7 +78,7 @@ Factory behavior:
 
 ## Unstructured Implementation Plan
 
-`src/core/parser/unstructured.py` should:
+`xrag/core/parser/unstructured.py` should:
 
 - build the SDK client from environment
 - validate API key presence before making requests

@@ -84,6 +84,20 @@ def resolve_retrieve_top_k(
     return candidates, final
 
 
+def family_key(chunk: dict[str, Any]) -> str:
+    """Group key that unifies a parent with its children for redundancy
+    accounting.
+
+    Children map to their parent's chunk_id; standalone/parent chunks map
+    to their own chunk_id. Two retrieved chunks with the same family key
+    are redundant for top-k budget purposes.
+    """
+    parent_id = chunk.get("parent_chunk_id")
+    if parent_id:
+        return str(parent_id)
+    return str(chunk.get("chunk_id", ""))
+
+
 def count_context_chars(chunks: list[dict[str, Any]]) -> tuple[int, int]:
     """Sum and mean of ``len(chunk["content"])`` over the retrieved set.
 

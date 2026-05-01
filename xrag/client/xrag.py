@@ -51,9 +51,23 @@ _KNOWN_ENRICHMENT_STAGES: frozenset[str] = frozenset(
 class Xrag:
     """Async client for ingest, retrieval, and RAG operations.
 
-    Create the client directly for explicit control, or use
-    :meth:`from_env` or :meth:`from_app_config` as convenience
-    constructors.
+    Two construction paths, with different stability guarantees:
+
+    * **Kwargs constructor** (``Xrag(qdrant_url=..., embedding="openai:...", ...)``)
+      and :meth:`from_env` — the **stable public API**. Providers are
+      named via short string specs (``"openai:text-embedding-3-small"``,
+      ``"unstructured:fast"``); the SDK owns the mapping into internal
+      ``ProviderConfig`` shape and is free to change it across versions
+      without breaking callers. **Use this for production code.**
+    * :meth:`from_app_config` — the **YAML-bridge escape hatch**. Accepts
+      a fully-realized ``AppConfig`` (typically loaded from YAML) and
+      forwards every field, including parser/chunker option dicts that
+      the string-spec form cannot represent (e.g. ``parser.options.workers=4``).
+      Tightly coupled to internal ``ProviderConfig`` shape — callers are
+      sensitive to schema changes. Use when an existing YAML config is
+      the source of truth (CLI bridging, eval scripts) and round-tripping
+      arbitrary options matters more than insulation from internal
+      shape changes.
     """
 
     def __init__(
@@ -159,9 +173,31 @@ class Xrag:
 
     @classmethod
     def from_app_config(cls, cfg: AppConfig) -> Xrag:
-        """Build a client from an existing :class:`AppConfig`.
+        """Build a client from an existing :class:`AppConfig` (escape hatch).
 
-        Forwards every client-level field; per-call resource args still override.
+        This is the YAML-bridge construction path. Use it when a parsed
+        ``AppConfig`` is already the source of truth for configuration —
+        typically CLI scripts that load YAML, eval pipelines that bridge
+        ``configs/*.yml`` into the SDK, or tests that build full configs
+        for round-trip testing.
+
+        **Stability trade-off.** Unlike the kwargs constructor, this path
+        forwards parser/chunker options *verbatim* via internal
+        ``ProviderConfig`` objects (so options like
+        ``parser.options.workers=4`` round-trip without information loss).
+        That makes callers sensitive to internal shape changes: a future
+        rename in ``ProviderConfig`` may break ``from_app_config`` callers
+        while string-spec ``Xrag(...)`` callers stay protected. Prefer the
+        kwargs constructor for production code that needs a stable contract
+        across SDK versions.
+
+        Args:
+            cfg: A fully-realized application config. Requires a Qdrant
+                location (``cfg.vector_store.options.url`` or ``.path``,
+                or the corresponding ``XRAG_QDRANT_*`` env var).
+
+        Raises:
+            XragValidationError: No Qdrant URL or path is resolvable.
         """
         vs_options = (cfg.vector_store.options if cfg.vector_store else {}) or {}
         qdrant_url = vs_options.get("url") or os.environ.get("XRAG_QDRANT_URL") or None
@@ -489,6 +525,18 @@ class Xrag:
         stale = [key for key in self._retrievers if key[0] == collection]
         for key in stale:
             self._retrievers.pop(key, None)
+
+    async def __aenter__(self) -> Xrag:
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.close()
+
+    def __enter__(self) -> Xrag:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.close()
 
     def close(self) -> None:
         """Release cached providers and close open connections. Idempotent."""

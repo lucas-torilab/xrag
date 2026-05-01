@@ -52,6 +52,11 @@ dev = [
 # `tools/` is at repo root and excluded from the wheel; pytest needs the
 # rootdir on sys.path so dev tests can `from tools.X import Y`.
 pythonpath = ["."]
+markers = [
+    "requires_network: test makes real network calls (OpenAI, Qdrant Cloud, etc.)",
+    "requires_qdrant: test requires a reachable Qdrant instance (env QDRANT_URL or local container)",
+    "requires_openai: test requires OPENAI_API_KEY",
+]
 
 [project.scripts]
 rag-cli = "xrag.cli:app"

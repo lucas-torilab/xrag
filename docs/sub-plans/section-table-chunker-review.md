@@ -1,7 +1,7 @@
 # `section_table` chunker — review feedback
 
 **Status:** review note, not a plan. Findings from re-reading
-`src/core/chunker/section_table.py` against the produced
+`xrag/core/chunker/section_table.py` against the produced
 `pj-doc/chunked/chunks.json` (173 chunks) and the latest
 `rag-ir-mvp3-all-docs-20260425-1819` fail-case file (99-Q multi-doc run).
 
@@ -139,7 +139,7 @@ C2. (S1)
   word→hard-cut hierarchy (`_split_text_to_budget`).
 - Tables are stored with **all three** representations (`table_html`,
   `table_text_markdown`, `table_text`); 24/24 pj-doc tables carry HTML.
-  The generator (`src/core/generation/openai.py:71-87`) already prefers
+  The generator (`xrag/core/generation/openai.py:71-87`) already prefers
   HTML at prompt-build time, so table rendering to the LLM is fine on
   paper.
 - `_add_ragflow_aliases` annotates `tag_kwd` / `doc_type_kwd` /
@@ -265,7 +265,7 @@ like two siblings rather than one heading with two pages.
 **Suggested fix (lower priority).** A heuristic `_heading_depth` that
 considers font-size / capitalisation / numbering pattern. Out of scope
 for the chunker module proper; better off in
-`src/core/parser/preprocess.py` where category_depth could be inferred
+`xrag/core/parser/preprocess.py` where category_depth could be inferred
 once and reused.
 
 ### S5 — Heading-only (empty) section chunks
@@ -376,7 +376,7 @@ and Snowflake's finance-RAG study on 23 K SEC 10-K/10-Q PDFs
 | Section-boundary respect (no mixing across headings) | Unstructured `by_title` strategy | Heading-walk in `section_table.py:159-172`; `register_section` keys on `heading_path` tuple |
 | Table preserved as a single chunk regardless of length | RAGFlow hybrid chunking, Unstructured `Table` element handling | `_build_table_chunk` always emits one chunk per `Table` element |
 | Pre/post narrative attached to tables | Unstructured `overlap_all=True`; RAGFlow's parent-context | `_collect_neighbor_text` pre/post pull, neighbor_count default = 2 |
-| Hybrid retrieval (BM25 + dense + RRF) | Anthropic Contextual Retrieval pipeline ("contextual embeddings + BM25") | `src/core/retrieval/hybrid.py` already does this |
+| Hybrid retrieval (BM25 + dense + RRF) | Anthropic Contextual Retrieval pipeline ("contextual embeddings + BM25") | `xrag/core/retrieval/hybrid.py` already does this |
 | Rich per-chunk metadata | Snowflake finance-RAG: `section_type`, `section_title`, `page_range`, `has_table` | `chunk_type`, `heading_path`, `page_number`, `tag_kwd`, `doc_type_kwd`, `position_int` |
 | Parent excluded from leaf index | RAGFlow `available_int=0` flag | `exclude_parents_from_index` (F1) already landed |
 

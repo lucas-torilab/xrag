@@ -4,7 +4,7 @@ A reference describing exactly what `SectionTableChunker` does, in
 order, against a normalized element list. Companion to the high-level
 [`docs/chunker.md`](../chunker.md). All behavior described below
 matches the implementation in
-[`src/core/chunker/section_table.py`](../../src/core/chunker/section_table.py)
+[`xrag/core/chunker/section_table.py`](../../xrag/core/chunker/section_table.py)
 unless explicitly noted as an aspiration.
 
 ---
@@ -352,7 +352,7 @@ falls back to `table_text`.
 
 ## 7. Knobs
 
-All shipped knobs live on `Settings` (`src/config/settings.py`).
+All shipped knobs live on `Settings` (`xrag/config/settings.py`).
 The `chunker.options` block in YAML is currently `{}`.
 
 | Setting | Default | Effect |
@@ -467,14 +467,14 @@ has no children.
 
 - High-level chunker comparison: [`docs/chunker.md`](../chunker.md).
 - Sister chunkers:
-  - [`src/core/chunker/section_token.py`](../../src/core/chunker/section_token.py)
+  - [`xrag/core/chunker/section_token.py`](../../xrag/core/chunker/section_token.py)
     — token-budgeted children, RAGFlow-style delimiter parsing.
-  - [`src/core/chunker/title_hierarchy.py`](../../src/core/chunker/title_hierarchy.py)
+  - [`xrag/core/chunker/title_hierarchy.py`](../../xrag/core/chunker/title_hierarchy.py)
     — multi-level path recovery from text patterns.
 - Retrieval-quality regression record (F2 caption guard, F3 paragraph
   dedup): [`docs/sub-plans/retrieval-quality-fixes.md`](../sub-plans/retrieval-quality-fixes.md).
 - Chunker-level benchmark on this corpus: [`docs/BENCHMARK-chunk.md`](../BENCHMARK-chunk.md).
-- Settings (budgets): [`src/config/settings.py`](../../src/config/settings.py)
+- Settings (budgets): [`xrag/config/settings.py`](../../xrag/config/settings.py)
   fields `section_content_max_chars`, `table_neighbor_count`.
-- HTML→Markdown for tables: [`src/core/common/converter.py`](../../src/core/common/converter.py)
+- HTML→Markdown for tables: [`xrag/core/common/converter.py`](../../xrag/core/common/converter.py)
   `table_html_to_markdown(html, fallback_text=...)`.

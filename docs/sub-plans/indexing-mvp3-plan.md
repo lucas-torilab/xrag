@@ -73,7 +73,7 @@ upstream of any retrieval or generation change (detail:
    The parent's content is a concatenation bug, not a summary.
 
 And one open question: **we do not know which chunker is right for this
-corpus.** Three live in `src/core/chunker/`: `section_table` (current
+corpus.** Three live in `xrag/core/chunker/`: `section_table` (current
 default, buggy), `section_token`, `title_hierarchy`. RAGFlow-port chunks
 exist as a reference point. No apples-to-apples benchmark comparing them
 on the IR corpus has been run. MVP 2 settled on `section_table` by
@@ -88,7 +88,7 @@ Full spec in [`retrieval-quality-fixes.md`](retrieval-quality-fixes.md)
 F2, F3, F4. Current status:
 
 - **F2 ✅ shipped.** `_is_parenthetical_caption` in
-  `src/core/chunker/section_table.py` skips Title/Header elements whose
+  `xrag/core/chunker/section_table.py` skips Title/Header elements whose
   text is entirely wrapped in parentheses (e.g. `(Stated in U.S. Dollars
   ("US$"))`); the caption body is preserved as text content so the
   preceding real heading stays in `heading_path`.
@@ -173,7 +173,7 @@ alone (hypothesised from balance-sheet question behaviour in trace 2).
 
 ### Current state
 
-- **Reranker code exists** (`src/core/reranker/cohere.py`,
+- **Reranker code exists** (`xrag/core/reranker/cohere.py`,
   `bedrock_cohere.py`) but no `rag-ir-*.yml` sets `retrieval.reranker`.
   MRR@10 ≈ 0.55 with Recall@10 = 0.97 is the textbook "evidence is in top-k
   but not rank 1" pattern — the reranker's designed target.
@@ -235,11 +235,11 @@ sibling leaves quoting the same figure — trace 2 chunk 85 quoting the
 balance sheet). Detail in
 [`retrieval-quality-fixes.md`](retrieval-quality-fixes.md) F5.
 
-- New: `src/core/retrieval/dedup.py::dedup_by_family(hits, top_k)` —
+- New: `xrag/core/retrieval/dedup.py::dedup_by_family(hits, top_k)` —
   walk top-(top_k × 2), drop a chunk if its `parent_chunk_id` or any
   of its `child_chunk_ids` already appeared at higher rank, truncate
   back to `top_k`.
-- Wire into `src/pipelines/helpers.py::run_retrieval` after RRF,
+- Wire into `xrag/pipelines/helpers.py::run_retrieval` after RRF,
   before reranker (rerank on a non-redundant candidate set).
 - Config: `retrieval.options.dedup_family: true` (default false in
   code; `true` in `rag-ir-mvp3.yml`).
@@ -277,8 +277,8 @@ it off in MVP 3 proper.
 
 ### Current state
 
-`grep -n "parent\|child_chunk" src/core/retrieval src/core/reranker
-src/pipelines/rag_query.py` → 0 hits. Retrievers return raw vector-store
+`grep -n "parent\|child_chunk" xrag/core/retrieval xrag/core/reranker
+xrag/pipelines/rag.py` → 0 hits. Retrievers return raw vector-store
 records. When `exclude_parents_from_index=True`, the LLM sees only the
 child chunk; the parent text lives in `chunks.json` and is never consulted.
 
@@ -292,7 +292,7 @@ retrieve → (rerank) → context_expansion → generation
 
 ### Design
 
-- New file: `src/core/retrieval/parent_expansion.py`
+- New file: `xrag/core/retrieval/parent_expansion.py`
 - Interface:
   ```python
   def expand_to_parent(
@@ -310,8 +310,8 @@ retrieve → (rerank) → context_expansion → generation
       """
   ```
 - Wire into:
-  - `src/pipelines/rag_query.py` — call after retrieval, before generation
-  - `src/core/generation/openai.py::_chunks_to_documents` — when
+  - `xrag/pipelines/rag.py` — call after retrieval, before generation
+  - `xrag/core/generation/openai.py::_chunks_to_documents` — when
     `parent_content` present, render it as the document body
 - Config:
   ```yaml
@@ -321,7 +321,7 @@ retrieve → (rerank) → context_expansion → generation
     context_expansion:
       mode: merge   # replace | merge | dedupe | off
   ```
-  `RetrievalConfig` in `src/config/models.py` gains an optional
+  `RetrievalConfig` in `xrag/config/models.py` gains an optional
   `context_expansion: ProviderConfig | None` field.
 - Loading `chunks.json` inline per-query is fine for MVP 3 (artifact is
   ~MB-scale). Cache the parent index on first call.
@@ -369,12 +369,12 @@ config to avoid the extra context-window cost.
 > 10-Ks). Ship the plumbing, but don't expect IR benchmark movement
 > from Gap 2a.
 
-- `src/core/chunker/section_table.py` + `section_token.py`: when the source
+- `xrag/core/chunker/section_table.py` + `section_token.py`: when the source
   normalized element has a `char_offset` hint, accumulate `char_start` /
   `char_end` per chunk. Where offsets aren't available upstream (DOCX
   path through Unstructured), emit `char_start=None` and add a one-time
   log warning per indexing run.
-- `src/core/parser/unstructured.py` + parser preprocess: propagate
+- `xrag/core/parser/unstructured.py` + parser preprocess: propagate
   `char_offset` from Unstructured's `metadata` into normalized elements.
 - Whitelist in `chroma.py`: add `char_start`, `char_end`.
 - **Alternative for DOCX (optional, future):** post-hoc span-computation
@@ -433,7 +433,7 @@ A chunk like "The deal closed at $4.2B" stays anchor-free.
 New enricher: `contextual_summary`.
 
 ```text
-src/core/enrichment/contextual_summary.py
+xrag/core/enrichment/contextual_summary.py
 ```
 
 Contract: for each non-parent chunk, prompt an LLM with `(full_doc_text,
@@ -479,7 +479,7 @@ enrichment:
 ### Caching
 
 Reuse the existing enrichment cache pattern
-(`src/core/enrichment/common.py::load_cache`) — same API as
+(`xrag/core/enrichment/common.py::load_cache`) — same API as
 `auto_keywords` / `auto_questions`. Key by
 `(doc_id, chunk_id, chunk_content_hash, model, max_tokens)` so only
 changed chunks re-run.
@@ -515,7 +515,7 @@ Justify Gap 3 cost on CP, not Faith.
 
 | Gap | File | Change |
 |---|---|---|
-| A1 | `src/core/chunker/section_table.py` | F2 heading-detection fix (shipped), F3 section-body dedup (shipped), F4 long-table row-group split (deferred) |
+| A1 | `xrag/core/chunker/section_table.py` | F2 heading-detection fix (shipped), F3 section-body dedup (shipped), F4 long-table row-group split (deferred) |
 | A1 | `tests/unit/test_chunk_prepare.py` | assertions for F2 (heading path correct on caption-adjacent headings — shipped), F3 (no duplicate paragraph in parent body — shipped) |
 | A2 | `configs/rag-ir-mvp3-chunk-{baseline,fixed,token,hierarchy}.yml` (new, 4 files) | Per-chunker ablation configs, identical otherwise |
 | A2 | `scripts/eval/ir_mvp3_chunker_ablation.sh` (new) | Runs all 4 in sequence on 100-Q; emits a single comparison table to stdout |
@@ -524,21 +524,21 @@ Justify Gap 3 cost on CP, not Faith.
 | 0b | `configs/rag-ir-mvp3.yml` (new) | row b: reranker + `enrichment:` block with `table_context`, `auto_keywords`, `auto_questions` |
 | 0b | `scripts/eval/ir_mvp3.sh` (new) | runner for row b (and row c via env flip) |
 | 0c | `.env` / CI | export `EXCLUDE_PARENTS_FROM_INDEX=true` for row c (or plumb per-config override) |
-| 0d | `src/core/retrieval/dedup.py` (new) | `dedup_by_family` implementation |
-| 0d | `src/pipelines/helpers.py` | call `dedup_by_family` in `run_retrieval` when `retrieval.options.dedup_family` is set |
-| 0d | `src/config/models.py` | add `dedup_family: bool = False` to `RetrievalConfig.options` typing if we tighten it |
+| 0d | `xrag/core/retrieval/dedup.py` (new) | `dedup_by_family` implementation |
+| 0d | `xrag/pipelines/helpers.py` | call `dedup_by_family` in `run_retrieval` when `retrieval.options.dedup_family` is set |
+| 0d | `xrag/config/models.py` | add `dedup_family: bool = False` to `RetrievalConfig.options` typing if we tighten it |
 | 0d | `tests/unit/test_retrieval.py` | parent/child-family dedup correctness |
-| 1 | `src/core/retrieval/parent_expansion.py` (new) | `expand_to_parent` |
-| 1 | `src/config/models.py` | `RetrievalConfig.context_expansion` |
-| 1 | `src/pipelines/rag_query.py` | call expansion between retrieve + generate |
-| 1 | `src/core/generation/openai.py` | render `parent_content` when present |
-| 2a | `src/core/chunker/section_table.py` + `section_token.py` | emit spans (PDF path) |
-| 2a | `src/core/parser/unstructured.py` + preprocess | propagate `char_offset` |
-| 2b | `src/pipelines/indexing.py` | stamp `embedding_model` |
-| 2a+b | `src/core/vector_store/chroma.py` | whitelist `char_start`/`end`, `token_count`, `embedding_model` |
-| 3 | `src/core/enrichment/contextual_summary.py` (new) | enricher (reuse `common.load_cache`) |
-| 3 | `src/core/enrichment/factory.py` | register new step |
-| 3 | `src/pipelines/indexing.py` | consume `contextual_summary` in `_build_embed_text` |
+| 1 | `xrag/core/retrieval/parent_expansion.py` (new) | `expand_to_parent` |
+| 1 | `xrag/config/models.py` | `RetrievalConfig.context_expansion` |
+| 1 | `xrag/pipelines/rag.py` | call expansion between retrieve + generate |
+| 1 | `xrag/core/generation/openai.py` | render `parent_content` when present |
+| 2a | `xrag/core/chunker/section_table.py` + `section_token.py` | emit spans (PDF path) |
+| 2a | `xrag/core/parser/unstructured.py` + preprocess | propagate `char_offset` |
+| 2b | `xrag/pipelines/indexing.py` | stamp `embedding_model` |
+| 2a+b | `xrag/core/vector_store/chroma.py` | whitelist `char_start`/`end`, `token_count`, `embedding_model` |
+| 3 | `xrag/core/enrichment/contextual_summary.py` (new) | enricher (reuse `common.load_cache`) |
+| 3 | `xrag/core/enrichment/factory.py` | register new step |
+| 3 | `xrag/pipelines/indexing.py` | consume `contextual_summary` in `_build_embed_text` |
 | 3 | `configs/enrichment/contextual-summary.yml` (new) | single-step config |
 
 ## Execution order

@@ -10,7 +10,7 @@ If you are using `xrag` from Python code:
 - [`library.md`](library.md): dedicated Python library guide with task-based usage, config, examples, and error handling.
 - [`../examples/`](../examples): runnable examples for quickstart, retrieve-only, multi-tenant use, pre-chunked indexing, export, and error handling.
 - [`sub-plans/xrag-public-api.md`](sub-plans/xrag-public-api.md): detailed design for the high-level `Xrag` client and its resource methods.
-- [`sub-plans/xrag-client-status.md`](sub-plans/xrag-client-status.md): current review findings and implementation gaps in the v0.2 client surface.
+- [`sub-plans/cleanup-tasks.md`](sub-plans/cleanup-tasks.md): open cleanup task tracker for the library + client SDK.
 
 Recommended reading order for library users:
 
@@ -47,7 +47,8 @@ Recommended reading order for a new run:
 - [`sub-plans/chunking-plan.md`](sub-plans/chunking-plan.md): chunking design and strategy comparison.
 - [`sub-plans/ragflow-port-plan.md`](sub-plans/ragflow-port-plan.md): RAGFlow-aligned enrichment and retrieval roadmap.
 - [`sub-plans/indexing-mvp3-plan.md`](sub-plans/indexing-mvp3-plan.md): MVP 3 — closes the remaining Phase-2 AnsRel gap (Gap 0: enable reranker + existing enrichers; Gap 1: parent expansion; Gap 2: span metadata; Gap 3: contextual summaries).
-- [`sub-plans/indexing-backlog.md`](sub-plans/indexing-backlog.md): trigger-promoted items (ColBERT, late chunking, HyDE, multi-hop, agentic routing, structured domain fields, temporal ranking, embedding-model versioning, auto-merging retrieval). Pulled into an active plan only when their trigger condition fires.
+- [`sub-plans/indexing-backlog.md`](sub-plans/indexing-backlog.md): trigger-promoted items (ColBERT, late chunking, HyDE, multi-hop, agentic routing, structured domain fields, temporal ranking, embedding-model versioning, auto-merging retrieval, retrieved-context token optimization). Pulled into an active plan only when their trigger condition fires.
+- [`sub-plans/cleanup-tasks.md`](sub-plans/cleanup-tasks.md): open task tracker for the library + client SDK cleanup work. Stable IDs (`LIB-NN`, `SDK-NN`, `INT-NN`), TDD steps, dependency edges. Closed tasks are deleted, not archived — git history is the audit trail.
 - [`sub-plans/eval-dataset-generation-plan.md`](sub-plans/eval-dataset-generation-plan.md): synthetic and benchmark dataset generation design.
 - [`eval-create-dataset-plan.md`](eval-create-dataset-plan.md): eval dataset command plan.
 

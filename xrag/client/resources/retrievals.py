@@ -66,9 +66,16 @@ class RetrievalsResource:
 
         t0 = time.perf_counter()
         try:
-            retrieved = await asyncio.to_thread(
-                run_retrieval, retriever, reranker, query, retrieval_cfg
+            retrieved = await asyncio.wait_for(
+                asyncio.to_thread(run_retrieval, retriever, reranker, query, retrieval_cfg),
+                timeout=self._client._timeout_s,
             )
+        except TimeoutError as e:
+            raise XragError(
+                f"retrieval exceeded timeout of {self._client._timeout_s}s",
+                code="timeout",
+                request_id=request_id,
+            ) from e
         except Exception as e:
             msg = str(e).lower()
             if "doesn't exist" in msg or "not found" in msg or "no such collection" in msg:

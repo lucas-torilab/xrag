@@ -75,7 +75,7 @@ UTC** with millisecond precision and a trailing `Z`
 | Resource | Format |
 |---|---|
 | Document | `doc_` + 26-char Crockford-base32 ULID — `doc_01HXY3J7B0Q2T1V0WC9V8M2K8R` |
-| Chunk | `{doc_id}:chunk:{n}` — preserves the chunker's existing scheme (see `src/core/chunker/section_table.py:62-68`) |
+| Chunk | `{doc_id}:chunk:{n}` — preserves the chunker's existing scheme (see `xrag/core/chunker/section_table.py:62-68`) |
 | Run | The pipeline's existing `run_id` (UTC stamp + 4-char hex) is surfaced unchanged on the document row |
 | Tenant / partition | `^[a-z0-9_-]{1,64}$`, lowercase ASCII |
 
@@ -147,7 +147,7 @@ existing Ragie queries unchanged.
 | `$and`, `$or` | array of clauses | Non-trivially combinable. |
 
 Implementation translates the tree into the existing Qdrant payload
-filter (`src/core/vector_store/qdrant.py:242-269`). A leaf with
+filter (`xrag/core/vector_store/qdrant.py:242-269`). A leaf with
 `$eq`/scalar maps to Qdrant `MatchValue`; `$in` maps to `MatchAny`. We
 expand the translator for `$ne`, `$gt`/`$gte`/`$lt`/`$lte`, `$nin`,
 and boolean composition — all are already supported by Qdrant via
@@ -320,7 +320,7 @@ driven by `IngestEvent.stage_started` callbacks (see
 is best-effort: `0` until parsing starts, `25` per completed stage,
 nudged to a per-batch fraction during indexing thanks to the
 `ProgressTick` events the pipeline already emits
-(`src/models/ingest.py:68-77`).
+(`xrag/models/ingest.py:68-77`).
 
 > **Why a coarser status enum than Ragie.** Ragie exposes
 > `pending → partitioning → partitioned → refined → chunked → indexed
@@ -374,7 +374,7 @@ matching Ragie's
 **Field source.** `id`, `document_id`, `index`, `text`, and the
 metadata block are projected from the chunk record produced by
 `SectionTableChunker.run()` (see
-`src/core/chunker/section_table.py:62-91`). Renames are kept narrow:
+`xrag/core/chunker/section_table.py:62-91`). Renames are kept narrow:
 `chunk_id → id`, `doc_id → document_id`, `chunk_index → index`,
 `content → text`. Everything else lives under `metadata` so the
 external surface does not leak internal field names like
@@ -486,8 +486,8 @@ ingest timestamp on chunk payloads. Tracked in [§ 11](#11-future-work).
 **Behavior:**
 
 - Tenant filter is **always** added — identical to
-  `_apply_pipeline_filter` (`src/pipelines/rag_query.py:21-35`),
-  which we lift into `src/pipelines/helpers.py` as a reusable helper
+  `_apply_pipeline_filter` (`xrag/pipelines/rag.py:21-35`),
+  which we lift into `xrag/pipelines/helpers.py` as a reusable helper
   (refactor item 1 in the master plan).
 - The reranker, embedding, vector store, and retriever are built once
   per process at lifespan startup and reused per request — see
@@ -505,7 +505,7 @@ ranking signal:
 | Retriever | Scale | Meaning |
 |---|---|---|
 | `simple` (vector-only) | 0..1 (cosine) | Higher is more similar. |
-| `hybrid` (BM25 + vector RRF) | 0..1-ish | RRF-fused rank score (`src/core/retrieval/hybrid.py:44-58`). Higher is better. **Not** a probability. |
+| `hybrid` (BM25 + vector RRF) | 0..1-ish | RRF-fused rank score (`xrag/core/retrieval/hybrid.py:44-58`). Higher is better. **Not** a probability. |
 | `hybrid` + reranker | reranker output | Cohere rerank score; higher is better. |
 
 The score scale is **not** comparable across retrievers — this is the
@@ -519,7 +519,7 @@ true` (default in `rag-ir-mvp3.yml`), we drop parent/child near-
 duplicates from the candidate set before reranking. This is invisible
 on the wire — no API surface — but it changes the result count: the
 retriever may be asked for more candidates internally to compensate
-(`DEDUP_OVERFETCH = 2` in `src/pipelines/helpers.py:18`). Documented
+(`DEDUP_OVERFETCH = 2` in `xrag/pipelines/helpers.py:18`). Documented
 here so callers don't see a surprise mismatch between requested
 `top_k` and the count returned (which can be smaller, but never
 larger).
@@ -531,7 +531,7 @@ larger).
 ### 5.1 `POST /v1/generations`
 
 Retrieval-augmented generation: retrieve, then run the LLM on the
-fused context. Wraps `run_rag_query` (`src/pipelines/rag_query.py`).
+fused context. Wraps `run_rag` (`xrag/pipelines/rag.py`).
 
 **Request:**
 
@@ -722,7 +722,7 @@ Swagger UI at `/v1/docs`. Both are gated behind auth in any
 non-development deploy (master plan polish item).
 
 The spec is generated automatically by FastAPI from the Pydantic
-models in `src/api/models.py`; we never hand-edit it. Schemas listed
+models in `xrag/api/models.py`; we never hand-edit it. Schemas listed
 in this document are the source of truth — tests assert
 shape parity (`tests/unit/api/test_openapi_shapes.py`).
 
@@ -743,11 +743,11 @@ item.
 - **Webhook on `ready` / `failed`.**
 - **SSE event stream `GET /v1/documents/{id}/events`.**
 - **Connections / source connectors** — Ragie has Google Drive,
-  Notion, etc. We will model these as `src/core/source_connector/`
+  Notion, etc. We will model these as `xrag/core/source_connector/`
   providers; out of scope for this plan.
 - **Entity extraction endpoint** (Ragie parity, low priority).
 - **Per-tenant model overrides** (different embedding models per
   tenant) — costs are concentrated in two places: changing the
   collection-per-tenant story, and gating retrieval against an
   `embedding_model` payload field that already exists
-  (`src/pipelines/indexing.py:142-147`).
+  (`xrag/pipelines/indexing.py:142-147`).

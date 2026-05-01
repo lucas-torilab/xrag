@@ -320,7 +320,7 @@ viewpoint.
 
 What's already in place vs. what's missing.
 
-### 5.1 Chunkers shipped (`src/core/chunker/`)
+### 5.1 Chunkers shipped (`xrag/core/chunker/`)
 
 | Provider | Family | Notes |
 |---|---|---|
@@ -332,10 +332,10 @@ The full design + when-to-use guide is in [`docs/chunker.md`](../chunker.md).
 None of these are semantic/LLM-driven, late, or contextual — that's
 the natural next axis to explore.
 
-### 5.2 Eval today (`src/core/evaluation/`, `scripts/eval/`)
+### 5.2 Eval today (`xrag/core/evaluation/`, `scripts/eval/`)
 
 - `RagasEvaluator` runs faithfulness + answer_relevancy + context_precision
-  (default), optionally context_recall — see `src/core/evaluation/ragas_eval.py`.
+  (default), optionally context_recall — see `xrag/core/evaluation/ragas_eval.py`.
 - Deterministic IR metrics (hit, recall, MRR@10) and num_match are
   stamped per run; runs append to `experiments/eval/experiments.jsonl`
   and roll up via `scripts/eval/compile_benchmark.py` into

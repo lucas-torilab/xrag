@@ -1,10 +1,11 @@
-.PHONY: sync lint format check unit-test parser parser-smoke precommit-install precommit-run
+.PHONY: sync lint format check unit-test integration-test parser parser-smoke precommit-install precommit-run
 
 sync:
 	uv sync
 
 lint:
 	uv run ruff check .
+	uv run ruff format --check .
 
 format:
 	uv run ruff format .
@@ -14,6 +15,9 @@ check: lint
 
 unit-test:
 	uv run pytest tests/unit -q
+
+integration-test:
+	uv run pytest tests/integration -q
 
 parser:
 	uv run python -m xrag.cli parser --config configs/baseline.yml --pretty

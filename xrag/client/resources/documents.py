@@ -158,6 +158,14 @@ class DocumentsResource:
         """Ingest one document and return its resulting document record.
 
         Args:
+            source: Path, raw ``bytes``, or a binary file-like object.
+                **Ownership note for ``BinaryIO``:** the SDK reads from
+                the handle but does **not** close it — the caller retains
+                ownership. This matches the stdlib convention
+                (``pickle.load``, ``json.load``, ``shutil.copyfileobj``).
+                Wrap the open in a ``with`` block on the caller side, or
+                pass a ``Path`` instead to delegate file lifecycle to the
+                SDK.
             keep_artifacts: ``None`` keeps ephemeral dirs only on failure and
                 always preserves explicit paths. ``True`` never auto-deletes.
                 ``False`` deletes on success and wipes ephemeral dirs on failure.
@@ -175,12 +183,21 @@ class DocumentsResource:
             external_id=external_id,
         )
 
-        source_path = await asyncio.to_thread(
-            self._materialize_source,
-            source,
-            effective_tenant,
-            name,
-        )
+        try:
+            source_path = await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._materialize_source,
+                    source,
+                    effective_tenant,
+                    name,
+                ),
+                timeout=self._client._ingest_timeout_s,
+            )
+        except TimeoutError as e:
+            raise XragError(
+                f"ingest exceeded timeout of {self._client._ingest_timeout_s}s",
+                code="ingest_timeout",
+            ) from e
 
         effective_artifacts_dir, was_ephemeral = self._client._resolve_artifact_dir(artifacts_dir)
 
@@ -230,7 +247,16 @@ class DocumentsResource:
         success = False
         doc: Document | None = None
         try:
-            doc = await asyncio.to_thread(_do)
+            try:
+                doc = await asyncio.wait_for(
+                    asyncio.to_thread(_do),
+                    timeout=self._client._ingest_timeout_s,
+                )
+            except TimeoutError as e:
+                raise XragError(
+                    f"ingest exceeded timeout of {self._client._ingest_timeout_s}s",
+                    code="ingest_timeout",
+                ) from e
             success = True
         finally:
             keep = _should_keep_artifacts(
@@ -294,12 +320,21 @@ class DocumentsResource:
             )
 
         vs = self._client._get_vector_store(doc.collection)
-        payloads, next_offset = await asyncio.to_thread(
-            vs.scroll,
-            filter={"tenant_id": effective_tenant, "document_id": document_id},
-            limit=limit,
-            offset=cursor,
-        )
+        try:
+            payloads, next_offset = await asyncio.wait_for(
+                asyncio.to_thread(
+                    vs.scroll,
+                    filter={"tenant_id": effective_tenant, "document_id": document_id},
+                    limit=limit,
+                    offset=cursor,
+                ),
+                timeout=self._client._timeout_s,
+            )
+        except TimeoutError as e:
+            raise XragError(
+                f"list_chunks exceeded timeout of {self._client._timeout_s}s",
+                code="timeout",
+            ) from e
         return ChunksPage(
             chunks=[payload_to_chunk(p) for p in payloads],
             next_cursor=str(next_offset) if next_offset is not None else None,
@@ -330,10 +365,19 @@ class DocumentsResource:
             )
 
         vs = self._client._get_vector_store(doc.collection)
-        await asyncio.to_thread(
-            vs.delete_by_filter,
-            {"tenant_id": effective_tenant, "document_id": document_id},
-        )
+        try:
+            await asyncio.wait_for(
+                asyncio.to_thread(
+                    vs.delete_by_filter,
+                    {"tenant_id": effective_tenant, "document_id": document_id},
+                ),
+                timeout=self._client._timeout_s,
+            )
+        except TimeoutError as e:
+            raise XragError(
+                f"delete exceeded timeout of {self._client._timeout_s}s",
+                code="timeout",
+            ) from e
         # Pop only after the delete succeeds so a partial failure can be retried.
         self._client._doc_registry.pop(document_id, None)
         self._client._invalidate_retrievers(doc.collection)
@@ -414,16 +458,25 @@ class DocumentsResource:
             raw_model = embed_cfg.options.get("model")
             model_tag = f"{raw_model}" if isinstance(raw_model, str) else embed_cfg.provider
 
-        chunk_count = await asyncio.to_thread(
-            _embed_and_store,
-            embedding,
-            vs,
-            chunk_list,
-            effective_tenant,
-            doc_id,
-            embed_opts,
-            model_tag,
-        )
+        try:
+            chunk_count = await asyncio.wait_for(
+                asyncio.to_thread(
+                    _embed_and_store,
+                    embedding,
+                    vs,
+                    chunk_list,
+                    effective_tenant,
+                    doc_id,
+                    embed_opts,
+                    model_tag,
+                ),
+                timeout=self._client._ingest_timeout_s,
+            )
+        except TimeoutError as e:
+            raise XragError(
+                f"index_chunks exceeded timeout of {self._client._ingest_timeout_s}s",
+                code="ingest_timeout",
+            ) from e
 
         now = datetime.now(UTC)
         doc = Document(
@@ -450,6 +503,7 @@ class DocumentsResource:
         tenant_id: str | None = None,
         output: str | Path | None = None,
         include_embeddings: bool = False,
+        max_in_memory: int = 10_000,
     ) -> list[Chunk] | Path:
         """Export chunks to memory or to a JSON envelope file.
 
@@ -466,6 +520,11 @@ class DocumentsResource:
             include_embeddings: Attach each chunk's embedding under
                 ``metadata.__embedding__``. Off by default — vectors are
                 large (~6 KB per 1536-dim float32 chunk).
+            max_in_memory: Hard cap on the number of chunks returned by
+                the in-memory path (``output=None``). Exceeding it raises
+                :class:`XragValidationError` with code
+                ``chunks_too_large_for_memory``. Ignored when ``output``
+                is set — the file path streams to disk.
         """
         effective_tenant = resolve_tenant(self._bound_tenant, tenant_id)
         filter_dict: dict[str, Any] = {"tenant_id": effective_tenant}
@@ -475,25 +534,47 @@ class DocumentsResource:
         vs = self._client._get_vector_store(collection)
 
         if output is None:
-            return await asyncio.to_thread(
-                self._scroll_to_list,
-                vs,
-                filter_dict,
-                include_embeddings,
-            )
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self._scroll_to_list,
+                        vs,
+                        filter_dict,
+                        include_embeddings,
+                        max_in_memory,
+                    ),
+                    timeout=self._client._timeout_s,
+                )
+            except TimeoutError as e:
+                raise XragError(
+                    f"export_chunks exceeded timeout of {self._client._timeout_s}s",
+                    code="timeout",
+                ) from e
 
         out_path = Path(output)
-        return await asyncio.to_thread(
-            self._scroll_to_file,
-            vs,
-            filter_dict,
-            out_path,
-            include_embeddings,
-        )
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._scroll_to_file,
+                    vs,
+                    filter_dict,
+                    out_path,
+                    include_embeddings,
+                ),
+                timeout=self._client._timeout_s,
+            )
+        except TimeoutError as e:
+            raise XragError(
+                f"export_chunks exceeded timeout of {self._client._timeout_s}s",
+                code="timeout",
+            ) from e
 
     @staticmethod
     def _scroll_to_list(
-        vs: Any, filter_dict: dict[str, Any], include_embeddings: bool
+        vs: Any,
+        filter_dict: dict[str, Any],
+        include_embeddings: bool,
+        max_in_memory: int,
     ) -> list[Chunk]:
         chunks: list[Chunk] = []
         offset: Any = None
@@ -506,6 +587,13 @@ class DocumentsResource:
             )
             for p in payloads:
                 chunks.append(payload_to_chunk(p, include_embedding=include_embeddings))
+                if len(chunks) > max_in_memory:
+                    raise XragValidationError(
+                        f"export_chunks would return {len(chunks)} chunks "
+                        f"(exceeds max_in_memory={max_in_memory}); "
+                        f"pass output=<path> to write to file",
+                        code="chunks_too_large_for_memory",
+                    )
             if offset is None:
                 break
         return chunks
@@ -576,6 +664,9 @@ class DocumentsResource:
         """Return a local file path for the ingest source.
 
         Bytes and file-like objects are spooled into ``upload_dir/<tenant>/``.
+        For ``BinaryIO`` inputs, the caller retains ownership of the handle —
+        we read from it, never close it (stdlib convention; see ``ingest``
+        docstring).
         """
         upload_dir = self._client._upload_dir / tenant_id
         upload_dir.mkdir(parents=True, exist_ok=True)

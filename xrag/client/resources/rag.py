@@ -77,7 +77,16 @@ class RagResource:
 
         t0 = time.perf_counter()
         try:
-            retrieved, gen = await asyncio.to_thread(_retrieve_then_generate)
+            retrieved, gen = await asyncio.wait_for(
+                asyncio.to_thread(_retrieve_then_generate),
+                timeout=self._client._timeout_s,
+            )
+        except TimeoutError as e:
+            raise XragError(
+                f"rag.ask exceeded timeout of {self._client._timeout_s}s",
+                code="timeout",
+                request_id=request_id,
+            ) from e
         except XragError:
             raise
         except Exception as e:

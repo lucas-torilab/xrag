@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -14,11 +15,17 @@ from tools.pipelines.eval_run import (
     _aggregate_deterministic_metrics,
     _compute_deterministic_metrics,
     _extract_number,
-    _family_key,
     _numeric_match,
+    run_eval_pipeline,
 )
-from xrag.config.models import ProviderConfig
-from xrag.pipelines.helpers import count_context_chars
+from xrag.config.models import (
+    AppConfig,
+    PipelineConfig,
+    ProviderConfig,
+    RetrievalConfig,
+    SourceConfig,
+)
+from xrag.pipelines.helpers import count_context_chars, family_key
 
 
 def _build_financebench_jsonl(tmp_path: Path) -> Path:
@@ -397,14 +404,14 @@ def test_top_k_redundancy_all_distinct() -> None:
     assert metrics["top_k_redundancy"] == 0.0
 
 
-def test_family_key_uses_parent_id_when_present() -> None:
+def testfamily_key_uses_parent_id_when_present() -> None:
     """Child chunks resolve to their parent's ID for family grouping."""
     child = {"chunk_id": "doc:chunk:108", "parent_chunk_id": "doc:chunk:107"}
     parent = {"chunk_id": "doc:chunk:107", "parent_chunk_id": None}
     orphan = {"chunk_id": "doc:chunk:5"}
-    assert _family_key(child) == "doc:chunk:107"
-    assert _family_key(parent) == "doc:chunk:107"
-    assert _family_key(orphan) == "doc:chunk:5"
+    assert family_key(child) == "doc:chunk:107"
+    assert family_key(parent) == "doc:chunk:107"
+    assert family_key(orphan) == "doc:chunk:5"
 
 
 def test_count_context_chars_sums_and_means_content() -> None:
@@ -477,3 +484,120 @@ def test_aggregate_rank_metric_reports_percentiles_not_mean() -> None:
     assert aggregated["deterministic.retrieval_hit"] == 0.75
     # No plain "first_evidence_rank" key — only the percentile ones
     assert "deterministic.first_evidence_rank" not in aggregated
+
+
+# --- Per-question error isolation (P0 #1) ---
+
+
+def _build_eval_app_config() -> AppConfig:
+    """Minimal AppConfig sufficient for run_eval_pipeline with mocked builders."""
+    return AppConfig(
+        pipeline=PipelineConfig(name="test"),
+        sources=[SourceConfig(path=Path("dummy.pdf"), doc_id="test")],
+        parser=ProviderConfig(provider="unstructured", options={}),
+        embedding=ProviderConfig(provider="openai", options={}),
+        vector_store=ProviderConfig(provider="chroma", options={}),
+        retrieval=RetrievalConfig(provider="simple", options={"top_k": 3}),
+        generation=ProviderConfig(provider="openai", options={"model": "gpt-test"}),
+    )
+
+
+@patch("tools.pipelines.eval_run.build_evaluator")
+@patch("xrag.pipelines.rag.build_generator")
+@patch("xrag.pipelines.rag.build_reranker")
+@patch("xrag.pipelines.rag.build_retriever")
+@patch("xrag.pipelines.rag.build_vector_store")
+@patch("xrag.pipelines.rag.build_embedding")
+@patch("xrag.pipelines.rag.build_tracer")
+@patch("tools.pipelines.eval_run.build_eval_dataset")
+def test_run_eval_pipeline_isolates_per_question_failure(
+    mock_build_dataset: MagicMock,
+    mock_build_tracer: MagicMock,
+    mock_build_emb: MagicMock,
+    mock_build_vs: MagicMock,
+    mock_build_ret: MagicMock,
+    mock_build_rr: MagicMock,
+    mock_build_gen: MagicMock,
+    mock_build_evaluator: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """A generator failure on one question must NOT crash the whole eval run."""
+    questions = [
+        EvalQuestion(
+            question_id="q-good",
+            question="ok question",
+            ground_truth="answer",
+            doc_id="doc1",
+            evidence_chunk_ids=[],
+        ),
+        EvalQuestion(
+            question_id="q-bad",
+            question="bad question",
+            ground_truth="answer",
+            doc_id="doc1",
+            evidence_chunk_ids=[],
+        ),
+    ]
+    mock_dataset = MagicMock()
+    mock_dataset.load.return_value = questions
+    mock_build_dataset.return_value = mock_dataset
+
+    from xrag.core.embedding.base import BaseEmbedding
+    from xrag.core.generation.base import BaseGenerator
+    from xrag.core.retrieval.base import BaseRetriever
+    from xrag.core.tracing.base import BaseTracer
+    from xrag.core.vector_store.base import BaseVectorStore
+
+    tracer = MagicMock(spec=BaseTracer)
+    tracer.get_callbacks.return_value = []
+    mock_build_tracer.return_value = tracer
+    mock_build_emb.return_value = MagicMock(spec=BaseEmbedding)
+    mock_build_vs.return_value = MagicMock(spec=BaseVectorStore)
+
+    mock_retriever = MagicMock(spec=BaseRetriever)
+    mock_retriever.retrieve.return_value = [
+        {"chunk_id": "c1", "content": "some content", "score": 0.9}
+    ]
+    mock_build_ret.return_value = mock_retriever
+
+    mock_generator = MagicMock(spec=BaseGenerator)
+
+    def _generate(question: str, retrieved: list, options: dict) -> dict:
+        if question == "bad question":
+            raise RuntimeError("boom: simulated provider timeout")
+        return {
+            "answer": "ok",
+            "model": "gpt-test",
+            "context_chunk_ids": ["c1"],
+        }
+
+    mock_generator.generate.side_effect = _generate
+    mock_build_gen.return_value = mock_generator
+
+    config = _build_eval_app_config()
+    eval_dataset_config = ProviderConfig(provider="testset", options={})
+
+    output_dir = tmp_path / "eval_run"
+    # Must not raise — failures are isolated to per-question records.
+    result = run_eval_pipeline(
+        config=config,
+        eval_dataset_config=eval_dataset_config,
+        output_dir=output_dir,
+        full_eval=False,
+    )
+
+    per_question_path = output_dir / "per_question.jsonl"
+    assert per_question_path.exists()
+    records = [json.loads(line) for line in per_question_path.read_text().splitlines()]
+    assert len(records) == 2
+
+    bad = next(r for r in records if r["question_id"] == "q-bad")
+    assert "error" in bad
+    assert bad["error"]["type"] == "RuntimeError"
+    assert "boom" in bad["error"]["message"]
+
+    good = next(r for r in records if r["question_id"] == "q-good")
+    assert "error" not in good
+    assert good["answer"] == "ok"
+
+    assert result.question_count == 2

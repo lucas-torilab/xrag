@@ -42,7 +42,7 @@ Worth saying out loud — these are non-trivial calls and they are correct:
   global state (because `_apply_pipeline_filter` writes into
   `retrieval_config.options["filter"]`) is the right instinct.
 - **Singleton retrieval service with lazy warmup.** Matches what the
-  hybrid retriever already does (`src/core/retrieval/hybrid.py:116-133`).
+  hybrid retriever already does (`xrag/core/retrieval/hybrid.py:116-133`).
   Cold-start cost is paid once.
 - **Coarse status enum tied to existing `IngestEvent`s.** The plan
   correctly resists Ragie's nine-state machine and exposes only what
@@ -79,7 +79,7 @@ route handler.
 
 **Fix (~1 h).**
 
-1. Define `JobQueue` interface in `src/api/services/queue.py`:
+1. Define `JobQueue` interface in `xrag/api/services/queue.py`:
 
    ```python
    class JobQueue(ABC):
@@ -242,7 +242,7 @@ because route logs say nothing about request_id.
 **Fix (~1 h).** Use stdlib `logging` with a `ContextVar`-backed filter:
 
 ```python
-# src/api/logging_setup.py
+# xrag/api/logging_setup.py
 import logging
 from contextvars import ContextVar
 import json, sys
@@ -340,14 +340,14 @@ exhaust memory parsing it. Cap JSON bodies separately.
 
 ### P1-C. `request_id` should also tag Qdrant + OpenAI calls
 
-The pipeline already has tracing (`src/core/tracing/`). Phase 1
+The pipeline already has tracing (`xrag/core/tracing/`). Phase 1
 should ensure the LangSmith run carries `metadata={"request_id":
 ..., "tenant_id": ..., "document_id": ...}` so a 500 on retrieval
 links cleanly to its LangSmith trace. Tracking down "which retrieval
 took 12s last Tuesday" is a daily task otherwise.
 
 **Fix.** Pass `request_id` into the existing tracer's `metadata`
-field. The tracer factory (`src/core/tracing/factory.py`) already
+field. The tracer factory (`xrag/core/tracing/factory.py`) already
 supports this; just plumb it through the retrieval service.
 
 ### P1-D. Status-update SQL races
@@ -419,7 +419,7 @@ This drops the largest commit from ~3 h to three ~1 h commits, each
 with a clean test scope. PR review gets dramatically better.
 
 **Step 9 (vector-store `scroll`) can ship before Step 7.** It only
-touches `src/core/vector_store/` and is dependency-free. Pulling it
+touches `xrag/core/vector_store/` and is dependency-free. Pulling it
 forward de-risks step 10 because the new abstract method's API can
 be reviewed independently of the route work.
 
@@ -526,7 +526,7 @@ instincts might say otherwise:
   deferred to Phase 2 with the DELETE endpoint.
 - **No multi-Qdrant-collection per tenant.** Phase 1 single-collection
   with payload filter is correct (Qdrant's `is_tenant=True` index is
-  already wired — `src/core/vector_store/qdrant.py:188-208`).
+  already wired — `xrag/core/vector_store/qdrant.py:188-208`).
 - **No connection pooling.** SQLite per-request is fine; don't import
   SQLAlchemy.
 - **No Pydantic v2 → v3 prep.** Out of scope.

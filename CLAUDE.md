@@ -11,7 +11,8 @@ uv sync                    # Install/lock dependencies
 make lint                  # Ruff check
 make format                # Ruff format
 make check                 # Lint + compileall
-make unit-test             # pytest tests/unit -q
+make unit-test             # pytest tests/unit -q   (hermetic; runs in CI)
+make integration-test      # pytest tests/integration -q  (network; not in CI)
 make precommit-install     # Install pre-commit hooks (ruff auto-fix)
 ```
 
@@ -20,10 +21,18 @@ Run a single test file:
 uv run pytest tests/unit/test_config.py -q
 ```
 
+**Test layout:** `tests/unit/` is hermetic — every test must run offline,
+using mocks/fakes/stubs for any provider client (OpenAI, Qdrant, Cohere,
+LangSmith). Tests that need real network calls go in `tests/integration/`
+and use the `requires_network` / `requires_qdrant` / `requires_openai`
+pytest markers; see `tests/integration/README.md` for the convention.
+The unit suite is what gates CI and PRs; integration tests are run on
+demand by humans with the right env set.
+
 Run the CLI:
 ```bash
-uv run python -m src.cli --help
-uv run python -m src.cli parser --config configs/baseline.yml --pretty
+uv run python -m xrag.cli --help
+uv run python -m xrag.cli parser --config configs/baseline.yml --pretty
 ```
 
 **Post-change checklist:** Always run `make lint` and `make unit-test` after changes. Also run a live CLI verification when the change affects CLI behavior or pipeline output.
@@ -136,34 +145,34 @@ If the table in `docs/BENCHMARK.md` disagrees with the log, the log wins.
 
 ### Core Pattern: Provider Subsystems
 
-Each subsystem in `src/core/` follows the same three-file pattern:
+Each subsystem in `xrag/core/` follows the same three-file pattern:
 - `base.py` — abstract interface (e.g., `BaseParser`, `BaseChunker`)
 - `factory.py` — builds the concrete provider from config
 - `<provider>.py` — implementation (e.g., `unstructured.py`, `ragflow.py`)
 
-Provider names in YAML configs map directly to filenames: `parser.provider: unstructured` → `src/core/parser/unstructured.py`.
+Provider names in YAML configs map directly to filenames: `parser.provider: unstructured` → `xrag/core/parser/unstructured.py`.
 
 Current subsystems: `parser/`, `convert/`, `chunker/`, `artifact_store/`, `embedding/`, `vector_store/`, `retrieval/`, `generation/`, `evaluation/`, `dataset_generation/`.
 
 ### Pipelines
 
-`src/pipelines/` contains thin orchestration layers that:
-1. Load config → Pydantic models (`src/config/models.py`)
+`xrag/pipelines/` contains thin orchestration layers that:
+1. Load config → Pydantic models (`xrag/config/models.py`)
 2. Build subsystem instances via factories
 3. Chain stages and persist artifacts via `ArtifactStore`
 
-Each pipeline returns a typed result from `src/models/result.py`.
+Each pipeline returns a typed result from `xrag/models/result.py`.
 
 ### Config System
 
-- YAML files in `configs/` define runtime behavior (parsed by `src/config/loader.py`)
-- Pydantic models in `src/config/models.py` validate all config shapes
-- Environment secrets (e.g., `UNSTRUCTURED_API_KEY`, `OPENAI_API_KEY`) loaded from `.env` via pydantic-settings (`src/config/settings.py`)
+- YAML files in `configs/` define runtime behavior (parsed by `xrag/config/loader.py`)
+- Pydantic models in `xrag/config/models.py` validate all config shapes
+- Environment secrets (e.g., `UNSTRUCTURED_API_KEY`, `OPENAI_API_KEY`) loaded from `.env` via pydantic-settings (`xrag/config/settings.py`)
 - Any code that needs an API key must read it from `get_settings()` and pass it explicitly to clients — do not rely on clients auto-detecting env vars
 
 ### CLI Entry Point
 
-`src/cli.py` defines all commands via Typer. Installed as `rag-cli` script.
+`xrag/cli.py` defines all commands via Typer. Installed as `rag-cli` script.
 
 | Command | Description |
 |---|---|
@@ -186,17 +195,64 @@ Each pipeline returns a typed result from `src/models/result.py`.
 ### Programmatic ingestion (backend integration)
 
 The `ingest` CLI command is a thin shim over `run_ingest_pipeline` in
-`src/pipelines/ingest.py`. A backend service can import it directly and
+`xrag/pipelines/ingest.py`. A backend service can import it directly and
 build `AppConfig` from a request body — no YAML required. Inputs and
 outputs are typed via `IngestRequest` / `IngestResult` in
-`src/models/ingest.py`; pass `on_event` to receive `IngestEvent`s
+`xrag/models/ingest.py`; pass `on_event` to receive `IngestEvent`s
 (stage transitions, per-source progress, batch ticks) for streaming UX.
 See `docs/sub-plans/ingest-module-plan.md` for the full design.
+
+## Plan before implementation
+
+For any task pulled from `docs/sub-plans/cleanup-tasks.md` or any
+non-trivial feature work, produce a plan **before writing code** and
+get the user's acceptance on it. Plans live in chat, not in files —
+the task tracker already holds the durable spec; the plan is the
+agreement on *how* before the diff lands.
+
+A plan must cover, in this order:
+
+1. **Goal.** 1–2 sentences naming what changes and why. Mirror the
+   task tracker entry's "Why" line.
+2. **Solution overview.** The shape of the change as a bullet list:
+   files touched, new abstractions introduced, the surface that
+   callers see. Not prose.
+3. **Patterns invoked.** When the change uses a recognizable design
+   pattern or code best-practice idiom (Strategy, Decorator, Builder,
+   Double-Checked Locking, dependency injection, Null Object,
+   context manager protocol, async iterator, registry, etc.):
+   - **Name it** explicitly.
+   - State **why it fits** this problem.
+   - List **alternatives considered** and why each was rejected
+     (1–2 lines each).
+   - List **trade-offs** — at least one pro and one con. Patterns
+     are tools, not virtue; if the only "con" you can think of is
+     "more code," you haven't thought hard enough.
+
+   When no recognizable pattern is in play, **skip this section**.
+   Don't invent one to look thorough.
+4. **TDD checkpoints.** The failing test(s) you'll write first,
+   named explicitly (file::test_name). For race-condition or
+   timing-sensitive tests, describe how you'll make the failure
+   deterministic (mock-with-sleep, etc.).
+5. **Acceptance criteria.** Mirror the task tracker checklist
+   verbatim — no scope creep mid-plan.
+
+After acceptance, the plan is the contract. If implementation reveals
+the plan was wrong, **update the plan and re-confirm** rather than
+silently diverging. Don't bundle scope from other tasks in.
 
 ## Coding Conventions
 
 - Python 3.11+, ruff line-length 100, double quotes, 4-space indent
-- Pydantic models (not dataclasses) for config and domain data
+- Pydantic models (not dataclasses) for config and domain data,
+  **including parameter-object bundles** (e.g. `RagStack` collecting
+  providers + per-call configs). When the bundle holds opaque
+  non-Pydantic types (provider instances, third-party clients), use
+  `model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)`
+  rather than reaching for `@dataclass`. Pydantic still enforces the
+  field-presence contract; `arbitrary_types_allowed` only relaxes
+  inner-type validation, which we don't have for ABCs anyway.
 - Google-style docstrings on all functions and classes. Use the Google Python
   style guide shape as the canonical format, matching popular Google-maintained
   Python open source projects.
@@ -212,7 +268,9 @@ See `docs/sub-plans/ingest-module-plan.md` for the full design.
   - Do not include empty or placeholder sections.
 - Conventional Commits: `feat(parser):`, `fix(config):`, `test(chunker):`, `docs(plans):`
 - Update `docs/plans.md` and component-specific plan docs when implementation changes design or scope
-- If implementation work closes or changes a tracked `xrag` client issue, update `docs/sub-plans/xrag-client-status.md` in the same change and adjust the item status.
+- Open cleanup-task tracking lives in `docs/sub-plans/cleanup-tasks.md`. Closed tasks are deleted, not archived — git history is the audit trail.
+- **GitHub workflow conventions** (commits, PR template, merge strategy, issue conventions) follow [`docs/contributing.md`](docs/contributing.md), which adapts the [`openclaw/openclaw`](https://github.com/openclaw/openclaw) playbook. Key points: Conventional Commits, **squash-merge** for every PR, four-bullet PR summary (Problem / Why / What changed / What did NOT change), one concern per PR, mark AI-assisted work in the PR body. Read the doc once before opening your first PR; it's the contract.
+- **PR size budget — non-negotiable.** Soft target: ≤ 5 commits, ≤ 10 files, ≤ 500 net lines, **one concern**. Hard ceiling: ≤ 10 commits, ≤ 25 files, ≤ 1500 net lines. When any limit is in sight, **stop and split** rather than continuing on the same branch. AI iteration speed makes "while we're at it" cheap to add and expensive to review; file additional work in `docs/sub-plans/cleanup-tasks.md` and defer to a follow-up PR. Doc-only sweeps, strategic refactors, and tactical bug fixes belong in separate PRs even when they're related. The branch name is the scope contract — if the work pivots away from it, start a new branch. See `docs/contributing.md §4` for the PR #3 retrospective that established these rules.
 - `data/artifacts/` is generated output — never commit it
 
 

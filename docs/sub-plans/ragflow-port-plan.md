@@ -1,6 +1,6 @@
 # RAGFlow Port Plan — Implementation Roadmap
 
-Maps every technique in [`docs/ragflow-techniques.md`](../ragflow-techniques.md) onto our provider-based plugin architecture (`src/core/<subsystem>/{base,factory,<provider>}.py`). Survey source: `../external/ragflow/`.
+Maps every technique in [`docs/ragflow-techniques.md`](../ragflow-techniques.md) onto our provider-based plugin architecture (`xrag/core/<subsystem>/{base,factory,<provider>}.py`). Survey source: `../external/ragflow/`.
 
 - **Ingestion** — plan *all* techniques.
 - **Retrieval** — plan *all*, but order by **latency impact** (lowest latency / biggest per-ms win first).
@@ -11,7 +11,7 @@ Legend: ✅ already in repo · 🟡 partial · ⬜ not yet · ➕ new subsystem 
 
 ## Phase I — Ingestion (plan all)
 
-### I.1 Document Parsing (subsystem: `src/core/parser/`)
+### I.1 Document Parsing (subsystem: `xrag/core/parser/`)
 
 Today: `unstructured.py` only. Add one provider file per engine. All share `BaseParser`.
 
@@ -34,7 +34,7 @@ Today: `unstructured.py` only. Add one provider file per engine. All share `Base
 | Resume | ⬜ | `parser/resume.py` | multi-step LLM extraction |
 | Figure / image | ⬜ | `parser/figure.py` | VLM description pipeline |
 
-### I.2 Vision / OCR (new subsystem: `src/core/vision/`)
+### I.2 Vision / OCR (new subsystem: `xrag/core/vision/`)
 
 Shared primitives used by multiple parsers. Each parser may delegate here.
 
@@ -44,7 +44,7 @@ Shared primitives used by multiple parsers. Each parser may delegate here.
 - ➕ `vision/table_structure.py` — TSR (Table Transformer or equivalent)
 - ➕ `vision/figure_describer.py` — calls VLM (GPT-4o-vision, Qwen-VL) to describe figures
 
-### I.3 Chunking (subsystem: `src/core/chunker/`)
+### I.3 Chunking (subsystem: `xrag/core/chunker/`)
 
 Today: `section_token.py` (token-budgeted parent-child, formerly `ragflow.py`), `section_table.py`, `title_hierarchy.py`. Grow to domain + flow variants.
 
@@ -58,7 +58,7 @@ Today: `section_token.py` (token-budgeted parent-child, formerly `ragflow.py`), 
 
 Keep domain chunkers in a `domain/` subpackage so the flat `chunker/` root stays readable.
 
-### I.4 Text Enrichment (new subsystem: `src/core/enrichment/`)
+### I.4 Text Enrichment (new subsystem: `xrag/core/enrichment/`)
 
 Runs **after** chunking, **before** embedding. Each enricher returns enriched chunks.
 
@@ -79,14 +79,14 @@ Expose as an ordered pipeline via config (`enrichment.pipeline: [normalize, toke
 
 Current repo status:
 
-- `src/core/enrichment/` exists and is wired into `indexing`.
+- `xrag/core/enrichment/` exists and is wired into `indexing`.
 - Implemented steps follow local RAGFlow sources for `table_context`, `auto_keywords`, and `auto_questions`.
 - The repo preserves RAGFlow-compatible enrichment fields: `content_with_weight`, `important_kwd`, `important_tks`, `question_kwd`, and `question_tks`.
 - Runnable scenario configs live under `configs/enrichment/`.
 - `scripts/enrichment/preview.py` and `scripts/enrichment/show_chunks.py` provide artifact-first inspection of enrichment output without requiring embedding or vector-store writes.
 - Query-side fulltext weighting for these fields is not ported yet; current retrieval uses enriched `content_with_weight` where available.
 
-### I.5 Embedding Providers (subsystem: `src/core/embedding/`)
+### I.5 Embedding Providers (subsystem: `xrag/core/embedding/`)
 
 Today: `openai.py`. Only add what we have infra for — don't mirror all 27.
 
@@ -101,7 +101,7 @@ Today: `openai.py`. Only add what we have infra for — don't mirror all 27.
 | Jina | ⬜ | `embedding/jina.py` | medium |
 | Bedrock / Gemini / Mistral / NVIDIA / Xinference | ⬜ | as needed | low |
 
-### I.6 Doc / Vector Stores (subsystem: `src/core/vector_store/`)
+### I.6 Doc / Vector Stores (subsystem: `xrag/core/vector_store/`)
 
 Today: `chroma.py`. Add full-text-capable backends to unlock hybrid retrieval server-side.
 
@@ -114,7 +114,7 @@ Today: `chroma.py`. Add full-text-capable backends to unlock hybrid retrieval se
 | OceanBase | ⬜ | `vector_store/oceanbase.py` | low priority |
 | Redis cache | ⬜ | `vector_store/redis_cache.py` | not a store — cache wrapper |
 
-### I.7 Graph / Hierarchical Indexing (new subsystem: `src/core/graph_index/` + `src/core/raptor/`)
+### I.7 Graph / Hierarchical Indexing (new subsystem: `xrag/core/graph_index/` + `xrag/core/raptor/`)
 
 Built during `indexing` pipeline after chunking.
 
@@ -143,19 +143,19 @@ Add these first — they improve recall/precision at near-zero latency cost.
 
 | Technique | Target file | Notes |
 |---|---|---|
-| RAG tokenizer (EN + ZH + fine-grained) | `src/core/retrieval/query/tokenizer.py` | shared with ingestion enrichment |
-| Term weighting (IDF) on query | `src/core/retrieval/query/term_weight.py` | reuse enrichment corpus IDF |
-| Synonym expansion on query | `src/core/retrieval/query/synonym.py` | shared with ingestion |
-| FulltextQueryer field boosting | `src/core/retrieval/query/fulltext.py` | title / content / auto_questions boosts |
-| Metadata / tag / doc-id filtering | `src/core/retrieval/filters.py` | pre-filter before dense search |
+| RAG tokenizer (EN + ZH + fine-grained) | `xrag/core/retrieval/query/tokenizer.py` | shared with ingestion enrichment |
+| Term weighting (IDF) on query | `xrag/core/retrieval/query/term_weight.py` | reuse enrichment corpus IDF |
+| Synonym expansion on query | `xrag/core/retrieval/query/synonym.py` | shared with ingestion |
+| FulltextQueryer field boosting | `xrag/core/retrieval/query/fulltext.py` | title / content / auto_questions boosts |
+| Metadata / tag / doc-id filtering | `xrag/core/retrieval/filters.py` | pre-filter before dense search |
 | Dense vector search | ✅ `retrieval/simple.py` | — |
 | BM25 + dense hybrid (RRF) | ✅ `retrieval/hybrid.py` | already done |
-| Multi-document aggregation | `src/core/retrieval/aggregate.py` | group-by doc_id after fusion |
-| `kb_prompt` — chunk → prompt formatter | `src/core/generation/prompts/kb_prompt.py` | |
-| Citation instructions | `src/core/generation/prompts/citation.py` | |
-| `full_question` — history-aware rewrite (heuristic, no LLM) | `src/core/retrieval/query/full_question.py` | heuristic first, LLM optional |
-| `message_fit_in` — token-budget truncation | `src/core/generation/token_budget.py` | |
-| Structured answer formatting | `src/core/generation/format.py` | markdown / JSON post-processor |
+| Multi-document aggregation | `xrag/core/retrieval/aggregate.py` | group-by doc_id after fusion |
+| `kb_prompt` — chunk → prompt formatter | `xrag/core/generation/prompts/kb_prompt.py` | |
+| Citation instructions | `xrag/core/generation/prompts/citation.py` | |
+| `full_question` — history-aware rewrite (heuristic, no LLM) | `xrag/core/retrieval/query/full_question.py` | heuristic first, LLM optional |
+| `message_fit_in` — token-budget truncation | `xrag/core/generation/token_budget.py` | |
+| Structured answer formatting | `xrag/core/generation/format.py` | markdown / JSON post-processor |
 
 ### II.B — P1 Medium latency (+1 model call, ~50–500ms)
 
@@ -163,16 +163,16 @@ Add once P0 is stable.
 
 | Technique | Target file | Latency |
 |---|---|---|
-| Reranker subsystem (new) | ➕ `src/core/reranker/{base,factory}.py` | single rerank call |
-| Reranker — Cohere | `src/core/reranker/cohere.py` | ~100ms |
-| Reranker — Jina | `src/core/reranker/jina.py` | ~100ms |
-| Reranker — Voyage | `src/core/reranker/voyage.py` | ~100ms |
-| Reranker — local TEI / HuggingFace | `src/core/reranker/tei.py` | ~GPU-bound |
+| Reranker subsystem (new) | ➕ `xrag/core/reranker/{base,factory}.py` | single rerank call |
+| Reranker — Cohere | `xrag/core/reranker/cohere.py` | ~100ms |
+| Reranker — Jina | `xrag/core/reranker/jina.py` | ~100ms |
+| Reranker — Voyage | `xrag/core/reranker/voyage.py` | ~100ms |
+| Reranker — local TEI / HuggingFace | `xrag/core/reranker/tei.py` | ~GPU-bound |
 | Reranker — NVIDIA / Together / Silicon Flow | as needed | |
-| Cross-language query translation | `src/core/retrieval/query/cross_language.py` | 1 LLM call |
-| Multi-query generation | `src/core/retrieval/query/multi_query.py` | 1 LLM call, parallel retrievals |
-| Memory integration (chat history) | `src/core/generation/memory.py` | |
-| Vision LLM figure description (retrieval-time) | `src/core/generation/figure_describe.py` | VLM call |
+| Cross-language query translation | `xrag/core/retrieval/query/cross_language.py` | 1 LLM call |
+| Multi-query generation | `xrag/core/retrieval/query/multi_query.py` | 1 LLM call, parallel retrievals |
+| Memory integration (chat history) | `xrag/core/generation/memory.py` | |
+| Vision LLM figure description (retrieval-time) | `xrag/core/generation/figure_describe.py` | VLM call |
 
 ### II.C — P2 High latency / complex (multi-step, multi-call)
 
@@ -180,19 +180,19 @@ Advanced modes behind explicit opt-in.
 
 | Technique | Target file | Latency |
 |---|---|---|
-| Knowledge-graph search | `src/core/retrieval/graph_search.py` | depends on store |
-| KG query rewrite | `src/core/retrieval/query/kg_rewrite.py` | 1 LLM call |
-| Entity-type sampling | `src/core/retrieval/query/entity_types.py` | |
-| RAPTOR tree retrieval | `src/core/retrieval/raptor.py` | tree traversal |
-| Tree-structured decomposition + iterative retrieval | `src/core/retrieval/tree_decompose.py` | N × (LLM + retrieve) |
-| Sufficiency check | `src/core/retrieval/sufficiency.py` | 1 LLM call per iter |
-| Deep research loop | `src/core/retrieval/deep_research.py` | depth × above |
-| Self-reflection / correction | `src/core/generation/reflect.py` | 1–2 LLM calls |
-| Multi-turn refinement | `src/core/generation/refine.py` | 1 LLM call |
-| Related-question generation | `src/core/generation/related_questions.py` | 1 LLM call |
-| Internet search (Tavily) | `src/core/retrieval/internet.py` | external API |
+| Knowledge-graph search | `xrag/core/retrieval/graph_search.py` | depends on store |
+| KG query rewrite | `xrag/core/retrieval/query/kg_rewrite.py` | 1 LLM call |
+| Entity-type sampling | `xrag/core/retrieval/query/entity_types.py` | |
+| RAPTOR tree retrieval | `xrag/core/retrieval/raptor.py` | tree traversal |
+| Tree-structured decomposition + iterative retrieval | `xrag/core/retrieval/tree_decompose.py` | N × (LLM + retrieve) |
+| Sufficiency check | `xrag/core/retrieval/sufficiency.py` | 1 LLM call per iter |
+| Deep research loop | `xrag/core/retrieval/deep_research.py` | depth × above |
+| Self-reflection / correction | `xrag/core/generation/reflect.py` | 1–2 LLM calls |
+| Multi-turn refinement | `xrag/core/generation/refine.py` | 1 LLM call |
+| Related-question generation | `xrag/core/generation/related_questions.py` | 1 LLM call |
+| Internet search (Tavily) | `xrag/core/retrieval/internet.py` | external API |
 
-### II.D — Generation providers (`src/core/generation/`)
+### II.D — Generation providers (`xrag/core/generation/`)
 
 Today: `openai.py`. Add as needed, same pattern as embeddings.
 
@@ -217,10 +217,10 @@ Add in parallel with Phase I/II.
 
 | Technique | Status | Target file |
 |---|---|---|
-| Langfuse / LangSmith tracing | ✅ | `src/core/tracing/` |
-| Chunk feedback loop | ⬜ | `src/core/feedback/{base,sqlite}.py` |
-| LLM / embedding response cache | ⬜ | `src/core/common/llm_cache.py` (SQLite/disk) |
-| Token accounting | 🟡 | extend `src/core/tracing/` or add `src/core/common/token_usage.py` |
+| Langfuse / LangSmith tracing | ✅ | `xrag/core/tracing/` |
+| Chunk feedback loop | ⬜ | `xrag/core/feedback/{base,sqlite}.py` |
+| LLM / embedding response cache | ⬜ | `xrag/core/common/llm_cache.py` (SQLite/disk) |
+| Token accounting | 🟡 | extend `xrag/core/tracing/` or add `xrag/core/common/token_usage.py` |
 
 ---
 
@@ -237,6 +237,6 @@ Add in parallel with Phase I/II.
 ## Notes
 
 - Every new provider must read its API key from `get_settings()` (see `CLAUDE.md`). No implicit env-var auto-detection in clients.
-- Config schemas in `src/config/models.py` expand alongside each subsystem — Pydantic-validated, YAML-driven.
+- Config schemas in `xrag/config/models.py` expand alongside each subsystem — Pydantic-validated, YAML-driven.
 - Each milestone ends with: unit tests in `tests/unit/`, a live CLI run, and a config example in `configs/`.
 - Do not mirror every RAGFlow provider. Port patterns (interfaces, factories) and the providers we actually need.

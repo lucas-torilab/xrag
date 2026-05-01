@@ -54,7 +54,7 @@ to the public internet without Phase 2 is a deploy gate violation.
 ## 2. Module layout
 
 ```
-src/api/
+xrag/api/
   __init__.py
   main.py                # FastAPI app factory + lifespan + run() entrypoint
   config.py              # ApiSettings (env-driven)
@@ -90,7 +90,7 @@ Add `data/api/` to `.gitignore` alongside `data/artifacts/`.
 
 ## 3. Configuration
 
-### 3.1 `ApiSettings` (new — `src/api/config.py`)
+### 3.1 `ApiSettings` (new — `xrag/api/config.py`)
 
 ```python
 from pathlib import Path
@@ -125,7 +125,7 @@ scope — see `system.md` § 4.2.
 
 ## 4. Schema
 
-### 4.1 `src/api/schema.sql`
+### 4.1 `xrag/api/schema.sql`
 
 ```sql
 CREATE TABLE IF NOT EXISTS documents (
@@ -293,7 +293,7 @@ cursor=...)` — new method introduced in this work (refactor item 3
 below). Filter is `tenant_id == X AND doc_id == document_id`. Field
 projection (renames `chunk_id → id`, `doc_id → document_id`,
 `chunk_index → index`, `content → text`) lives in
-`src/api/routes/documents.py` — chunk records keep their internal
+`xrag/api/routes/documents.py` — chunk records keep their internal
 names everywhere else.
 
 ### 5.4 `POST /v1/retrievals`
@@ -347,7 +347,7 @@ Pure retrieval. No generation, no reranker rebuild per request.
 
 **Behavior:**
 - Tenant filter (`tenant_id == X-Tenant-ID`) is **always** added.
-  Use the helper lifted from `src/pipelines/rag_query.py:21-35` (see
+  Use the helper lifted from `xrag/pipelines/rag.py:21-35` (see
   refactor item 1).
 - Embedding, vector store, retriever, optional reranker built once
   by the lifespan; reused per request.
@@ -375,15 +375,15 @@ Each step lands as its own commit. Tests are required where noted.
 **Verify:** `uv sync` + `uv run rag-api --help` succeeds (after
 step 5 lands; step 1 is just deps).
 
-### Step 2 — `ApiSettings` (`src/api/config.py`)
+### Step 2 — `ApiSettings` (`xrag/api/config.py`)
 
 Per § 3.1. Unit test: defaults round-trip; env override changes a
 field (`RAG_API_MAX_UPLOAD_MB=10` → 10).
 
-### Step 3 — Schema + registry (`src/api/schema.sql`, `src/api/registry.py`)
+### Step 3 — Schema + registry (`xrag/api/schema.sql`, `xrag/api/registry.py`)
 
 - DDL per § 4.1.
-- Functions in `src/api/registry.py`:
+- Functions in `xrag/api/registry.py`:
 
   ```python
   def init_db(db_path: Path) -> None: ...
@@ -406,7 +406,7 @@ written/read as ISO-8601 UTC strings with millisecond precision.
 - `get_document` returns `None` for a missing id.
 - Tenant scoping: a row inserted under tenant A is invisible to tenant B.
 
-### Step 4 — Storage helper (`src/api/storage.py`)
+### Step 4 — Storage helper (`xrag/api/storage.py`)
 
 ```python
 async def stage_upload(
@@ -440,7 +440,7 @@ Behaviour:
 - Oversize file raises `PayloadTooLarge` and removes the partial file.
 - Wrong MIME raises `UnsupportedMediaType`.
 
-### Step 5 — App skeleton (`src/api/main.py`)
+### Step 5 — App skeleton (`xrag/api/main.py`)
 
 ```python
 def create_app() -> FastAPI:
@@ -483,19 +483,19 @@ Land before step 7 so the route handlers can lean on the lifted
 helpers.
 
 **Refactor 1.** Lift `_apply_pipeline_filter` from
-`src/pipelines/rag_query.py:21-35` into `src/pipelines/helpers.py` as
+`xrag/pipelines/rag.py:21-35` into `xrag/pipelines/helpers.py` as
 `apply_pipeline_filter(retrieval_config, *, tenant_id, doc_ids)`.
-Update both call sites in `rag_query.py`. No behaviour change; one
+Update both call sites in `rag.py`. No behaviour change; one
 unit test guards the lift.
 
-**Refactor 2.** `run_retrieval` (`src/pipelines/helpers.py:122`) and
-`run_rag_query` already accept enough to be reused; we do **not**
+**Refactor 2.** `run_retrieval` (`xrag/pipelines/helpers.py:122`) and
+`run_rag` already accept enough to be reused; we do **not**
 need a `Settings` parameter for retrieval — that refactor is for
 Phase 2. Defer.
 
 ### Step 7 — `POST /v1/documents` route + `services/ingest.py`
 
-**Route handler** (`src/api/routes/documents.py`):
+**Route handler** (`xrag/api/routes/documents.py`):
 1. Parse multipart, validate metadata JSON shape.
 2. Generate `document_id = "doc_" + ULID`.
 3. `stage_upload(...)`.
@@ -503,7 +503,7 @@ Phase 2. Defer.
 5. `background_tasks.add_task(run_ingest_for_document, ...)`.
 6. Return `202 DocumentResponse`.
 
-**Service** (`src/api/services/ingest.py`):
+**Service** (`xrag/api/services/ingest.py`):
 
 ```python
 def run_ingest_for_document(
@@ -577,7 +577,7 @@ JSON), shape `DocumentResponse`.
 ### Step 9 — Vector-store `scroll` extension (refactor 3)
 
 Add `scroll(filter, limit, cursor)` to `BaseVectorStore`
-(`src/core/vector_store/base.py`). Implement on Qdrant and Chroma.
+(`xrag/core/vector_store/base.py`). Implement on Qdrant and Chroma.
 Cursor is base64(`{"o": "<offset>"}`); decoded server-side. Returns
 `(chunks, next_cursor)` where `next_cursor is None` when exhausted.
 
@@ -607,7 +607,7 @@ if Qdrant changes scroll order).
 Lazy build behind `threading.Lock`. Calls `apply_pipeline_filter`
 (refactor 1) with the request tenant and request document_ids.
 
-**Filter parser (Phase 1 subset, `src/api/filters.py`).** Only
+**Filter parser (Phase 1 subset, `xrag/api/filters.py`).** Only
 `document_id` is supported, only `$eq` (scalar) and `$in` (array).
 Anything else → `400 invalid_request`. The Mongo-style operator
 expansion for the rest of the column space is Phase 2 work.
@@ -650,8 +650,8 @@ expansion for the rest of the column space is Phase 2 work.
 
 | # | Change | File(s) | When |
 |---|---|---|---|
-| 1 | Lift `_apply_pipeline_filter` → `src/pipelines/helpers.py:apply_pipeline_filter`. | `src/pipelines/rag_query.py`, `src/pipelines/helpers.py` | Step 6 |
-| 2 | Add `BaseVectorStore.scroll(filter, limit, cursor)`; implement on Qdrant + Chroma. | `src/core/vector_store/base.py`, `src/core/vector_store/qdrant.py`, `src/core/vector_store/chroma.py` | Step 9 |
+| 1 | Lift `_apply_pipeline_filter` → `xrag/pipelines/helpers.py:apply_pipeline_filter`. | `xrag/pipelines/rag.py`, `xrag/pipelines/helpers.py` | Step 6 |
+| 2 | Add `BaseVectorStore.scroll(filter, limit, cursor)`; implement on Qdrant + Chroma. | `xrag/core/vector_store/base.py`, `xrag/core/vector_store/qdrant.py`, `xrag/core/vector_store/chroma.py` | Step 9 |
 
 Both refactors land with their own unit tests **before** the route
 handler that consumes them. Item 2 is the larger one — it adds an
@@ -693,9 +693,9 @@ Before declaring Phase 1 done, all of the following must hold.
 - [ ] `make unit-test` passes, including the new `tests/unit/api/`
       suite.
 - [ ] `make check` (lint + compileall) passes.
-- [ ] `git diff` against `main` is contained to `src/api/**`,
+- [ ] `git diff` against `main` is contained to `xrag/api/**`,
       `tests/unit/api/**`, the two refactor surfaces in
-      `src/pipelines/` and `src/core/vector_store/`, plus
+      `xrag/pipelines/` and `xrag/core/vector_store/`, plus
       `pyproject.toml`, `Makefile`, `.gitignore`, `CLAUDE.md`,
       `docs/api.md`.
 
