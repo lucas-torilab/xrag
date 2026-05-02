@@ -109,7 +109,7 @@ If any of these is exceeded, **stop and split** before opening the PR:
 | Commits | ≤ 5 | ≤ 10 |
 | Files changed (excluding lockfiles, generated) | ≤ 10 | ≤ 25 |
 | Net lines (additions + deletions) | ≤ 500 | ≤ 1500 |
-| Distinct concerns (one per section in `cleanup-tasks.md` or one bug) | 1 | 1 |
+| Distinct concerns (one per row in `docs/TODO.md` or one bug) | 1 | 1 |
 
 A doc-only PR can blow the line ceiling — a 35-file mechanical sweep
 in one commit is much easier to review than 35 files mixed with code.
@@ -127,9 +127,8 @@ P1 refactors.
 
 When a fresh task surfaces mid-PR — "let me also fix this stale doc
 reference," "while I'm in here, I should rename X" — file it in
-[`docs/sub-plans/cleanup-tasks.md`](sub-plans/cleanup-tasks.md) and
-**defer** to a follow-up PR. The momentum is cheap; the review cost
-isn't.
+[`docs/TODO.md`](TODO.md) and **defer** to a follow-up PR. The
+momentum is cheap; the review cost isn't.
 
 ### Retrospective: PR #3 (the document you're reading was born from this)
 

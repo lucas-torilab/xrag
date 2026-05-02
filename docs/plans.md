@@ -11,8 +11,8 @@ This document is the master plan for the repo. It defines the stable direction o
 - what should be built first
 
 The docs entrypoint is `docs/README.md`. Detailed implementation plans for specific components belong in separate docs. Parser-specific work lives in `docs/sub-plans/parser-plan.md`, with preprocessing details in `docs/sub-plans/parser-preprocess-plan.md`. Eval dataset generation lives in `docs/sub-plans/eval-dataset-generation-plan.md`.
-Open cleanup tasks for the library and SDK live in
-[`docs/sub-plans/cleanup-tasks.md`](sub-plans/cleanup-tasks.md).
+Open work for the library and SDK lives in
+[`docs/TODO.md`](TODO.md), with detail plans under `docs/sub-plans/`.
 
 ## Product Shape
 
