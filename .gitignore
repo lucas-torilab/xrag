@@ -233,3 +233,4 @@ skills-lock.json
 
 # hatch-vcs generated
 xrag/_version.py
+.remember/
