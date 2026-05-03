@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.chunker.base import BaseChunker
 from xrag.core.common.converter import table_html_to_markdown
 
@@ -32,6 +32,9 @@ _PARENTHETICAL_CAPTION_RE = re.compile(r"^\(.*\)\.?$", re.DOTALL)
 class SectionTableChunker(BaseChunker):
     """Section-aware chunker that preserves text and table structure."""
 
+    def __init__(self, *, settings: Settings) -> None:
+        self._settings = settings
+
     def run(
         self,
         doc_id: str | None,
@@ -46,11 +49,12 @@ class SectionTableChunker(BaseChunker):
             - ``table_neighbor_count`` (int) — number of neighbor text
               elements collected as ``pre_text`` / ``post_text`` per table.
         """
-        settings = get_settings()
         section_max_chars = int(
-            options.get("section_content_max_chars", settings.section_content_max_chars)
+            options.get("section_content_max_chars", self._settings.section_content_max_chars)
         )
-        neighbor_count = int(options.get("table_neighbor_count", settings.table_neighbor_count))
+        neighbor_count = int(
+            options.get("table_neighbor_count", self._settings.table_neighbor_count)
+        )
         section_contexts: dict[tuple[str, ...], dict[str, Any]] = {}
         child_chunks: list[dict[str, Any]] = []
         current_heading_path: list[str] = []

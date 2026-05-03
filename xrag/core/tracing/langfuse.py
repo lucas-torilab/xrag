@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.tracing.base import BaseTracer
 
 logger = logging.getLogger(__name__)
@@ -12,19 +12,21 @@ logger = logging.getLogger(__name__)
 class LangFuseTracer(BaseTracer):
     """LangFuse tracer that attaches a CallbackHandler to LangChain runs."""
 
-    def __init__(self, session_name: str | None = None) -> None:
+    def __init__(self, *, settings: Settings, session_name: str | None = None) -> None:
         """Initialize with an optional session name for grouping traces.
 
         Args:
+            settings: Resolved settings supplied by the caller.
             session_name: Optional session identifier shown in LangFuse UI.
         """
+        self._settings = settings
         self._session_name = session_name
         self._handler: Any | None = None
         self._client: Any | None = None
 
     def setup(self) -> None:
         """Initialize the LangFuse client and callback handler."""
-        settings = get_settings()
+        settings = self._settings
         if not settings.langfuse_public_key or not settings.langfuse_secret_key:
             logger.warning("LangFuse tracing requested but keys are not set; disabling.")
             return

@@ -9,7 +9,7 @@ from typing import Any
 from bs4 import BeautifulSoup
 
 from xrag.config.models import PreprocessConfig
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings, get_settings
 from xrag.models.result import PreprocessResult, PreprocessWarning
 
 # `unstructured` ships in the default xrag install, but imports stay inside the
@@ -31,16 +31,21 @@ def run_parser_preprocess_pipeline(
     input_path: Path,
     output_dir: Path | None = None,
     config: PreprocessConfig | None = None,
+    *,
+    settings: Settings | None = None,
 ) -> PreprocessResult:
     """Normalize saved parser output into lighter-weight review artifacts.
 
     Args:
         input_path: Path to raw Unstructured parser output JSON.
         output_dir: Optional explicit output directory for normalized artifacts.
+        settings: Optional settings override. ``None`` falls back to
+            ``get_settings()`` — boundary fallback for casual / CLI use.
 
     Returns:
         Structured preprocessing result.
     """
+    resolved_settings = settings or get_settings()
     payload = json.loads(input_path.read_text())
     doc_id, element_dicts = _load_single_document_payload(payload)
     preprocess_config = config or PreprocessConfig()
@@ -48,6 +53,7 @@ def run_parser_preprocess_pipeline(
         doc_id=doc_id,
         elements=element_dicts,
         config=preprocess_config,
+        settings=resolved_settings,
     )
     resolved_output_dir = _resolve_output_dir(input_path=input_path, output_dir=output_dir)
     resolved_output_dir.mkdir(parents=True, exist_ok=True)
@@ -106,6 +112,8 @@ def _normalize_elements(
     doc_id: str | None,
     elements: list[dict[str, Any]],
     config: PreprocessConfig,
+    *,
+    settings: Settings,
 ) -> tuple[list[dict[str, Any]], list[PreprocessWarning]]:
     """Apply v1 normalization rules to serialized elements."""
     warnings: list[PreprocessWarning] = []
@@ -129,7 +137,7 @@ def _normalize_elements(
 
     reclassified_ids: list[str] = []
     if config.steps.reclassify_bold_headings:
-        reclassified_ids = _reclassify_bold_headings(working)
+        reclassified_ids = _reclassify_bold_headings(working, settings=settings)
     if reclassified_ids:
         warnings.append(
             PreprocessWarning(
@@ -155,7 +163,7 @@ def _normalize_elements(
 
     removed_boilerplate_ids: list[str] = []
     if config.steps.deduplicate_boilerplate:
-        removed_boilerplate_ids = _deduplicate_boilerplate(working)
+        removed_boilerplate_ids = _deduplicate_boilerplate(working, settings=settings)
     if removed_boilerplate_ids:
         warnings.append(
             PreprocessWarning(
@@ -300,9 +308,8 @@ def _is_decorative_text(text: str) -> bool:
     return False
 
 
-def _reclassify_bold_headings(elements: list[dict[str, Any]]) -> list[str]:
+def _reclassify_bold_headings(elements: list[dict[str, Any]], *, settings: Settings) -> list[str]:
     """Convert heading-like bold UncategorizedText elements into Title."""
-    settings = get_settings()
     reclassified_ids: list[str] = []
     for element in elements:
         metadata = element.get("metadata") or {}
@@ -344,9 +351,8 @@ def _strip_image_base64(elements: list[dict[str, Any]]) -> list[str]:
     return stripped_ids
 
 
-def _deduplicate_boilerplate(elements: list[dict[str, Any]]) -> list[str]:
+def _deduplicate_boilerplate(elements: list[dict[str, Any]], *, settings: Settings) -> list[str]:
     """Remove repeated boilerplate headers or footers."""
-    settings = get_settings()
     bp_max = settings.boilerplate_max_chars
     normalized_texts = [
         (element.get("element_id"), _normalize_text(element.get("text") or ""))

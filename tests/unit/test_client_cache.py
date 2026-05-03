@@ -56,7 +56,7 @@ def test_retriever_cached_per_collection_and_provider() -> None:
     def fake_get_vs(collection):
         return _FakeVS(collection)
 
-    def fake_build_embedding(_cfg):
+    def fake_build_embedding(_cfg, *, settings):
         return ("embedding-singleton",)
 
     with (

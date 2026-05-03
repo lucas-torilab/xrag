@@ -5,13 +5,22 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from xrag.config.models import ProviderConfig
+from xrag.config.settings import Settings
 from xrag.core.generation.factory import build_generator
+
+
+def test_build_generator_requires_settings_kwarg() -> None:
+    """Below-boundary contract (issue #19): build_generator demands explicit
+    ``settings`` kwarg.
+    """
+    with pytest.raises(TypeError):
+        build_generator(ProviderConfig(provider="openai", options={}))  # type: ignore[call-arg]
 
 
 def test_build_generator_raises_on_unsupported_provider() -> None:
     """Reject unknown generation provider names."""
     with pytest.raises(ValueError, match="unsupported generation provider"):
-        build_generator(ProviderConfig(provider="unknown", options={}))
+        build_generator(ProviderConfig(provider="unknown", options={}), settings=Settings())
 
 
 @patch("xrag.core.generation.openai.ChatOpenAI")
@@ -19,14 +28,15 @@ def test_build_generator_openai(mock_cls: MagicMock) -> None:
     """Build OpenAI generator from config."""
     mock_cls.return_value = MagicMock()
     generator = build_generator(
-        ProviderConfig(provider="openai", options={"model": "gpt-4.1-mini", "temperature": 0.1})
+        ProviderConfig(provider="openai", options={"model": "gpt-4.1-mini", "temperature": 0.1}),
+        settings=Settings(openai_api_key="test-key"),
     )
     assert generator is not None
     mock_cls.assert_called_once()
     call_kwargs = mock_cls.call_args[1]
     assert call_kwargs["model"] == "gpt-4.1-mini"
     assert call_kwargs["temperature"] == 0.1
-    assert "api_key" in call_kwargs
+    assert call_kwargs["api_key"] == "test-key"
 
 
 @patch("xrag.core.generation.openai.ChatOpenAI")
@@ -41,7 +51,7 @@ def test_openai_generator_generate(mock_cls: MagicMock) -> None:
     fake_llm = RunnableLambda(lambda _: AIMessage(content="$10 million"))
     mock_cls.return_value = fake_llm
 
-    generator = build_generator(ProviderConfig(provider="openai", options={}))
+    generator = build_generator(ProviderConfig(provider="openai", options={}), settings=Settings())
     result = generator.generate(
         query="What was revenue?",
         context_chunks=[

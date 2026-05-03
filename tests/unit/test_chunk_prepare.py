@@ -355,7 +355,7 @@ def test_run_chunk_prepare_pipeline_runs_enrichment_when_configured(
         )
     )
 
-    def _fake_enrich(chunks, _config):
+    def _fake_enrich(chunks, _config, **_kwargs):
         return [{**chunk, "summary_kwd": "fake summary"} for chunk in chunks]
 
     mock_run_enrichment.side_effect = _fake_enrich

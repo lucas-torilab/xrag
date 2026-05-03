@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 from xrag.config.models import AppConfig
+from xrag.config.settings import Settings, get_settings
 from xrag.core.artifact_store.factory import build_artifact_store
 from xrag.core.common.telemetry import Telemetry
 from xrag.core.parser.factory import build_parser
@@ -16,6 +17,8 @@ def run_parser_pipeline(
     config: AppConfig,
     config_path: Path,
     output_dir: Path | None = None,
+    *,
+    settings: Settings | None = None,
 ) -> PipelineResult:
     """Run the parser pipeline and persist parser artifacts.
 
@@ -23,15 +26,18 @@ def run_parser_pipeline(
         config: Parsed application config.
         config_path: Path to the config file used for the run.
         output_dir: Optional explicit output directory override.
+        settings: Optional settings override. ``None`` falls back to
+            ``get_settings()`` — boundary fallback for casual / CLI use.
 
     Returns:
         Structured pipeline result for CLI output.
     """
+    resolved_settings = settings or get_settings()
     run_id, resolved_output_dir = resolve_output_dir(config, output_dir)
     _cleanup_parser_output_dir(resolved_output_dir)
     telemetry, started_counter = Telemetry.start()
 
-    parser = build_parser(config.parser)
+    parser = build_parser(config.parser, settings=resolved_settings)
     artifact_store = build_artifact_store(config.artifact_store, resolved_output_dir)
 
     parse_bundle = parser.run(config.sources, config.parser.options)

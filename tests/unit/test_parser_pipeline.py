@@ -64,7 +64,7 @@ def test_run_parser_pipeline_writes_raw_output(
     stale_documents.parent.mkdir(parents=True, exist_ok=True)
     stale_documents.write_text("{}")
 
-    monkeypatch.setattr("xrag.pipelines.parser.build_parser", lambda _: FakeParser())
+    monkeypatch.setattr("xrag.pipelines.parser.build_parser", lambda _, **_kw: FakeParser())
 
     result = run_parser_pipeline(
         config=config,

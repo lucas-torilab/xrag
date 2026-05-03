@@ -6,13 +6,16 @@ import time
 from typing import Any
 
 from xrag.config.models import SourceConfig
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.parser.base import BaseParser
 from xrag.models.result import ParseBundle, ParsedSourceMetadata
 
 
 class UnstructuredParser(BaseParser):
     """Parser implementation backed by the Unstructured API."""
+
+    def __init__(self, *, settings: Settings) -> None:
+        self._settings = settings
 
     def run(self, sources: list[SourceConfig], options: dict) -> ParseBundle:
         """Parse source files with the Unstructured API.
@@ -26,9 +29,8 @@ class UnstructuredParser(BaseParser):
         """
         client = self._build_client()
         template_id = str(options.get("template_id", "hi_res_and_enrichment"))
-        settings = get_settings()
         poll_interval_seconds = int(
-            options.get("poll_interval_seconds", settings.poll_interval_seconds)
+            options.get("poll_interval_seconds", self._settings.poll_interval_seconds)
         )
 
         with client:
@@ -75,15 +77,14 @@ class UnstructuredParser(BaseParser):
         Returns:
             Configured Unstructured client.
         """
-        settings = get_settings()
-        api_key = settings.unstructured_api_key
+        api_key = self._settings.unstructured_api_key
         if not api_key:
             raise ValueError("UNSTRUCTURED_API_KEY is required")
 
         from unstructured_client import UnstructuredClient
 
         kwargs: dict[str, Any] = {"api_key_auth": api_key}
-        api_url = settings.unstructured_api_url
+        api_url = self._settings.unstructured_api_url
         if api_url:
             kwargs["server_url"] = api_url
         return UnstructuredClient(**kwargs)

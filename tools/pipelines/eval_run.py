@@ -20,6 +20,7 @@ from tools.eval_dataset.base import EvalQuestion
 from tools.eval_dataset.factory import build_eval_dataset
 from tools.evaluation.factory import build_evaluator
 from xrag.config.models import AppConfig, ProviderConfig
+from xrag.config.settings import get_settings
 from xrag.models.result import EvalRunResult
 from xrag.pipelines.rag import _run_eval_question, build_rag_stack
 
@@ -97,7 +98,7 @@ def run_eval_pipeline(
 
     # Single source of truth for stack building, validation, and the
     # tenant_id/doc_ids filter merge.
-    stack = build_rag_stack(config)
+    stack = build_rag_stack(config, settings=get_settings())
     retrieval_config = stack.retrieval_config
     generation_config = stack.generation_config
 

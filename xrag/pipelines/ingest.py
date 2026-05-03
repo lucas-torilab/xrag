@@ -102,6 +102,7 @@ def run_ingest(req: IngestRequest) -> IngestResult:
             config=config,
             config_path=req.config_path or Path("<programmatic>"),
             output_dir=run_dir,
+            settings=settings,
         )
         _emit(
             req,
@@ -144,6 +145,7 @@ def run_ingest(req: IngestRequest) -> IngestResult:
                     input_path=doc_input_path,
                     output_dir=doc_dir,
                     config=config.preprocess,
+                    settings=settings,
                 )
                 preprocess_results[doc_id] = preprocess_result
                 normalized_payload[doc_id] = _read_normalized_elements(
@@ -188,6 +190,7 @@ def run_ingest(req: IngestRequest) -> IngestResult:
             output_dir=run_dir / "chunked",
             config=config.chunker,
             enrichment_config=config.enrichment,
+            settings=settings,
         )
         chunked_path = Path(chunk_result.chunks_path)
         _emit(
@@ -213,7 +216,7 @@ def run_ingest(req: IngestRequest) -> IngestResult:
                 "reset_collection=True: dropping vector-store collection %r before index",
                 collection_name,
             )
-            store = build_vector_store(config.vector_store)
+            store = build_vector_store(config.vector_store, settings=settings)
             try:
                 store.delete_collection()
             finally:

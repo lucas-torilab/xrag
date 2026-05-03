@@ -216,8 +216,8 @@ def run_indexing_pipeline(
             len(chunks_for_vector),
         )
 
-    embedding = build_embedding(embedding_config)
-    vector_store = build_vector_store(vector_store_config)
+    embedding = build_embedding(embedding_config, settings=resolved_settings)
+    vector_store = build_vector_store(vector_store_config, settings=resolved_settings)
 
     # Tag each persisted chunk with the embedding model used, so a later
     # retrieval run can detect index/query model drift and refuse to serve

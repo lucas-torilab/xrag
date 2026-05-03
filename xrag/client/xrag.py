@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from xrag.client.resources.rag import RagResource
     from xrag.client.resources.retrievals import RetrievalsResource
     from xrag.client.tenant import XragTenant
+    from xrag.config.settings import Settings
     from xrag.core.embedding.base import BaseEmbedding
     from xrag.core.generation.base import BaseGenerator
     from xrag.core.reranker.base import BaseReranker
@@ -87,6 +88,7 @@ class Xrag:
         timeout_s: float = 30.0,
         ingest_timeout_s: float = 600.0,
         tracing: str | None = None,
+        settings: Settings | None = None,
     ) -> None:
         if not qdrant_url and not qdrant_path:
             raise XragValidationError(
@@ -98,6 +100,9 @@ class Xrag:
                 "Xrag accepts qdrant_url XOR qdrant_path, not both",
                 code="conflicting_qdrant_modes",
             )
+        from xrag.config.settings import get_settings
+
+        self._settings = settings if settings is not None else get_settings()
         self._qdrant_url = qdrant_url
         self._qdrant_path = Path(qdrant_path) if qdrant_path else None
         self._embedding_cfg = parse_provider(embedding, role="embedding")
@@ -278,7 +283,7 @@ class Xrag:
                     code="missing_embedding",
                 )
             logger.debug("xrag client: building embedding provider (cold)")
-            self._embedding = build_embedding(self._embedding_cfg)
+            self._embedding = build_embedding(self._embedding_cfg, settings=self._settings)
         return self._embedding
 
     def _get_vector_store(self, collection: str) -> BaseVectorStore:
@@ -296,6 +301,7 @@ class Xrag:
             collection_name=collection,
             client=client,
             distance="cosine",
+            settings=self._settings,
         )
         self._vector_stores[collection] = vs
         return vs
@@ -313,9 +319,6 @@ class Xrag:
         if cached is not None:
             return cached
 
-        from xrag.config.settings import get_settings
-
-        settings = get_settings()
         if self._qdrant_path is not None:
             path = str(self._qdrant_path)
             if path == ":memory:":
@@ -325,7 +328,7 @@ class Xrag:
         else:
             client = QdrantClient(
                 url=self._qdrant_url,
-                api_key=settings.qdrant_api_key,
+                api_key=self._settings.qdrant_api_key,
                 prefer_grpc=False,
             )
         logger.debug("xrag client: built shared QdrantClient (%s=%s)", *key)
@@ -340,7 +343,7 @@ class Xrag:
             from xrag.core.reranker.factory import build_reranker
 
             logger.debug("xrag client: building reranker (cold)")
-            self._reranker = build_reranker(self._reranker_cfg)
+            self._reranker = build_reranker(self._reranker_cfg, settings=self._settings)
         return self._reranker
 
     def _get_generator(self) -> BaseGenerator:
@@ -359,7 +362,9 @@ class Xrag:
             tracer = self._get_tracer()
             logger.debug("xrag client: building generator (cold)")
             self._generator = build_generator(
-                self._generation_cfg, callbacks=tracer.get_callbacks()
+                self._generation_cfg,
+                settings=self._settings,
+                callbacks=tracer.get_callbacks(),
             )
         return self._generator
 
@@ -368,7 +373,7 @@ class Xrag:
             from xrag.core.tracing.factory import build_tracer
 
             logger.debug("xrag client: building tracer (cold)")
-            tracer = build_tracer(self._tracing_cfg)
+            tracer = build_tracer(self._tracing_cfg, settings=self._settings)
             tracer.setup()
             self._tracer = tracer
         return self._tracer

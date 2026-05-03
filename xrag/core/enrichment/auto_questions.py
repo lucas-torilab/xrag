@@ -31,7 +31,9 @@ class AutoQuestionsEnricher(BaseEnricher):
         model = str(options.get("model", "gpt-4.1-nano"))
         temperature = float(options.get("temperature", 0.2))
         progress_every = max(1, int(options.get("progress_every", 10)))
-        client = OpenAIEnrichmentClient(model=model, temperature=temperature)
+        client = OpenAIEnrichmentClient(
+            settings=self._settings, model=model, temperature=temperature
+        )
         cache = load_cache(context, "auto_questions")
         started_at = time.perf_counter()
         cache_hits = 0

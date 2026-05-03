@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
@@ -19,6 +19,9 @@ from qdrant_client.models import (
 )
 
 from xrag.core.vector_store.base import BaseVectorStore
+
+if TYPE_CHECKING:
+    from xrag.config.settings import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +57,16 @@ class QdrantVectorStore(BaseVectorStore):
         prefer_grpc: bool = False,
         distance: str = "cosine",
         client: QdrantClient | None = None,
+        *,
+        settings: Settings | None = None,
     ) -> None:
+        # ``settings`` is accepted (issue #19 asymmetric-boundary contract)
+        # so callers can hand the resolved instance through. Currently the
+        # store derives nothing from ``settings`` directly — auth fields are
+        # passed via ``url`` / ``api_key`` — but storing it positions the
+        # adapter for future expansion (Qdrant Cloud regional endpoints,
+        # retry config) without a future signature break.
+        self._settings = settings
         if client is not None:
             # Caller-managed client (typically the per-Xrag shared instance).
             # We borrow it for the lifetime of this store and skip closing it

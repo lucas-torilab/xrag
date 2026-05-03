@@ -31,6 +31,7 @@ from xrag.config.loader import (
     load_rag_config,
 )
 from xrag.config.models import ProviderConfig
+from xrag.config.settings import get_settings
 from xrag.config.validator import validate_config
 from xrag.core.common.logging import setup_logging
 from xrag.core.vector_store.factory import build_vector_store
@@ -156,11 +157,13 @@ def parser_command(
     if config is None:
         raise typer.BadParameter("Missing option '--config'.")
     parsed_config = load_config(config)
-    validate_config(parsed_config, command="parser")
+    settings = get_settings()
+    validate_config(parsed_config, command="parser", settings=settings)
     result = run_parser_pipeline(
         config=parsed_config,
         config_path=config,
         output_dir=output_dir,
+        settings=settings,
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
@@ -244,6 +247,7 @@ def parser_preprocess_command(
         input_path=input_path,
         output_dir=output_dir,
         config=preprocess_config,
+        settings=get_settings(),
     )
     typer.echo(json.dumps(result.model_dump(mode="json")))
 
@@ -294,6 +298,7 @@ def indexing_command(
         vector_store_config=parsed_config.vector_store,
         tenant_id=parsed_config.pipeline.tenant_id,
         indexing_config=parsed_config.indexing,
+        settings=get_settings(),
     )
     if pretty:
         typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
@@ -351,7 +356,7 @@ def delete_collection_command(
             abort=True,
         )
 
-    vector_store = build_vector_store(vector_store_config)
+    vector_store = build_vector_store(vector_store_config, settings=get_settings())
     deleted = vector_store.delete_collection()
     typer.echo(
         json.dumps(
@@ -461,6 +466,7 @@ def ingest_command(
             tenant_id=tenant_id,
             strict=strict,
             reset_collection=reset_collection,
+            settings=get_settings(),
         )
     )
     if pretty:
@@ -555,6 +561,7 @@ def chunk_prepare_command(
         output_dir=output_dir,
         config=chunker_config,
         enrichment_config=enrichment_config,
+        settings=get_settings(),
     )
     typer.echo(json.dumps(result.model_dump(mode="json")))
 
@@ -832,14 +839,15 @@ def query_command(
         raise typer.BadParameter("Provide either --question or --input for batch mode.")
 
     parsed_config = load_rag_config(config)
-    validate_config(parsed_config, command="query")
+    settings = get_settings()
+    validate_config(parsed_config, command="query", settings=settings)
     if tenant_id is not None:
         parsed_config.pipeline.tenant_id = tenant_id
     if doc_id:
         parsed_config.pipeline.doc_ids = list(doc_id)
 
     if question is not None:
-        result = run_rag(query=question, config=parsed_config)
+        result = run_rag(query=question, config=parsed_config, settings=settings)
         if pretty:
             typer.echo(json.dumps(result.model_dump(mode="json"), indent=2))
         else:
@@ -850,6 +858,7 @@ def query_command(
             input_path=input_path,
             output_path=resolved_output,
             config=parsed_config,
+            settings=settings,
         )
         summary = {
             "query_count": len(results),
@@ -985,7 +994,7 @@ def eval_run_command(
         pretty: Whether to pretty-print the JSON result.
     """
     parsed_config = load_rag_config(config)
-    validate_config(parsed_config, command="eval")
+    validate_config(parsed_config, command="eval", settings=get_settings())
     if tenant_id is not None:
         parsed_config.pipeline.tenant_id = tenant_id
     if doc_id:

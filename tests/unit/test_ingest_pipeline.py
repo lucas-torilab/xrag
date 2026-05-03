@@ -121,7 +121,7 @@ def test_run_ingest_single_source(
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
+        lambda _, **_kw: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
     mock_embedding = MagicMock()
@@ -165,7 +165,7 @@ def test_run_ingest_multi_source_runs_per_doc_preprocess(
     )
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser(
+        lambda _, **_kw: _FakeParser(
             {
                 "doc_a": _doc_elements("avatar.docx"),
                 "doc_b": _doc_elements("dawn.docx"),
@@ -200,7 +200,7 @@ def test_run_ingest_emits_events_in_order(
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
+        lambda _, **_kw: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
     mock_embedding = MagicMock()
@@ -241,7 +241,7 @@ def test_run_ingest_strict_false_collects_per_source_errors(
     )
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser(
+        lambda _, **_kw: _FakeParser(
             {
                 "doc_a": _doc_elements("avatar.docx"),
                 "doc_b": _doc_elements("dawn.docx"),
@@ -253,10 +253,12 @@ def test_run_ingest_strict_false_collects_per_source_errors(
         "xrag.pipelines.parser_preprocess", fromlist=["run_parser_preprocess_pipeline"]
     ).run_parser_preprocess_pipeline
 
-    def fake_preprocess(input_path, output_dir=None, config=None):
+    def fake_preprocess(input_path, output_dir=None, config=None, **kwargs):
         if "doc_b" in str(input_path):
             raise RuntimeError("simulated preprocess failure")
-        return real_run_preprocess(input_path=input_path, output_dir=output_dir, config=config)
+        return real_run_preprocess(
+            input_path=input_path, output_dir=output_dir, config=config, **kwargs
+        )
 
     monkeypatch.setattr("xrag.pipelines.ingest.run_parser_preprocess_pipeline", fake_preprocess)
 
@@ -292,10 +294,10 @@ def test_run_ingest_strict_true_raises_on_per_source_error(
     config = _build_app_config(tmp_path, [("dawn.docx", "doc_b")])
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"doc_b": _doc_elements("dawn.docx")}),
+        lambda _, **_kw: _FakeParser({"doc_b": _doc_elements("dawn.docx")}),
     )
 
-    def boom(input_path, output_dir=None, config=None):
+    def boom(input_path, output_dir=None, config=None, **kwargs):
         raise RuntimeError("boom")
 
     monkeypatch.setattr("xrag.pipelines.ingest.run_parser_preprocess_pipeline", boom)
@@ -319,7 +321,7 @@ def test_run_ingest_tenant_override_propagates_to_chunks(
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
+        lambda _, **_kw: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
     mock_embedding = MagicMock()
@@ -379,7 +381,7 @@ def test_run_ingest_resume_chunk_and_index_only(
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
+        lambda _, **_kw: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.side_effect = lambda texts, _: [[0.1] for _ in texts]
@@ -422,7 +424,7 @@ def test_run_ingest_resume_index_only(
     config = _build_app_config(tmp_path, [("avatar.docx", "avatar")])
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
+        lambda _, **_kw: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.side_effect = lambda texts, _: [[0.1] for _ in texts]
@@ -458,7 +460,7 @@ def test_run_ingest_parser_only_does_not_require_embedding(
     config.pipeline.stages = ["parser"]
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
+        lambda _, **_kw: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
     result = run_ingest(IngestRequest(config=config))
@@ -512,7 +514,7 @@ def test_run_ingest_normalizes_stage_order(
     config.pipeline.stages = ["index", "chunk", "preprocess", "parser"]
     monkeypatch.setattr(
         "xrag.pipelines.parser.build_parser",
-        lambda _: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
+        lambda _, **_kw: _FakeParser({"avatar": _doc_elements("avatar.docx")}),
     )
 
     with (

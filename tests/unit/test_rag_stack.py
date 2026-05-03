@@ -15,6 +15,7 @@ from xrag.config.models import (
     RetrievalConfig,
     SourceConfig,
 )
+from xrag.config.settings import Settings
 from xrag.core.embedding.base import BaseEmbedding
 from xrag.core.generation.base import BaseGenerator
 from xrag.core.retrieval.base import BaseRetriever
@@ -66,7 +67,7 @@ def test_build_rag_stack_returns_typed_bundle(
     mock_tracer.get_callbacks.return_value = []
     mock_tr.return_value = mock_tracer
 
-    stack = build_rag_stack(_config())
+    stack = build_rag_stack(_config(), settings=Settings())
 
     assert isinstance(stack, RagStack)
     assert stack.embedding is mock_emb.return_value
@@ -108,7 +109,9 @@ def test_build_rag_stack_applies_pipeline_filter(
     mock_tracer.get_callbacks.return_value = []
     mock_tr.return_value = mock_tracer
 
-    stack = build_rag_stack(_config(tenant_id="acme", doc_ids=("doc-1", "doc-2")))
+    stack = build_rag_stack(
+        _config(tenant_id="acme", doc_ids=("doc-1", "doc-2")), settings=Settings()
+    )
 
     filter_dict = stack.retrieval_config.options.get("filter")
     assert filter_dict == {"tenant_id": "acme", "doc_id": ["doc-1", "doc-2"]}

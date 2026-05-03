@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from xrag.config.models import ProviderConfig
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.reranker.base import BaseReranker
 
 _COHERE_HINT = (
@@ -10,12 +10,15 @@ _COHERE_HINT = (
 )
 
 
-def build_reranker(config: ProviderConfig) -> BaseReranker:
+def build_reranker(config: ProviderConfig, *, settings: Settings) -> BaseReranker:
     """Build the configured reranker implementation.
 
     Args:
         config: Reranker provider config (typically nested under
             ``retrieval.reranker`` in YAML).
+        settings: Resolved settings supplied by the caller. Mandatory —
+            this factory sits below the orchestration boundary defined
+            by issue #19, so it never reaches for a process-wide global.
 
     Returns:
         Concrete reranker instance.
@@ -24,7 +27,6 @@ def build_reranker(config: ProviderConfig) -> BaseReranker:
         ValueError: If the provider name is not recognized, or if the
             provider requires a credential that is missing from settings.
     """
-    settings = get_settings()
     if config.provider == "cohere":
         if not settings.cohere_api_key:
             raise ValueError("cohere reranker requires COHERE_API_KEY in settings/.env")
@@ -49,5 +51,6 @@ def build_reranker(config: ProviderConfig) -> BaseReranker:
             aws_secret_access_key=settings.aws_secret_access_key,
             aws_session_token=settings.aws_session_token,
             strict=config.options.get("strict", False),
+            settings=settings,
         )
     raise ValueError(f"unsupported reranker provider: {config.provider}")

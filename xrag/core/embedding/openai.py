@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from langchain_openai import OpenAIEmbeddings
 
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.embedding.base import BaseEmbedding
 
 
@@ -11,12 +11,13 @@ class OpenAIEmbedding(BaseEmbedding):
 
     def __init__(
         self,
+        *,
+        settings: Settings,
         model: str = "text-embedding-3-small",
         dimensions: int | None = None,
     ) -> None:
         self._model = model
         self._dimensions = dimensions
-        settings = get_settings()
         kwargs: dict[str, object] = {"model": model, "api_key": settings.openai_api_key}
         if dimensions is not None:
             # text-embedding-3-* models support Matryoshka shrinking via the

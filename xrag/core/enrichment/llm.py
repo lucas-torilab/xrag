@@ -4,7 +4,7 @@ import re
 
 from langchain_openai import ChatOpenAI
 
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 
 _KEYWORD_PROMPT_TEMPLATE = """## Role
 You are a text analyzer.
@@ -113,8 +113,7 @@ def validate_table_summary_prompt(template: str) -> None:
 class OpenAIEnrichmentClient:
     """Minimal OpenAI client for RAGFlow-style chunk enrichment prompts."""
 
-    def __init__(self, model: str, temperature: float = 0.2) -> None:
-        settings = get_settings()
+    def __init__(self, *, settings: Settings, model: str, temperature: float = 0.2) -> None:
         self._client = ChatOpenAI(
             model=model,
             temperature=temperature,

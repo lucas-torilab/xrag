@@ -3,20 +3,33 @@ from __future__ import annotations
 import pytest
 
 from xrag.config.models import ProviderConfig
+from xrag.config.settings import Settings
 from xrag.core.vector_store.chroma import ChromaVectorStore
 from xrag.core.vector_store.factory import build_vector_store
 from xrag.core.vector_store.qdrant import QdrantVectorStore
 
 
+def test_build_vector_store_requires_settings_kwarg() -> None:
+    """Below-boundary contract (issue #19): factories must demand explicit
+    ``settings``. Calling without it raises ``TypeError`` so the asymmetric
+    boundary is enforced at the type level — no silent reach for a global.
+    """
+    with pytest.raises(TypeError):
+        build_vector_store(ProviderConfig(provider="qdrant", options={"path": ":memory:"}))  # type: ignore[call-arg]
+
+
 def test_build_vector_store_raises_on_unsupported_provider() -> None:
     """Reject unknown vector store provider names."""
     with pytest.raises(ValueError, match="unsupported vector store provider"):
-        build_vector_store(ProviderConfig(provider="unknown", options={}))
+        build_vector_store(ProviderConfig(provider="unknown", options={}), settings=Settings())
 
 
 def test_build_vector_store_chroma_ephemeral() -> None:
     """Build Chroma vector store in ephemeral mode."""
-    vs = build_vector_store(ProviderConfig(provider="chroma", options={"collection_name": "test"}))
+    vs = build_vector_store(
+        ProviderConfig(provider="chroma", options={"collection_name": "test"}),
+        settings=Settings(),
+    )
     assert isinstance(vs, ChromaVectorStore)
 
 
@@ -108,18 +121,17 @@ def test_build_vector_store_qdrant_in_memory() -> None:
         ProviderConfig(
             provider="qdrant",
             options={"collection_name": "test_qdrant_factory", "path": ":memory:"},
-        )
+        ),
+        settings=Settings(),
     )
     assert isinstance(vs, QdrantVectorStore)
 
 
-def test_build_vector_store_qdrant_honors_config_url(monkeypatch) -> None:
+def test_build_vector_store_qdrant_honors_config_url() -> None:
     """Caller-supplied URL must win over settings — otherwise Xrag(qdrant_url=...)
     silently falls back to whatever's in env (regression: factory used to read
     only settings.qdrant_url and ignore the per-call config)."""
     from unittest.mock import patch
-
-    monkeypatch.setenv("QDRANT_URL", "http://settings-default:6333")
 
     captured: dict = {}
 
@@ -137,7 +149,8 @@ def test_build_vector_store_qdrant_honors_config_url(monkeypatch) -> None:
                     "collection_name": "c",
                     "url": "http://caller-supplied:6333",
                 },
-            )
+            ),
+            settings=Settings(qdrant_url="http://settings-default:6333"),
         )
     assert captured["url"] == "http://caller-supplied:6333"
 
@@ -149,7 +162,8 @@ def test_build_vector_store_qdrant_path_takes_precedence() -> None:
         ProviderConfig(
             provider="qdrant",
             options={"collection_name": "test_path_wins", "path": ":memory:"},
-        )
+        ),
+        settings=Settings(),
     )
     assert isinstance(vs, QdrantVectorStore)
 

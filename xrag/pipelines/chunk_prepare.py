@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from xrag.config.models import EnrichmentConfig, ProviderConfig
+from xrag.config.settings import Settings, get_settings
 from xrag.core.chunker.factory import build_chunker
 from xrag.core.enrichment.pipeline import run_enrichment_pipeline
 from xrag.models.result import ChunkPrepareResult
@@ -15,6 +16,8 @@ def run_chunk_prepare_pipeline(
     output_dir: Path | None = None,
     config: ProviderConfig | None = None,
     enrichment_config: EnrichmentConfig | None = None,
+    *,
+    settings: Settings | None = None,
 ) -> ChunkPrepareResult:
     """Build structured retrieval chunks from normalized parser elements.
 
@@ -29,16 +32,19 @@ def run_chunk_prepare_pipeline(
         config: Optional chunker provider config.
         enrichment_config: Optional ordered enrichment config. Empty
             pipeline (default) is a no-op.
+        settings: Optional settings override. ``None`` falls back to
+            ``get_settings()`` — boundary fallback for casual / CLI use.
 
     Returns:
         Structured chunk preparation result.
     """
+    resolved_settings = settings or get_settings()
     payload = json.loads(input_path.read_text())
     documents = _load_documents(payload)
     resolved_output_dir = _resolve_output_dir(input_path=input_path, output_dir=output_dir)
     resolved_output_dir.mkdir(parents=True, exist_ok=True)
     chunker_config = config or ProviderConfig(provider="section_table", options={})
-    chunker = build_chunker(chunker_config)
+    chunker = build_chunker(chunker_config, settings=resolved_settings)
 
     enrichment_steps: list[str] = []
     run_enrichment = enrichment_config is not None and bool(enrichment_config.pipeline)
@@ -51,7 +57,7 @@ def run_chunk_prepare_pipeline(
             options=chunker_config.options,
         )
         if run_enrichment:
-            chunks = run_enrichment_pipeline(chunks, enrichment_config)
+            chunks = run_enrichment_pipeline(chunks, enrichment_config, settings=resolved_settings)
         output_payload = chunks
         chunk_count = len(chunks)
     else:
@@ -60,7 +66,9 @@ def run_chunk_prepare_pipeline(
         for doc_id, elements in documents:
             chunks = chunker.run(doc_id=doc_id, elements=elements, options=chunker_config.options)
             if run_enrichment:
-                chunks = run_enrichment_pipeline(chunks, enrichment_config)
+                chunks = run_enrichment_pipeline(
+                    chunks, enrichment_config, settings=resolved_settings
+                )
             output_payload[doc_id or "document"] = chunks
             chunk_count += len(chunks)
 

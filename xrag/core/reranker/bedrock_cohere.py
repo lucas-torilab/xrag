@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from xrag.core.reranker.base import BaseReranker
+
+if TYPE_CHECKING:
+    from xrag.config.settings import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +66,16 @@ class BedrockCohereReranker(BaseReranker):
         aws_secret_access_key: str | None = None,
         aws_session_token: str | None = None,
         strict: bool = False,
+        *,
+        settings: Settings | None = None,
     ) -> None:
+        # ``settings`` is accepted (issue #19 asymmetric-boundary contract)
+        # for future expansion. AWS auth is multi-field (assume_role_arn,
+        # MFA, IAM role names) and likely to grow; storing the instance
+        # avoids a future signature break.
         import boto3
 
+        self._settings = settings
         self._model_arn = resolve_model_arn(model, region or "")
         client_kwargs: dict[str, Any] = {"service_name": "bedrock-agent-runtime"}
         if region:

@@ -9,6 +9,7 @@ import typer
 
 from xrag.config.loader import load_rag_config
 from xrag.config.models import EnrichmentConfig
+from xrag.config.settings import get_settings
 from xrag.core.enrichment.pipeline import run_enrichment_pipeline
 from xrag.pipelines.helpers import flatten_chunks
 
@@ -78,11 +79,13 @@ def _enrich_payload(
     verbose: bool,
 ) -> Any:
     """Apply enrichment while preserving the original payload shape."""
+    settings = get_settings()
     if isinstance(payload, list):
         return run_enrichment_pipeline(
             flatten_chunks(payload),
             config=_build_enrichment_config(pipeline, options),
             progress_callback=lambda event: _progress_logger(event, verbose=verbose),
+            settings=settings,
         )
     if isinstance(payload, dict):
         output: dict[str, list[dict[str, Any]]] = {}
@@ -94,6 +97,7 @@ def _enrich_payload(
                 flatten_chunks(chunks),
                 config=_build_enrichment_config(pipeline, options),
                 progress_callback=lambda event: _progress_logger(event, verbose=verbose),
+                settings=settings,
             )
         return output
     raise ValueError("chunks.json must be a list of chunks or a doc_id-to-chunks mapping")

@@ -10,6 +10,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict
 
 from xrag.config.models import AppConfig, ProviderConfig, RetrievalConfig
+from xrag.config.settings import Settings, get_settings
 from xrag.core.embedding.base import BaseEmbedding
 from xrag.core.embedding.factory import build_embedding
 from xrag.core.generation.base import BaseGenerator
@@ -112,7 +113,7 @@ def _require_rag_config(config: AppConfig) -> None:
         )
 
 
-def build_rag_stack(config: AppConfig) -> RagStack:
+def build_rag_stack(config: AppConfig, *, settings: Settings) -> RagStack:
     """Construct the full provider stack for a RAG run.
 
     The build order matters: tracer goes first so its callbacks are
@@ -124,6 +125,9 @@ def build_rag_stack(config: AppConfig) -> RagStack:
     Args:
         config: Application config with embedding, vector_store,
             retrieval, and generation sections populated.
+        settings: Resolved settings supplied by the caller. Mandatory —
+            this builder sits below the orchestration boundary defined
+            by issue #19, so it never reaches for a process-wide global.
 
     Returns:
         A frozen :class:`RagStack` ready for ``run_rag`` /
@@ -144,15 +148,17 @@ def build_rag_stack(config: AppConfig) -> RagStack:
 
     _apply_pipeline_filter(retrieval_config, config)
 
-    tracer = build_tracer(config.tracing)
+    tracer = build_tracer(config.tracing, settings=settings)
     tracer.setup()
 
-    embedding = build_embedding(embedding_config)
-    vector_store = build_vector_store(vs_config)
+    embedding = build_embedding(embedding_config, settings=settings)
+    vector_store = build_vector_store(vs_config, settings=settings)
     retriever = build_retriever(retrieval_config, embedding, vector_store)
     rr_cfg = retrieval_config.effective_reranker
-    reranker = build_reranker(rr_cfg) if rr_cfg else None
-    generator = build_generator(generation_config, callbacks=tracer.get_callbacks())
+    reranker = build_reranker(rr_cfg, settings=settings) if rr_cfg else None
+    generator = build_generator(
+        generation_config, settings=settings, callbacks=tracer.get_callbacks()
+    )
 
     return RagStack(
         embedding=embedding,
@@ -169,6 +175,8 @@ def build_rag_stack(config: AppConfig) -> RagStack:
 def run_rag(
     query: str,
     config: AppConfig,
+    *,
+    settings: Settings | None = None,
 ) -> RagQueryResult:
     """Run a single RAG query: retrieve context and generate an answer.
 
@@ -176,11 +184,14 @@ def run_rag(
         query: The user question.
         config: Application config with embedding, vector_store, retrieval,
             and generation sections populated.
+        settings: Optional settings override. ``None`` falls back to
+            ``get_settings()`` — boundary fallback for casual / CLI use.
 
     Returns:
         Structured RAG query result.
     """
-    stack = build_rag_stack(config)
+    resolved_settings = settings or get_settings()
+    stack = build_rag_stack(config, settings=resolved_settings)
 
     retrieved = run_retrieval(stack.retriever, stack.reranker, query, stack.retrieval_config)
     logger.info("Retrieved %d chunks for query", len(retrieved))
@@ -201,6 +212,8 @@ def run_rag_batch(
     input_path: Path,
     output_path: Path,
     config: AppConfig,
+    *,
+    settings: Settings | None = None,
 ) -> list[RagQueryResult]:
     """Run RAG queries in batch from a JSONL file.
 
@@ -208,11 +221,14 @@ def run_rag_batch(
         input_path: Path to a JSONL file with ``question`` fields.
         output_path: Path to write results JSONL.
         config: Application config.
+        settings: Optional settings override. ``None`` falls back to
+            ``get_settings()`` — boundary fallback for casual / CLI use.
 
     Returns:
         List of RAG query results.
     """
-    stack = build_rag_stack(config)
+    resolved_settings = settings or get_settings()
+    stack = build_rag_stack(config, settings=resolved_settings)
 
     results: list[RagQueryResult] = []
     rows: list[dict[str, Any]] = []

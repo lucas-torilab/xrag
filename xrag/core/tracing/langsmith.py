@@ -4,7 +4,7 @@ import logging
 import os
 from typing import Any
 
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.tracing.base import BaseTracer
 
 logger = logging.getLogger(__name__)
@@ -18,19 +18,23 @@ class LangSmithTracer(BaseTracer):
     are set. No callback handlers are needed.
     """
 
-    def __init__(self, project: str | None = None, session: str | None = None) -> None:
+    def __init__(
+        self, *, settings: Settings, project: str | None = None, session: str | None = None
+    ) -> None:
         """Initialize with optional project and session overrides.
 
         Args:
+            settings: Resolved settings supplied by the caller.
             project: LangSmith project name. Falls back to settings.
             session: Optional session/run name to tag traces with.
         """
+        self._settings = settings
         self._project = project
         self._session = session
 
     def setup(self) -> None:
         """Set LangChain tracing environment variables."""
-        settings = get_settings()
+        settings = self._settings
         if not settings.langsmith_api_key:
             logger.warning(
                 "LangSmith tracing requested but LANGSMITH_API_KEY is not set; disabling."

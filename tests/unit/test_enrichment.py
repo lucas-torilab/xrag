@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from xrag.config.models import EnrichmentConfig
+from xrag.config.settings import Settings
 from xrag.core.enrichment.factory import build_enricher
 from xrag.core.enrichment.pipeline import run_enrichment_pipeline
 
@@ -8,7 +9,7 @@ from xrag.core.enrichment.pipeline import run_enrichment_pipeline
 def test_build_enricher_rejects_unknown_step() -> None:
     """Reject unsupported enrichment step names."""
     try:
-        build_enricher("unknown")
+        build_enricher("unknown", settings=Settings())
     except ValueError as exc:
         assert "unsupported enrichment step" in str(exc)
         return
@@ -19,7 +20,7 @@ def test_run_enrichment_pipeline_applies_ragflow_fields(monkeypatch) -> None:
     """Populate RAGFlow-compatible keyword/question fields and table context."""
     monkeypatch.setattr(
         "xrag.core.enrichment.llm.OpenAIEnrichmentClient.__init__",
-        lambda self, model, temperature=0.2: None,
+        lambda self, *, settings, model, temperature=0.2: None,
     )
     monkeypatch.setattr(
         "xrag.core.enrichment.llm.OpenAIEnrichmentClient.keyword_extraction",
@@ -60,7 +61,7 @@ def test_run_enrichment_pipeline_applies_ragflow_fields(monkeypatch) -> None:
         },
     )
 
-    enriched = run_enrichment_pipeline(chunks, config)
+    enriched = run_enrichment_pipeline(chunks, config, settings=Settings())
     table_chunk = enriched[1]
 
     assert table_chunk["pre_text"] == "December 31, 2023 and 2024 balance sheet context."
@@ -79,7 +80,7 @@ def test_run_enrichment_pipeline_emits_progress_events(monkeypatch) -> None:
     """Emit step and chunk progress events through the pipeline callback."""
     monkeypatch.setattr(
         "xrag.core.enrichment.llm.OpenAIEnrichmentClient.__init__",
-        lambda self, model, temperature=0.2: None,
+        lambda self, *, settings, model, temperature=0.2: None,
     )
     monkeypatch.setattr(
         "xrag.core.enrichment.llm.OpenAIEnrichmentClient.keyword_extraction",
@@ -99,6 +100,7 @@ def test_run_enrichment_pipeline_emits_progress_events(monkeypatch) -> None:
             options={"auto_keywords": {"topn": 2, "progress_every": 1}},
         ),
         progress_callback=events.append,
+        settings=Settings(),
     )
 
     assert events[0]["event"] == "step_start"

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from xrag.config.loader import load_chunker_config, load_config, load_preprocess_config
+from xrag.config.settings import Settings
 from xrag.config.validator import validate_config
 
 
@@ -98,42 +98,42 @@ options:
     assert config.options["use_parent_child"] is True
 
 
-def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail validation when Unstructured is configured without an API key."""
-    monkeypatch.setattr(Path, "exists", lambda self: True)
-    monkeypatch.setattr(
-        "xrag.config.validator.get_settings",
-        lambda: SimpleNamespace(unstructured_api_key=None),
-    )
+def test_validate_parser_config_pure_rejects_missing_unstructured_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The parser validator emits its UNSTRUCTURED_API_KEY error purely from
+    its arguments — no monkey-patching of ``get_settings``.
 
+    Asserts the validator-purity contract from issue #19 (story #16): the
+    error semantics are the same as before, but they must come from the
+    explicitly-supplied ``settings`` instance, not a process global.
+    """
+    monkeypatch.setattr(Path, "exists", lambda self: True)
     config = load_config("configs/baseline.yml")
 
     with pytest.raises(ValueError, match="UNSTRUCTURED_API_KEY is required"):
-        validate_config(config, command="parser")
+        validate_config(config, command="parser", settings=Settings(unstructured_api_key=None))
+
+
+def test_validate_config_requires_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail validation when Unstructured is configured without an API key."""
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    config = load_config("configs/baseline.yml")
+
+    with pytest.raises(ValueError, match="UNSTRUCTURED_API_KEY is required"):
+        validate_config(config, command="parser", settings=Settings(unstructured_api_key=None))
 
 
 def test_validate_config_accepts_unstructured_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pass validation when the Unstructured API key is present."""
     monkeypatch.setattr(Path, "exists", lambda self: True)
-    monkeypatch.setattr(
-        "xrag.config.validator.get_settings",
-        lambda: SimpleNamespace(unstructured_api_key="test-key"),
-    )
-
     config = load_config("configs/baseline.yml")
 
-    validate_config(config, command="parser")
+    validate_config(config, command="parser", settings=Settings(unstructured_api_key="test-key"))
 
 
-def test_validate_config_rejects_missing_source(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_validate_config_rejects_missing_source(tmp_path: Path) -> None:
     """Fail validation when a configured source file does not exist."""
-    monkeypatch.setattr(
-        "xrag.config.validator.get_settings",
-        lambda: SimpleNamespace(unstructured_api_key="test-key"),
-    )
-
     config_path = tmp_path / "missing-source.yml"
     config_path.write_text(
         """
@@ -156,7 +156,9 @@ artifact_store:
     config = load_config(config_path)
 
     with pytest.raises(FileNotFoundError, match="source file not found"):
-        validate_config(config, command="parser")
+        validate_config(
+            config, command="parser", settings=Settings(unstructured_api_key="test-key")
+        )
 
 
 # --- P0 #3: registry-based validators for query/eval ---
@@ -199,7 +201,7 @@ def test_validate_config_query_requires_embedding(
     config_path = _build_rag_config_yaml(tmp_path, omit="embedding")
     config = load_config(config_path)
     with pytest.raises(ValueError, match="embedding"):
-        validate_config(config, command="query")
+        validate_config(config, command="query", settings=Settings())
 
 
 def test_validate_config_query_requires_vector_store(
@@ -210,7 +212,7 @@ def test_validate_config_query_requires_vector_store(
     config_path = _build_rag_config_yaml(tmp_path, omit="vector_store")
     config = load_config(config_path)
     with pytest.raises(ValueError, match="vector_store"):
-        validate_config(config, command="query")
+        validate_config(config, command="query", settings=Settings())
 
 
 def test_validate_config_query_requires_retrieval(
@@ -221,7 +223,7 @@ def test_validate_config_query_requires_retrieval(
     config_path = _build_rag_config_yaml(tmp_path, omit="retrieval")
     config = load_config(config_path)
     with pytest.raises(ValueError, match="retrieval"):
-        validate_config(config, command="query")
+        validate_config(config, command="query", settings=Settings())
 
 
 def test_validate_config_query_requires_generation(
@@ -232,7 +234,7 @@ def test_validate_config_query_requires_generation(
     config_path = _build_rag_config_yaml(tmp_path, omit="generation")
     config = load_config(config_path)
     with pytest.raises(ValueError, match="generation"):
-        validate_config(config, command="query")
+        validate_config(config, command="query", settings=Settings())
 
 
 def test_validate_config_eval_uses_same_rag_validator(
@@ -243,7 +245,7 @@ def test_validate_config_eval_uses_same_rag_validator(
     config_path = _build_rag_config_yaml(tmp_path, omit="vector_store")
     config = load_config(config_path)
     with pytest.raises(ValueError, match="vector_store"):
-        validate_config(config, command="eval")
+        validate_config(config, command="eval", settings=Settings())
 
 
 def test_validate_config_query_accepts_complete_config(
@@ -253,7 +255,7 @@ def test_validate_config_query_accepts_complete_config(
     monkeypatch.setattr(Path, "exists", lambda self: True)
     config_path = _build_rag_config_yaml(tmp_path)
     config = load_config(config_path)
-    validate_config(config, command="query")
+    validate_config(config, command="query", settings=Settings())
 
 
 def test_validate_config_unknown_command_is_tolerated(tmp_path: Path) -> None:
@@ -261,4 +263,4 @@ def test_validate_config_unknown_command_is_tolerated(tmp_path: Path) -> None:
     config_path = _build_rag_config_yaml(tmp_path)
     config = load_config(config_path)
     # No raise — gives us room to wire validators command-by-command.
-    validate_config(config, command="not-yet-wired")
+    validate_config(config, command="not-yet-wired", settings=Settings())

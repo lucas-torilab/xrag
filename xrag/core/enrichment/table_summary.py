@@ -47,7 +47,9 @@ class TableSummaryEnricher(BaseEnricher):
             prompt_template = str(prompt_template)
             validate_table_summary_prompt(prompt_template)
 
-        client = OpenAIEnrichmentClient(model=model, temperature=temperature)
+        client = OpenAIEnrichmentClient(
+            settings=self._settings, model=model, temperature=temperature
+        )
         cache = load_cache(context, "table_summary")
         started_at = time.perf_counter()
         cache_hits = 0

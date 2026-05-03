@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from xrag.config.models import ProviderConfig
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.vector_store.base import BaseVectorStore
 
 
-def build_vector_store(config: ProviderConfig) -> BaseVectorStore:
+def build_vector_store(config: ProviderConfig, *, settings: Settings) -> BaseVectorStore:
     """Build the configured vector store implementation.
 
     Provider modules are imported lazily so that consumers who don't need
@@ -15,6 +15,9 @@ def build_vector_store(config: ProviderConfig) -> BaseVectorStore:
 
     Args:
         config: Vector store provider config.
+        settings: Resolved settings supplied by the caller. Mandatory —
+            this factory sits below the orchestration boundary defined
+            by issue #19, so it never reaches for a process-wide global.
 
     Returns:
         Concrete vector store implementation.
@@ -34,7 +37,6 @@ def build_vector_store(config: ProviderConfig) -> BaseVectorStore:
     if config.provider == "qdrant":
         from xrag.core.vector_store.qdrant import QdrantVectorStore
 
-        settings = get_settings()
         # Caller-supplied url/path/api_key win over settings; fall back
         # to settings only when the option is absent. The high-level Xrag
         # client always supplies one of url or path explicitly, and not
@@ -47,5 +49,6 @@ def build_vector_store(config: ProviderConfig) -> BaseVectorStore:
             path=config.options.get("path"),
             prefer_grpc=config.options.get("prefer_grpc", False),
             distance=config.options.get("distance", "cosine"),
+            settings=settings,
         )
     raise ValueError(f"unsupported vector store provider: {config.provider}")

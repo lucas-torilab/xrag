@@ -9,7 +9,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
 
-from xrag.config.settings import get_settings
+from xrag.config.settings import Settings
 from xrag.core.generation.base import BaseGenerator
 
 _SYSTEM_PROMPT = (
@@ -117,6 +117,8 @@ class OpenAIGenerator(BaseGenerator):
 
     def __init__(
         self,
+        *,
+        settings: Settings,
         model: str = "gpt-4.1-mini",
         temperature: float = 0.1,
         callbacks: list[Any] | None = None,
@@ -124,7 +126,6 @@ class OpenAIGenerator(BaseGenerator):
         self._model = model
         self._temperature = temperature
         self._callbacks = callbacks or []
-        settings = get_settings()
         self._client = ChatOpenAI(
             model=model, temperature=temperature, api_key=settings.openai_api_key
         )
