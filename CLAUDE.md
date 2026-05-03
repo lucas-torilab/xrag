@@ -170,9 +170,8 @@ silently diverging. Don't bundle scope from other tasks in.
 
 - Conventional Commits: `feat(parser):`, `fix(config):`, `test(chunker):`, `docs(plans):`
 - Update `docs/plans.md` and component-specific plan docs when implementation changes design or scope.
-- **TODO maintenance — keep [`docs/TODO.md`](docs/TODO.md) in sync as you work.** Statuses are `open` → `in_progress` → `done` (or `blocked` / `wontfix` mid-flight). Set `in_progress` when you pick up a task; set `done` **in the same PR that ships it**. Closed rows and their `docs/sub-plans/` detail files are deleted, not archived — git history is the audit trail.
-- **Internal tracker IDs stay inside the tracker.** Whatever shorthand the task tracker uses to keep itself self-coherent (priority labels, scope-prefixed task handles, bucket numbers — anything an outside reader would need a glossary to decode) does **not** leave that file. Specifically: do not put internal tracker IDs in commit messages, code comments, docstrings, plan-doc bodies, PR titles, PR descriptions, or release notes. Describe the change instead — readers should not need to know the tracker's internal vocabulary to understand a commit or release. Pre-existing domain conventions that have always been part of the codebase (e.g. the `B1`–`Bn` items in `docs/sub-plans/indexing-backlog.md`, or `P0`/`P1`/`P2` rankings inside fail-case analyses per the Eval & Benchmark Discipline section below) are not tracker leakage and remain — those are project vocabulary, not cleanup-pass artifacts.
-- **GitHub workflow conventions** (commits, PR template, merge strategy, issue conventions) follow [`docs/contributing.md`](docs/contributing.md), which adapts the [`openclaw/openclaw`](https://github.com/openclaw/openclaw) playbook. Key points: Conventional Commits, **squash-merge** for every PR, four-bullet PR summary (Problem / Why / What changed / What did NOT change), one concern per PR, mark AI-assisted work in the PR body. Read the doc once before opening your first PR; it's the contract.
+- **TODO maintenance — keep [`docs/TODO.md`](docs/TODO.md) in sync as you work.** Statuses are `open` → `in_progress` → `done` (or `blocked` mid-flight). Set `in_progress` when you pick up a task; set `done` **in the same PR that ships it**. Closed rows and their `docs/sub-plans/` detail files are deleted, not archived — git history is the audit trail.
+- **GitHub workflow conventions** (commits, PR template, merge strategy) follow [`docs/contributing.md`](docs/contributing.md), which adapts the [`openclaw/openclaw`](https://github.com/openclaw/openclaw) playbook. Key points: Conventional Commits, **squash-merge** for every PR, four-bullet PR summary (Problem / Why / What changed / What did NOT change), one concern per PR, mark AI-assisted work in the PR body. Read the doc once before opening your first PR; it's the contract.
 - **PR size budget — non-negotiable.** Soft target: ≤ 5 commits, ≤ 10 files, ≤ 500 net lines, **one concern**. Hard ceiling: ≤ 10 commits, ≤ 25 files, ≤ 1500 net lines. When any limit is in sight, **stop and split** rather than continuing on the same branch. AI iteration speed makes "while we're at it" cheap to add and expensive to review; file additional work in `docs/TODO.md` and defer to a follow-up PR. Doc-only sweeps, strategic refactors, and tactical bug fixes belong in separate PRs even when they're related. The branch name is the scope contract — if the work pivots away from it, start a new branch. See `docs/contributing.md §4` for the retrospective that established these rules.
 - **Auto-open the PR when the task is done.** Once a feature branch has commits ahead of `main`, the last push succeeded, CI is green, and the work matches what the branch name says it should ship — run `gh pr create` with the four-bullet summary template. Don't ask permission first; the answer is consistently yes and the back-and-forth wastes a turn. Don't auto-create when the task is mid-flight (uncommitted work, failing tests, conversation pivoted) or when the user explicitly said not to. Never auto-merge — opening is automatic, landing stays human.
 - **Pull `main` before branching.** Always run `git checkout main && git pull --ff-only origin main` *before* `git checkout -b <new-branch>`. Branching off a stale snapshot of `main` is the most common cause of avoidable merge conflicts on PRs that touch shared files (CLAUDE.md, contributing docs, plan docs). For an existing stale branch, the recovery is `git fetch origin main && git rebase origin/main`, resolve conflicts, then `git push --force-with-lease` (the lease variant fails loudly if the remote moved unexpectedly — safer than a bare `--force`). The "small one-line doc change" branches are exactly when this rule gets skipped and bites; no exceptions.
@@ -261,3 +260,17 @@ itself, but mandatory before promoting.
 
 Source of truth: `experiments/eval/experiments.jsonl` (append-only log).
 If the table in `docs/BENCHMARK.md` disagrees with the log, the log wins.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues at `henryle97/xrag`, managed via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) — label strings match the role names verbatim. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context repo — `CONTEXT.md` and `docs/adr/` at the repo root (created lazily). See `docs/agents/domain.md`.
