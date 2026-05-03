@@ -79,8 +79,9 @@ full template, but four sections are non-negotiable:
   What did NOT change). This is the most useful single thing in the
   openclaw template; the explicit scope boundary catches drift.
 - **Test plan** — checklist of what was verified locally beyond CI.
-- **Linked Issue** — `Closes #` for bug fixes; `Refs <plan-id>` for
-  cleanup-task work.
+- **Linked Issue** — `Closes #N` for bug fixes; `Refs <plan-id>` for
+  cleanup-task work. For multi-issue PRs (parent/child decomposition,
+  see CLAUDE.md), see §3.1 below — the form matters.
 - **Risks / migration notes** — only when applicable. Skip when there
   are none rather than writing "None" everywhere.
 
@@ -88,6 +89,52 @@ Skip for now: Change-Type / Scope checkboxes (overkill at our size),
 the full Environment matrix (no multi-platform install), explicit
 Root Cause section (small bugs don't always have a postmortem-grade
 analysis worth writing).
+
+### 3.1 Close-keyword form (multi-issue PRs)
+
+GitHub auto-closes referenced issues on merge **only** when the
+keyword (`Closes` / `Fixes` / `Resolves`) appears on the same content
+line as each issue reference. Headings, bold/italic, code spans, and
+keyword-once-then-comma-list forms are silently skipped by the parser.
+
+**Use** (any of these — pick whichever reads best for the PR body):
+
+```markdown
+Closes #19. Closes #20. Closes #21. Closes #22. Closes #23.
+```
+
+```markdown
+- Closes #19
+- Closes #20
+- Closes #21
+```
+
+```markdown
+Closes #19, closes #20, closes #21, closes #22, closes #23.
+```
+
+**Don't use:**
+
+```markdown
+## Closes
+
+#19, #20, #21, #22, #23
+```
+
+The heading is not a keyword. None of the issues will auto-close on
+merge, and you'll be doing manual `gh issue close` cleanup after the
+fact (see PR #26 — the empirical lesson behind this section).
+
+Verify before merging by running `gh pr view <N> --json
+closingIssuesReferences` — the array should contain every issue you
+intended to close. If it's empty, the form is wrong; fix it in the PR
+body before squash-merging.
+
+**Why a sub-section, not a one-liner.** The parent/child decomposition
+rule in CLAUDE.md *guarantees* xrag will keep producing PRs that close
+5–7 issues at once. One bad form on any of those PRs means seven manual
+closes after merge — exactly the half-finished state the
+"one-PR-per-parent" rule is trying to prevent.
 
 ## 4. PR scope discipline
 
