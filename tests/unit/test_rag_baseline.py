@@ -46,9 +46,11 @@ def test_run_baseline_rag(
     input_path.write_text(
         json.dumps(
             {
-                "doc-1": [
+                "schema_version": "1",
+                "chunks": [
                     {
                         "chunk_id": "section-1",
+                        "doc_id": "doc-1",
                         "chunk_type": "section",
                         "content": "Section parent",
                     },
@@ -65,7 +67,7 @@ def test_run_baseline_rag(
                         "content": "Table: Revenue | $10 million",
                         "table_text_markdown": "| Revenue | $10 million |\n| --- | --- |",
                     },
-                ]
+                ],
             }
         )
     )

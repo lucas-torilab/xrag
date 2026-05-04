@@ -12,10 +12,11 @@ Three shapes coexist in the codebase:
   fields (``tenant_id``, ``document_id``, ``embedding_model``).
 
 * **Functional pipeline ``chunks.json``**: written by ``run_ingest`` /
-  ``run_chunk_prepare``. Either a multi-doc dict
-  (``{"<doc_id>": [chunks...]}``) or a flat list. Same per-chunk
-  schema as the Qdrant payload, plus ``child_chunk_ids`` for the
-  parent/leaf hierarchy.
+  ``run_chunk_prepare`` in the canonical envelope
+  ``{"schema_version": "1", "chunks": [chunks...]}``. Per-chunk dicts
+  share the Qdrant payload schema plus ``child_chunk_ids`` for the
+  parent/leaf hierarchy. Legacy multi-doc dicts and bare lists are
+  rejected by the loader; only the envelope is accepted.
 
 This module owns the field-name aliasing and the reserved-keys set so
 the rest of the codebase doesn't re-implement either. Any future change
@@ -96,11 +97,13 @@ def payload_to_chunk(
         metadata[_EMBEDDING_KEY] = payload[_EMBEDDING_KEY]
     return Chunk(
         id=str(payload.get("chunk_id") or payload.get("id") or ""),
+        doc_id=str(payload.get("doc_id") or payload.get("document_id") or ""),
         text=str(payload.get("content") or payload.get("text") or ""),
         metadata=metadata,
         # Read both aliases — Qdrant/internal store uses parent_chunk_id;
         # bare-public dicts may use parent_id.
         parent_id=payload.get("parent_chunk_id") or payload.get("parent_id"),
+        child_ids=list(payload.get("child_chunk_ids") or []),
         chunk_type=payload.get("chunk_type"),
     )
 
@@ -130,8 +133,27 @@ def chunk_to_payload(
         payload["chunk_type"] = chunk.chunk_type
     if chunk.parent_id is not None:
         payload["parent_chunk_id"] = chunk.parent_id
+    if chunk.child_ids:
+        payload["child_chunk_ids"] = list(chunk.child_ids)
     if model_tag is not None:
         payload["embedding_model"] = model_tag
+    return payload
+
+
+def chunk_to_internal_payload(chunk: Chunk) -> dict[str, Any]:
+    """Map a public :class:`Chunk` into the internal artifact/runtime shape."""
+    payload: dict[str, Any] = {
+        "chunk_id": chunk.id,
+        "doc_id": chunk.doc_id,
+        "content": chunk.text,
+    }
+    payload.update(chunk.metadata.as_dict())
+    if chunk.chunk_type is not None:
+        payload["chunk_type"] = chunk.chunk_type
+    if chunk.parent_id is not None:
+        payload["parent_chunk_id"] = chunk.parent_id
+    if chunk.child_ids:
+        payload["child_chunk_ids"] = list(chunk.child_ids)
     return payload
 
 
@@ -140,13 +162,11 @@ def chunks_from_internal_json(
     *,
     exclude_parents: bool = True,
 ) -> list[Chunk]:
-    """Load chunks from any xrag-flavored ``chunks.json`` file.
+    """Load chunks from a canonical xrag ``chunks.json`` file.
 
-    Accepts every shape xrag itself produces:
-
-    * v0.2 envelope ``{"schema_version": "1", "chunks": [...]}``
-    * bare list ``[...]``
-    * functional-pipeline multi-doc dict ``{"<doc_id>": [...], ...}``
+    Accepts only the canonical envelope
+    ``{"schema_version": "1", "chunks": [...]}``. Legacy multi-doc dicts
+    and bare lists are rejected with a typed :class:`ValueError`.
 
     Each per-chunk dict goes through :func:`payload_to_chunk` so internal
     field names (``chunk_id``, ``content``, ``parent_chunk_id``) are
@@ -154,7 +174,7 @@ def chunks_from_internal_json(
     ``metadata``.
 
     Args:
-        path: File path to a chunks JSON of any supported shape.
+        path: File path to a canonical chunks JSON envelope.
         exclude_parents: When True (default), skip chunks with non-empty
             ``child_chunk_ids`` to mirror the indexing pipeline's
             ``exclude_parents_from_index=true`` invariant. Pass False
@@ -193,27 +213,21 @@ def flatten_chunks_payload(raw: Any) -> list[dict[str, Any]]:
 
 
 def _flatten_chunks_root(raw: Any) -> list[dict[str, Any]]:
-    if isinstance(raw, list):
-        return list(raw)
-    if isinstance(raw, dict):
-        if _is_envelope(raw):
-            chunks = raw.get("chunks") or []
-            if not isinstance(chunks, list):
-                raise ValueError(
-                    f"envelope 'chunks' field must be a list, got {type(chunks).__name__}"
-                )
-            return list(chunks)
-        # Multi-doc dict — values are lists of chunk dicts.
-        flat: list[dict[str, Any]] = []
-        for v in raw.values():
-            if not isinstance(v, list):
-                raise ValueError(
-                    f"multi-doc chunks dict expects each value to be a list, got {type(v).__name__}"
-                )
-            flat.extend(v)
-        return flat
+    if isinstance(raw, dict) and _is_envelope(raw):
+        chunks = raw.get("chunks") or []
+        if not isinstance(chunks, list):
+            raise ValueError(f"envelope 'chunks' field must be a list, got {type(chunks).__name__}")
+        return list(chunks)
+    if isinstance(raw, (dict, list)):
+        raise ValueError(
+            "legacy chunks shape detected; expected canonical envelope "
+            "{'schema_version': '1', 'chunks': [...]}. "
+            "Run `python scripts/eval/migrate_chunk_artifacts.py <path>` to "
+            "rewrite the file in place, or re-run `chunk prepare` on the "
+            "source elements to produce a fresh canonical artifact."
+        )
     raise ValueError(f"unsupported chunks-root type: {type(raw).__name__}")
 
 
 def _is_envelope(d: dict[str, Any]) -> bool:
-    return "schema_version" in d and "chunks" in d
+    return "chunks" in d

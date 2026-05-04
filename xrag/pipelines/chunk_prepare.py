@@ -8,6 +8,7 @@ from xrag.config.models import EnrichmentConfig, ProviderConfig
 from xrag.config.settings import Settings, get_settings
 from xrag.core.chunker.factory import build_chunker
 from xrag.core.enrichment.pipeline import run_enrichment_pipeline
+from xrag.models.chunk_adapters import payload_to_chunk
 from xrag.models.result import ChunkPrepareResult
 
 
@@ -49,7 +50,7 @@ def run_chunk_prepare_pipeline(
     enrichment_steps: list[str] = []
     run_enrichment = enrichment_config is not None and bool(enrichment_config.pipeline)
 
-    output_payload: dict[str, list[dict[str, Any]]] | list[dict[str, Any]]
+    all_chunks: list[dict[str, Any]] = []
     if len(documents) == 1 and documents[0][0] is None:
         chunks = chunker.run(
             doc_id=None,
@@ -58,10 +59,9 @@ def run_chunk_prepare_pipeline(
         )
         if run_enrichment:
             chunks = run_enrichment_pipeline(chunks, enrichment_config, settings=resolved_settings)
-        output_payload = chunks
+        all_chunks.extend(_to_public_chunks(chunks))
         chunk_count = len(chunks)
     else:
-        output_payload = {}
         chunk_count = 0
         for doc_id, elements in documents:
             chunks = chunker.run(doc_id=doc_id, elements=elements, options=chunker_config.options)
@@ -69,11 +69,16 @@ def run_chunk_prepare_pipeline(
                 chunks = run_enrichment_pipeline(
                     chunks, enrichment_config, settings=resolved_settings
                 )
-            output_payload[doc_id or "document"] = chunks
+            all_chunks.extend(_to_public_chunks(chunks))
             chunk_count += len(chunks)
 
     if run_enrichment:
         enrichment_steps = list(enrichment_config.pipeline)
+
+    output_payload = {
+        "schema_version": "1",
+        "chunks": all_chunks,
+    }
 
     chunks_path = resolved_output_dir / "chunks.json"
     chunks_path.write_text(json.dumps(output_payload, indent=2))
@@ -105,3 +110,22 @@ def _resolve_output_dir(input_path: Path, output_dir: Path | None) -> Path:
     if output_dir is not None:
         return output_dir
     return input_path.parent.parent / "chunked"
+
+
+def _to_public_chunks(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert internal chunker payloads to canonical public chunk dicts."""
+    public_chunks: list[dict[str, Any]] = []
+    for chunk in chunks:
+        payload = dict(chunk)
+        if not payload.get("doc_id"):
+            payload["doc_id"] = _infer_doc_id(payload)
+        public_chunks.append(payload_to_chunk(payload).model_dump(mode="json"))
+    return public_chunks
+
+
+def _infer_doc_id(payload: dict[str, Any]) -> str:
+    """Infer a canonical doc_id from a chunk payload when absent."""
+    chunk_id = str(payload.get("chunk_id") or payload.get("id") or "")
+    if ":chunk:" in chunk_id:
+        return chunk_id.split(":chunk:", maxsplit=1)[0] or "document"
+    return "document"

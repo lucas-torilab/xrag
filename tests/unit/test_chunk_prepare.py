@@ -11,6 +11,10 @@ from xrag.config.models import EnrichmentConfig, ProviderConfig
 from xrag.pipelines.chunk_prepare import run_chunk_prepare_pipeline
 
 
+def _chunks(payload: dict) -> list[dict]:
+    return payload["chunks"]
+
+
 def test_run_chunk_prepare_pipeline_builds_section_text_and_table_chunks(tmp_path: Path) -> None:
     """Build section, text, and table chunks from normalized elements."""
     input_path = tmp_path / "elements.json"
@@ -56,33 +60,36 @@ def test_run_chunk_prepare_pipeline_builds_section_text_and_table_chunks(tmp_pat
     result = run_chunk_prepare_pipeline(input_path=input_path)
 
     payload = json.loads(Path(result.chunks_path).read_text())
-    chunks = payload["avatar_comments_doc"]
+    chunks = _chunks(payload)
     section_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "section")
     text_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "text")
     table_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "table")
 
     assert result.document_count == 1
     assert result.chunk_count == 4
-    assert section_chunk["chunk_strategy"] == "section_table"
-    assert text_chunk["chunk_strategy"] == "section_table"
-    assert table_chunk["chunk_strategy"] == "section_table"
-    assert section_chunk["heading_path"] == ["CONSOLIDATED BALANCE SHEETS"]
-    assert "The balance sheets present the financial position." in section_chunk["content"]
-    assert text_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
-    assert table_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
-    assert table_chunk["table_html"].startswith("<table>")
-    assert table_chunk["table_text"] == "Cash | $4,431,280 | $7,351,900"
-    assert table_chunk["table_text_markdown"] == (
+    assert section_chunk["doc_id"] == "avatar_comments_doc"
+    assert section_chunk["metadata"]["chunk_strategy"] == "section_table"
+    assert text_chunk["metadata"]["chunk_strategy"] == "section_table"
+    assert table_chunk["metadata"]["chunk_strategy"] == "section_table"
+    assert section_chunk["metadata"]["heading_path"] == ["CONSOLIDATED BALANCE SHEETS"]
+    assert "The balance sheets present the financial position." in section_chunk["text"]
+    assert text_chunk["parent_id"] == section_chunk["id"]
+    assert table_chunk["parent_id"] == section_chunk["id"]
+    assert table_chunk["metadata"]["table_html"].startswith("<table>")
+    assert table_chunk["metadata"]["table_text"] == "Cash | $4,431,280 | $7,351,900"
+    assert table_chunk["metadata"]["table_text_markdown"] == (
         "| Cash | $4,431,280 | $7,351,900 |\n| --- | --- | --- |"
     )
-    assert "The balance sheets present the financial position." in table_chunk["pre_text"]
-    assert "Cash increased year over year." in table_chunk["post_text"]
+    assert (
+        "The balance sheets present the financial position." in table_chunk["metadata"]["pre_text"]
+    )
+    assert "Cash increased year over year." in table_chunk["metadata"]["post_text"]
     trailing_text_chunk = next(
         chunk
         for chunk in chunks
-        if chunk["chunk_type"] == "text" and "Cash increased year over year." in chunk["content"]
+        if chunk["chunk_type"] == "text" and "Cash increased year over year." in chunk["text"]
     )
-    assert trailing_text_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
+    assert trailing_text_chunk["parent_id"] == section_chunk["id"]
 
 
 def test_chunk_prepare_command_writes_chunks(tmp_path: Path) -> None:
@@ -116,7 +123,13 @@ def test_chunk_prepare_command_writes_chunks(tmp_path: Path) -> None:
     payload = json.loads(command_result.stdout)
     assert Path(payload["chunks_path"]).exists()
     chunks_payload = json.loads(Path(payload["chunks_path"]).read_text())
-    assert len(chunks_payload) == 2
+    assert chunks_payload["schema_version"] == "1"
+    assert len(chunks_payload["chunks"]) == 2
+    first_chunk = chunks_payload["chunks"][0]
+    assert first_chunk["doc_id"] == "document"
+    assert "id" in first_chunk
+    assert "text" in first_chunk
+    assert "metadata" in first_chunk
 
 
 def test_run_chunk_prepare_pipeline_supports_section_token_strategy(tmp_path: Path) -> None:
@@ -175,16 +188,18 @@ def test_run_chunk_prepare_pipeline_supports_section_token_strategy(tmp_path: Pa
     )
 
     payload = json.loads(Path(result.chunks_path).read_text())
-    chunks = payload["avatar_comments_doc"]
+    chunks = _chunks(payload)
     assert result.chunker_provider == "section_token"
     section_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "section")
     table_chunk = next(chunk for chunk in chunks if chunk["chunk_type"] == "table")
-    assert section_chunk["chunk_strategy"] == "section_token"
-    assert table_chunk["chunk_strategy"] == "section_token"
-    assert table_chunk["parent_chunk_id"] == section_chunk["chunk_id"]
-    assert table_chunk["table_text_markdown"].startswith("| Cash | $4,431,280 | $7,351,900 |")
-    assert table_chunk["pre_text"]
-    assert table_chunk["post_text"]
+    assert section_chunk["metadata"]["chunk_strategy"] == "section_token"
+    assert table_chunk["metadata"]["chunk_strategy"] == "section_token"
+    assert table_chunk["parent_id"] == section_chunk["id"]
+    assert table_chunk["metadata"]["table_text_markdown"].startswith(
+        "| Cash | $4,431,280 | $7,351,900 |"
+    )
+    assert table_chunk["metadata"]["pre_text"]
+    assert table_chunk["metadata"]["post_text"]
 
 
 def test_chunk_prepare_command_accepts_chunker_config(tmp_path: Path) -> None:
@@ -252,7 +267,7 @@ def test_chunk_prepare_keeps_current_provider_as_section_table_alias(tmp_path: P
 
     payload = json.loads(Path(result.chunks_path).read_text())
     assert result.chunker_provider == "current"
-    assert {chunk["chunk_strategy"] for chunk in payload} == {"section_table"}
+    assert {chunk["metadata"]["chunk_strategy"] for chunk in _chunks(payload)} == {"section_table"}
 
 
 def test_chunk_prepare_keeps_ragflow_provider_as_section_token_alias(tmp_path: Path) -> None:
@@ -278,7 +293,7 @@ def test_chunk_prepare_keeps_ragflow_provider_as_section_token_alias(tmp_path: P
 
     payload = json.loads(Path(result.chunks_path).read_text())
     assert result.chunker_provider == "ragflow"
-    assert {chunk["chunk_strategy"] for chunk in payload} == {"section_token"}
+    assert {chunk["metadata"]["chunk_strategy"] for chunk in _chunks(payload)} == {"section_token"}
 
 
 def test_section_table_chunker_skips_parenthetical_caption_as_heading(
@@ -325,13 +340,13 @@ def test_section_table_chunker_skips_parenthetical_caption_as_heading(
     result = run_chunk_prepare_pipeline(input_path=input_path)
     payload = json.loads(Path(result.chunks_path).read_text())
 
-    table_chunk = next(chunk for chunk in payload if chunk["chunk_type"] == "table")
-    assert table_chunk["heading_path"] == ["CONSOLIDATED BALANCE SHEETS"]
+    table_chunk = next(chunk for chunk in _chunks(payload) if chunk["chunk_type"] == "table")
+    assert table_chunk["metadata"]["heading_path"] == ["CONSOLIDATED BALANCE SHEETS"]
 
     # The caption text still lives somewhere — either in the section body or
     # the table pre_text — so it is not lost, just not a heading.
-    section_chunk = next(chunk for chunk in payload if chunk["chunk_type"] == "section")
-    all_text = section_chunk["content"] + (table_chunk.get("pre_text") or "")
+    section_chunk = next(chunk for chunk in _chunks(payload) if chunk["chunk_type"] == "section")
+    all_text = section_chunk["text"] + (table_chunk["metadata"].get("pre_text") or "")
     assert "Stated in U.S. Dollars" in all_text
 
 
@@ -368,7 +383,7 @@ def test_run_chunk_prepare_pipeline_runs_enrichment_when_configured(
     assert mock_run_enrichment.call_count == 1
     assert result.enrichment_steps == ["table_summary"]
     payload = json.loads(Path(result.chunks_path).read_text())
-    assert all(chunk["summary_kwd"] == "fake summary" for chunk in payload)
+    assert all(chunk["metadata"]["summary_kwd"] == "fake summary" for chunk in _chunks(payload))
 
 
 @patch("xrag.pipelines.chunk_prepare.run_enrichment_pipeline")
@@ -445,6 +460,6 @@ def test_section_table_chunker_dedupes_section_body_paragraphs(tmp_path: Path) -
     result = run_chunk_prepare_pipeline(input_path=input_path)
     payload = json.loads(Path(result.chunks_path).read_text())
 
-    section_chunk = next(chunk for chunk in payload if chunk["chunk_type"] == "section")
+    section_chunk = next(chunk for chunk in _chunks(payload) if chunk["chunk_type"] == "section")
     duplicate_snippet = "Operating lease commitments"
-    assert section_chunk["content"].count(duplicate_snippet) == 1
+    assert section_chunk["text"].count(duplicate_snippet) == 1

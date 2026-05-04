@@ -56,7 +56,7 @@ async def main() -> None:
         doc = await client.documents.index_chunks(SNAPSHOT, collection=TARGET_COLLECTION)
         print("\n== Re-indexed Collection ==")
         print(f"collection: {TARGET_COLLECTION}")
-        print(f"document_id: {doc.id}")
+        print(f"doc_id: {doc.id}")
         print(f"chunk_count: {doc.chunk_count}")
     finally:
         client.close()

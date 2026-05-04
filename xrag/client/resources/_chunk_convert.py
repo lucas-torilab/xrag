@@ -16,7 +16,7 @@ def to_scored_chunk(payload: dict[str, Any], *, default_score_type: str = "hybri
     first-class slots on :class:`ScoredChunk` are folded into ``metadata``.
     """
     chunk_id = str(payload.get("chunk_id") or payload.get("id") or "")
-    document_id = str(payload.get("document_id") or payload.get("doc_id") or "")
+    doc_id = str(payload.get("doc_id") or payload.get("document_id") or "")
     text = str(payload.get("content") or payload.get("text") or "")
     score = float(payload.get("score") or 0.0)
     score_type = payload.get("score_type") or default_score_type
@@ -30,7 +30,7 @@ def to_scored_chunk(payload: dict[str, Any], *, default_score_type: str = "hybri
 
     return ScoredChunk(
         chunk_id=chunk_id,
-        document_id=document_id,
+        doc_id=doc_id,
         text=text,
         score=score,
         score_type=score_type,

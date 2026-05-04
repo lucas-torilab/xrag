@@ -27,7 +27,7 @@ async def main() -> None:
     try:
         doc = await client.documents.ingest(DOC_PATH, collection=COLLECTION)
         print("== Ingest ==")
-        print(f"document_id: {doc.id}")
+        print(f"doc_id: {doc.id}")
         print(f"chunk_count: {doc.chunk_count}")
 
         result = await client.rag.ask(

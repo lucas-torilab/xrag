@@ -12,7 +12,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
 
 class DocumentStatus(StrEnum):
@@ -49,6 +49,55 @@ class Document(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ChunkMetadata(BaseModel):
+    """Typed chunk metadata with room for provider-specific extras."""
+
+    model_config = ConfigDict(extra="allow")
+
+    heading_path: list[str] | None = None
+    page_number: StrictInt | None = None
+    source_element_ids: list[StrictStr] | None = None
+    chunk_strategy: StrictStr | None = None
+    table_html: StrictStr | None = None
+    table_text: StrictStr | None = None
+    table_text_markdown: StrictStr | None = None
+    pre_text: StrictStr | None = None
+    post_text: StrictStr | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return metadata as a plain dict without ``None`` values."""
+        return self.model_dump(exclude_none=True)
+
+    def __getitem__(self, key: str) -> Any:
+        return self.as_dict()[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self.as_dict()
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Return a metadata value by key, mirroring ``dict.get``."""
+        return self.as_dict().get(key, default)
+
+    def keys(self):  # type: ignore[override]
+        """Return metadata keys, mirroring ``dict.keys``."""
+        return self.as_dict().keys()
+
+    def items(self):  # type: ignore[override]
+        """Return metadata items, mirroring ``dict.items``."""
+        return self.as_dict().items()
+
+    def __iter__(self):
+        return iter(self.as_dict())
+
+    def __len__(self) -> int:
+        return len(self.as_dict())
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, dict):
+            return self.as_dict() == other
+        return super().__eq__(other)
+
+
 class Chunk(BaseModel):
     """Public chunk shape — what ``index_chunks`` accepts and
     ``export_chunks`` writes.
@@ -60,9 +109,11 @@ class Chunk(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=128)
+    doc_id: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=32 * 1024)
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    metadata: ChunkMetadata = Field(default_factory=ChunkMetadata)
     parent_id: str | None = None
+    child_ids: list[str] = Field(default_factory=list)
     chunk_type: str | None = None
 
 

@@ -61,3 +61,22 @@ Each run writes:
 - `experiments/eval/<config>-<timestamp>/per_question.jsonl` — per-question details + latency
 - `experiments/eval/<config>-<timestamp>/summary.txt` — human-readable summary
 - `experiments/eval/experiments.jsonl` — cross-run log (appended)
+
+## Verification — chunk schema benchmark-neutrality
+
+`verify_chunk_schema.sh` rebuilds the MVP3 IR-document stack from raw on the
+current chunk schema and compares the resulting eval numbers to the canonical
+1658 baseline. Two cases run sequentially and any HARD-tier regression beyond
+the per-metric tolerance bands exits non-zero.
+
+| Script | Role |
+|---|---|
+| `verify_chunk_schema.sh` | Orchestrator — runs both cases + comparisons |
+| `verify_chunk_schema_refresh.py` | Case A: clone raw → ingest → regen testset → 2 evals |
+| `verify_chunk_schema_convert.py` | Case B: clone baseline run → migrate legacy chunks → re-index → 1 eval (with chunk-id identity-set guardrail) |
+| `compare_eval.py` | General eval-vs-eval delta + tolerance gate; reusable |
+
+```bash
+scripts/eval/verify_chunk_schema.sh              # deterministic-only (~12 min)
+scripts/eval/verify_chunk_schema.sh --full-eval  # include RAGAS judge (~50 min)
+```

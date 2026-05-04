@@ -8,23 +8,36 @@ from pathlib import Path
 
 def test_enrichment_preview_and_show_scripts(tmp_path: Path) -> None:
     """Preview table-context enrichment and inspect the saved output."""
-    chunks = [
-        {
-            "chunk_id": "text-1",
-            "chunk_type": "text",
-            "content": "Revenue increased year over year.",
-            "heading_path": ["Results of Operations"],
-            "page_number": 10,
-        },
-        {
-            "chunk_id": "table-1",
-            "chunk_type": "table",
-            "content": "Net revenue | 100",
-            "table_text": "Net revenue | 100",
-            "heading_path": ["Results of Operations"],
-            "page_number": 10,
-        },
-    ]
+    chunks = {
+        "schema_version": "1",
+        "chunks": [
+            {
+                "id": "text-1",
+                "doc_id": "AMD_2022_10K",
+                "text": "Revenue increased year over year.",
+                "metadata": {
+                    "heading_path": ["Results of Operations"],
+                    "page_number": 10,
+                },
+                "parent_id": None,
+                "child_ids": [],
+                "chunk_type": "text",
+            },
+            {
+                "id": "table-1",
+                "doc_id": "AMD_2022_10K",
+                "text": "Net revenue | 100",
+                "metadata": {
+                    "table_text": "Net revenue | 100",
+                    "heading_path": ["Results of Operations"],
+                    "page_number": 10,
+                },
+                "parent_id": None,
+                "child_ids": [],
+                "chunk_type": "table",
+            },
+        ],
+    }
     chunk_dir = tmp_path / "chunked"
     chunk_dir.mkdir()
     input_path = chunk_dir / "chunks.json"
@@ -93,9 +106,10 @@ vector_store:
     assert output_path.exists()
 
     enriched = json.loads(output_path.read_text())
-    table_chunk = next(chunk for chunk in enriched if chunk["chunk_id"] == "table-1")
-    assert table_chunk["pre_text"] == "Revenue increased year over year."
-    assert "content_with_weight" in table_chunk
+    assert enriched["schema_version"] == "1"
+    table_chunk = next(chunk for chunk in enriched["chunks"] if chunk["id"] == "table-1")
+    assert table_chunk["metadata"]["pre_text"] == "Revenue increased year over year."
+    assert "content_with_weight" in table_chunk["metadata"]
 
     show = subprocess.run(
         [

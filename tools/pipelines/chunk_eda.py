@@ -11,8 +11,8 @@ Surfaces stats that map to actionable chunker / upstream knobs:
 - **Content smells** — empty, near-empty, exact duplicates.
 - **Page number coverage** — flag docx page-number gaps (upstream parser issue).
 
-The chunks file shape is ``{doc_id: [chunk, ...]}`` as written by
-``src/pipelines/chunk_prepare.py``.
+The chunks file can be any xrag-produced ``chunks.json`` shape; the
+analysis normalizes it through the shared chunk boundary first.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ import statistics
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
+from xrag.pipelines.helpers import flatten_chunks
 
 _WORD_RE = re.compile(r"\S+")
 _TOKEN_BUCKETS = [
@@ -56,13 +58,12 @@ def _resolve_chunks_file(input_path: Path) -> Path:
 
 def _load_chunks(path: Path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """Return (per-doc map, flat list)."""
-    raw = json.loads(path.read_text())
-    if not isinstance(raw, dict):
-        raise ValueError(f"unexpected chunks.json shape; expected dict, got {type(raw).__name__}")
-    flat: list[dict[str, Any]] = []
-    for chunks in raw.values():
-        flat.extend(chunks)
-    return raw, flat
+    flat = flatten_chunks(json.loads(path.read_text()))
+    per_doc: dict[str, list[dict[str, Any]]] = {}
+    for chunk in flat:
+        doc_id = str(chunk.get("doc_id") or "unknown")
+        per_doc.setdefault(doc_id, []).append(chunk)
+    return per_doc, flat
 
 
 def _percentiles(values: list[int | float]) -> dict[str, float]:

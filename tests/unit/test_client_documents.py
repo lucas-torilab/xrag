@@ -184,6 +184,32 @@ def test_list_chunks_strips_first_class_keys_from_metadata() -> None:
     assert "doc_id" not in chunk.metadata
 
 
+def test_list_chunks_promotes_doc_id_and_child_ids() -> None:
+    c = _client()
+    _seed(c, document_id="doc_1", tenant_id="dev", collection="ir")
+    fake_vs = _FakeVectorStore()
+    fake_vs.pages = [
+        (
+            [
+                {
+                    "chunk_id": "c1",
+                    "content": "body",
+                    "document_id": "doc_1",
+                    "child_chunk_ids": ["c2", "c3"],
+                }
+            ],
+            None,
+        )
+    ]
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        page = asyncio.run(c.documents.list_chunks("doc_1", tenant_id="dev"))
+
+    chunk = page.chunks[0]
+    assert chunk.doc_id == "doc_1"
+    assert chunk.child_ids == ["c2", "c3"]
+    assert "child_chunk_ids" not in chunk.metadata
+
+
 # ----------------------------------------------------------------- delete
 
 
@@ -390,6 +416,33 @@ def test_export_chunks_to_file_writes_envelope_atomically(tmp_path) -> None:
     assert [ch["id"] for ch in payload["chunks"]] == ["c1", "c2", "c3", "c4", "c5"]
     assert payload["chunks"][0]["text"] == "alpha"
     assert payload["chunks"][0]["metadata"]["section_title"] == "S1"
+
+
+def test_export_chunks_to_file_writes_doc_id_and_child_ids(tmp_path) -> None:
+    c = _client()
+    fake_vs = _ExportVS()
+    fake_vs._page_data = [
+        (
+            [
+                {
+                    "chunk_id": "c1",
+                    "content": "alpha",
+                    "tenant_id": "dev",
+                    "document_id": "doc_1",
+                    "child_chunk_ids": ["c2", "c3"],
+                }
+            ],
+            None,
+        )
+    ]
+    out = tmp_path / "chunks.json"
+    with patch.object(c, "_get_vector_store", return_value=fake_vs):
+        asyncio.run(c.documents.export_chunks(collection="ir", tenant_id="dev", output=out))
+
+    payload = json.loads(out.read_text())
+    assert payload["chunks"][0]["doc_id"] == "doc_1"
+    assert payload["chunks"][0]["child_ids"] == ["c2", "c3"]
+    assert "child_chunk_ids" not in payload["chunks"][0]["metadata"]
 
 
 def test_export_chunks_with_embeddings_records_model() -> None:

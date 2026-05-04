@@ -47,7 +47,10 @@ class _FakeVS:
 
 def test_index_chunks_returns_ready_document() -> None:
     c = _client()
-    chunks = [Chunk(id="c1", text="hello"), Chunk(id="c2", text="world")]
+    chunks = [
+        Chunk(id="c1", doc_id="doc_ready", text="hello"),
+        Chunk(id="c2", doc_id="doc_ready", text="world"),
+    ]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
@@ -62,7 +65,7 @@ def test_index_chunks_returns_ready_document() -> None:
 
 def test_index_chunks_registers_document() -> None:
     c = _client()
-    chunks = [Chunk(id="c1", text="alpha")]
+    chunks = [Chunk(id="c1", doc_id="doc_alpha", text="alpha")]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
@@ -72,34 +75,50 @@ def test_index_chunks_registers_document() -> None:
     assert c._doc_registry[doc.id] is doc
 
 
-def test_index_chunks_fixed_document_id() -> None:
+def test_index_chunks_uses_chunk_doc_id_as_document_id() -> None:
     c = _client()
-    chunks = [Chunk(id="c1", text="hello")]
+    chunks = [Chunk(id="c1", doc_id="doc_fixed", text="hello")]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
     ):
-        doc = asyncio.run(
+        doc = asyncio.run(c.documents.index_chunks(chunks, collection="ir", tenant_id="dev"))
+    assert doc.id == "doc_fixed"
+
+
+def test_index_chunks_rejects_request_document_id_override() -> None:
+    c = _client()
+    chunks = [Chunk(id="c1", doc_id="doc_fixed", text="hello")]
+    with pytest.raises(XragValidationError, match="document_id"):
+        asyncio.run(
             c.documents.index_chunks(
-                chunks, collection="ir", tenant_id="dev", document_id="doc_fixed"
+                chunks,
+                collection="ir",
+                tenant_id="dev",
+                document_id="different_doc",
             )
         )
-    assert doc.id == "doc_fixed"
+
+
+def test_index_chunks_rejects_mixed_doc_ids() -> None:
+    c = _client()
+    chunks = [
+        Chunk(id="c1", doc_id="doc_a", text="hello"),
+        Chunk(id="c2", doc_id="doc_b", text="world"),
+    ]
+    with pytest.raises(XragChunksInvalid, match="doc_id"):
+        asyncio.run(c.documents.index_chunks(chunks, collection="ir", tenant_id="dev"))
 
 
 def test_index_chunks_injects_tenant_and_document_id_into_payload() -> None:
     c = _client()
-    chunks = [Chunk(id="c1", text="hello", metadata={"section": "intro"})]
+    chunks = [Chunk(id="c1", doc_id="doc_abc", text="hello", metadata={"section": "intro"})]
     fake_vs = _FakeVS()
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=fake_vs),
     ):
-        doc = asyncio.run(
-            c.documents.index_chunks(
-                chunks, collection="ir", tenant_id="dev", document_id="doc_abc"
-            )
-        )
+        doc = asyncio.run(c.documents.index_chunks(chunks, collection="ir", tenant_id="dev"))
     stored = fake_vs.add_calls[0]["chunks"][0]
     assert stored["chunk_id"] == "c1"
     assert stored["content"] == "hello"
@@ -111,7 +130,7 @@ def test_index_chunks_injects_tenant_and_document_id_into_payload() -> None:
 
 def test_index_chunks_embeds_texts_correctly() -> None:
     c = _client()
-    chunks = [Chunk(id=f"c{i}", text=f"text {i}") for i in range(5)]
+    chunks = [Chunk(id=f"c{i}", doc_id="doc_embed", text=f"text {i}") for i in range(5)]
     fake_embed = _FakeEmbedding()
     fake_vs = _FakeVS()
     with (
@@ -129,7 +148,7 @@ def test_index_chunks_embeds_texts_correctly() -> None:
 def test_index_chunks_stores_optional_fields() -> None:
     c = _client()
     chunks = [
-        Chunk(id="c1", text="text", chunk_type="table", parent_id="p1"),
+        Chunk(id="c1", doc_id="doc_table", text="text", chunk_type="table", parent_id="p1"),
     ]
     fake_vs = _FakeVS()
     with (
@@ -144,7 +163,7 @@ def test_index_chunks_stores_optional_fields() -> None:
 
 def test_index_chunks_custom_name_and_metadata() -> None:
     c = _client()
-    chunks = [Chunk(id="c1", text="hi")]
+    chunks = [Chunk(id="c1", doc_id="doc_hi", text="hi")]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
@@ -167,7 +186,7 @@ def test_index_chunks_custom_name_and_metadata() -> None:
 
 def test_index_chunks_invalid_reserved_metadata_raises() -> None:
     c = _client()
-    bad = [Chunk(id="c1", text="hi", metadata={"tenant_id": "reserved"})]
+    bad = [Chunk(id="c1", doc_id="doc_bad", text="hi", metadata={"tenant_id": "reserved"})]
     with pytest.raises(XragChunksInvalid) as exc_info:
         asyncio.run(c.documents.index_chunks(bad, collection="ir", tenant_id="dev"))
     assert exc_info.value.detail  # at least one error detail
@@ -175,7 +194,10 @@ def test_index_chunks_invalid_reserved_metadata_raises() -> None:
 
 def test_index_chunks_duplicate_ids_raises() -> None:
     c = _client()
-    chunks = [Chunk(id="c1", text="a"), Chunk(id="c1", text="b")]
+    chunks = [
+        Chunk(id="c1", doc_id="doc_dup", text="a"),
+        Chunk(id="c1", doc_id="doc_dup", text="b"),
+    ]
     with pytest.raises(XragChunksInvalid):
         asyncio.run(c.documents.index_chunks(chunks, collection="ir", tenant_id="dev"))
 
@@ -196,8 +218,8 @@ def test_index_chunks_from_json_file(tmp_path: Path) -> None:
             {
                 "schema_version": "1",
                 "chunks": [
-                    {"id": "c1", "text": "from file"},
-                    {"id": "c2", "text": "second chunk"},
+                    {"id": "c1", "doc_id": "doc_file", "text": "from file"},
+                    {"id": "c2", "doc_id": "doc_file", "text": "second chunk"},
                 ],
             }
         )
@@ -216,7 +238,11 @@ def test_index_chunks_from_json_file(tmp_path: Path) -> None:
 
 def test_index_chunks_from_string_path(tmp_path: Path) -> None:
     p = tmp_path / "chunks.json"
-    p.write_text(json.dumps({"schema_version": "1", "chunks": [{"id": "c1", "text": "hi"}]}))
+    p.write_text(
+        json.dumps(
+            {"schema_version": "1", "chunks": [{"id": "c1", "doc_id": "doc_hi", "text": "hi"}]}
+        )
+    )
     c = _client()
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
@@ -226,16 +252,18 @@ def test_index_chunks_from_string_path(tmp_path: Path) -> None:
     assert doc.chunk_count == 1
 
 
-def test_index_chunks_from_multi_doc_internal_json(tmp_path: Path) -> None:
-    """index_chunks now accepts the functional pipeline's by-doc dict
-    shape directly — no manual converter step needed."""
+def test_index_chunks_envelope_rejects_mixed_doc_ids(
+    tmp_path: Path,
+) -> None:
     p = tmp_path / "chunks.json"
     p.write_text(
         json.dumps(
             {
-                "f1-doc": [
+                "schema_version": "1",
+                "chunks": [
                     {
                         "chunk_id": "f1:section",
+                        "doc_id": "f1-doc",
                         "content": "section root",
                         "child_chunk_ids": ["f1:leaf1"],  # parent — filtered
                     },
@@ -246,14 +274,12 @@ def test_index_chunks_from_multi_doc_internal_json(tmp_path: Path) -> None:
                         "chunk_type": "section",
                         "heading_path": ["A", "B"],
                     },
-                ],
-                "pj-doc": [
                     {
                         "chunk_id": "pj:leaf1",
                         "content": "another doc's chunk",
                         "doc_id": "pj-doc",
                         "chunk_type": "section",
-                    }
+                    },
                 ],
             }
         )
@@ -264,23 +290,8 @@ def test_index_chunks_from_multi_doc_internal_json(tmp_path: Path) -> None:
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=fake_vs),
     ):
-        doc = asyncio.run(c.documents.index_chunks(p, collection="ir", tenant_id="dev"))
-    # Parent filtered; 2 leaves indexed.
-    assert doc.chunk_count == 2
-    stored_ids = [chunk["chunk_id"] for call in fake_vs.add_calls for chunk in call["chunks"]]
-    assert set(stored_ids) == {"f1:leaf1", "pj:leaf1"}
-    # Internal extras land in metadata.
-    f1_payload = next(
-        chunk
-        for call in fake_vs.add_calls
-        for chunk in call["chunks"]
-        if chunk["chunk_id"] == "f1:leaf1"
-    )
-    assert f1_payload["heading_path"] == ["A", "B"]
-    # Reserved keys do not leak — but document_id IS auto-injected, so it
-    # equals the *new* document_id, not the original "f1-doc" alias.
-    assert f1_payload["tenant_id"] == "dev"
-    assert f1_payload["document_id"] == doc.id
+        with pytest.raises(XragChunksInvalid, match="doc_id"):
+            asyncio.run(c.documents.index_chunks(p, collection="ir", tenant_id="dev"))
 
 
 def test_index_chunks_file_not_found_raises() -> None:
@@ -312,7 +323,7 @@ def test_index_chunks_invalidates_retriever_cache_for_collection() -> None:
     c._retrievers[("ir", "simple")] = sentinel_a  # type: ignore[assignment]
     c._retrievers[("other", "hybrid")] = sentinel_b  # type: ignore[assignment]
 
-    chunks = [Chunk(id="c1", text="hello")]
+    chunks = [Chunk(id="c1", doc_id="doc_cache", text="hello")]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),
@@ -326,7 +337,7 @@ def test_index_chunks_invalidates_retriever_cache_for_collection() -> None:
 
 def test_xrag_close_clears_caches() -> None:
     c = _client()
-    chunks = [Chunk(id="c1", text="hello")]
+    chunks = [Chunk(id="c1", doc_id="doc_close", text="hello")]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),

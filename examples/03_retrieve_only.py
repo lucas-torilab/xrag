@@ -27,9 +27,7 @@ async def main() -> None:
         )
         print("== Retrieved Chunks ==")
         for hit in result.chunks:
-            print(
-                f"- score={hit.score:.3f}  document_id={hit.document_id}  chunk_id={hit.chunk_id}"
-            )
+            print(f"- score={hit.score:.3f}  doc_id={hit.doc_id}  chunk_id={hit.chunk_id}")
             print(f"  text={hit.text[:120]!r}")
     finally:
         client.close()

@@ -17,6 +17,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from xrag.pipelines.helpers import flatten_chunks
+
 
 def generate_dataset_review_html(
     items: list[dict[str, Any]],
@@ -97,12 +99,7 @@ def load_chunks_index(path: Path) -> dict[str, dict[str, Any]]:
     Returns:
         Dict keyed by chunk_id.
     """
-    raw = json.loads(path.read_text())
-    flat: list[dict[str, Any]]
-    if isinstance(raw, dict):
-        flat = [c for v in raw.values() for c in v]
-    else:
-        flat = raw
+    flat = flatten_chunks(json.loads(path.read_text()))
     return {c.get("chunk_id", ""): c for c in flat if c.get("chunk_id")}
 
 

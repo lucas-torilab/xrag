@@ -118,7 +118,7 @@ class _FakeVS:
 def test_index_chunks_raises_on_external_id_dup() -> None:
     c = _client()
     _seed_doc(c, document_id="d1", tenant_id="dev", collection="ir", external_id="report-v1")
-    chunks = [Chunk(id="c1", text="hello")]
+    chunks = [Chunk(id="c1", doc_id="d2", text="hello")]
     fake_vs = _FakeVS()
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
@@ -137,7 +137,7 @@ def test_index_chunks_raises_on_external_id_dup() -> None:
 def test_index_chunks_succeeds_with_unique_external_id() -> None:
     c = _client()
     _seed_doc(c, document_id="d1", tenant_id="dev", collection="ir", external_id="report-v1")
-    chunks = [Chunk(id="c1", text="hello")]
+    chunks = [Chunk(id="c1", doc_id="d2", text="hello")]
     with (
         patch.object(c, "_get_embedding", return_value=_FakeEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),

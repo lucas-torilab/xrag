@@ -46,7 +46,7 @@ async def main() -> None:
             raise
 
         print("== Indexed Chunks ==")
-        print(f"document_id: {doc.id}")
+        print(f"doc_id: {doc.id}")
         print(f"chunk_count: {doc.chunk_count}")
 
         result = await client.retrievals.search(

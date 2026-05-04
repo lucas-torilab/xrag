@@ -119,6 +119,18 @@ def validate_chunks(chunks: list[Any] | Any) -> ValidationReport:
                     )
                     chunk_id = None  # don't register duplicate check on invalid id
 
+            # doc_id / document_id
+            raw_doc_id = raw.get("doc_id") or raw.get("document_id")
+            if not raw_doc_id:
+                errors.append(
+                    ChunkValidationError(
+                        index=i,
+                        field="doc_id",
+                        message="chunk is missing required field 'doc_id'",
+                        code="chunk_field_missing",
+                    )
+                )
+
             # text / content
             raw_text = raw.get("text") or raw.get("content")
             if not raw_text:
@@ -217,18 +229,12 @@ def validate_chunks(chunks: list[Any] | Any) -> ValidationReport:
 
 
 def validate_chunks_file(path: Path) -> ValidationReport:
-    """Validate a chunks JSON file in any shape xrag itself produces.
+    """Validate a canonical chunks JSON file.
 
-    Accepts:
-
-    * v0.2 envelope ``{"schema_version": "1", "chunks": [...]}`` —
-      ``schema_version`` is checked.
-    * Bare list ``[...]`` — public chunk dicts only.
-    * Functional-pipeline multi-doc dict ``{"<doc_id>": [...], ...}`` —
-      shape detected via :func:`xrag.models.chunk_adapters.flatten_chunks_payload`.
-
-    Checks the envelope's ``schema_version`` (when present) then delegates
-    to :func:`validate_chunks` against the flattened dict-list.
+    Accepts only the canonical envelope
+    ``{"schema_version": "1", "chunks": [...]}``; legacy multi-doc dicts
+    and bare lists are rejected with code ``chunks_legacy_envelope``.
+    Wrong/missing ``schema_version`` is reported as ``chunks_schema_version``.
     """
     from xrag.models.chunk_adapters import flatten_chunks_payload
 
@@ -250,9 +256,6 @@ def validate_chunks_file(path: Path) -> ValidationReport:
         )
 
     schema_errors: list[ChunkValidationError] = []
-    # Schema_version is only meaningful for the v0.2 envelope shape — a
-    # raw multi-doc dict from the functional pipeline doesn't carry one
-    # and shouldn't be flagged for its absence.
     if isinstance(payload, dict) and "chunks" in payload:
         version = payload.get("schema_version")
         if version != "1":
@@ -264,6 +267,26 @@ def validate_chunks_file(path: Path) -> ValidationReport:
                     code="chunks_schema_version",
                 )
             )
+    elif isinstance(payload, (dict, list)):
+        return ValidationReport(
+            ok=False,
+            errors=[
+                ChunkValidationError(
+                    index=-1,
+                    field=None,
+                    message=(
+                        "legacy chunks shape detected; expected canonical envelope "
+                        "{'schema_version': '1', 'chunks': [...]}. "
+                        "Run `python scripts/eval/migrate_chunk_artifacts.py <path>` "
+                        "to rewrite in place, or re-run `chunk prepare` on the "
+                        "source elements to produce a fresh canonical artifact."
+                    ),
+                    code="chunks_legacy_envelope",
+                )
+            ],
+            warnings=[],
+            chunk_count=0,
+        )
 
     try:
         chunks_data = flatten_chunks_payload(payload)

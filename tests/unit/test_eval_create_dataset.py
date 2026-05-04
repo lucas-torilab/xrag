@@ -3,10 +3,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from tools.dataset_generation.template import (
     TemplateDatasetGenerator,
+    _find_value_columns,
+    _interleave_by_type,
     parse_table_html,
 )
 from tools.pipelines.eval_create_dataset import run_eval_create_dataset_pipeline
@@ -64,11 +67,90 @@ def _build_chunks_json(tmp_path: Path) -> Path:
     """Write a chunks.json fixture and return the path."""
     section = _build_section_chunk()
     table = _build_table_chunk()
-    payload = {"test_doc": [section, table]}
+    payload = {"schema_version": "1", "chunks": [section, table]}
     chunks_path = tmp_path / "chunked" / "chunks.json"
     chunks_path.parent.mkdir(parents=True)
     chunks_path.write_text(json.dumps(payload))
     return chunks_path
+
+
+# --- _find_value_columns fix (Bug 1: equal-density tie-break) ---
+
+
+def test_find_value_columns_keeps_distinct_year_columns() -> None:
+    """Two equal-density adjacent year columns must map to different value columns."""
+    data_rows = [
+        ["Net revenues", "23,762", "45,042"],
+        ["Cost of revenues", "10,077", "16,190"],
+    ]
+    result = _find_value_columns(data_rows, [1, 2])
+    assert result == [1, 2], f"expected [1, 2], got {result}"
+
+
+def test_find_value_columns_still_shifts_offset_header() -> None:
+    """When the actual data column is strictly denser than the header, prefer it."""
+    # header at col 1 is empty; data is at col 2 for every row.
+    data_rows = [
+        ["Label", "", "100"],
+        ["Label2", "", "200"],
+    ]
+    result = _find_value_columns(data_rows, [1])
+    assert result == [2]
+
+
+# --- _interleave_by_type fix (Bug 2: question-type diversity) ---
+
+
+def test_interleave_by_type_round_robins() -> None:
+    """Items are taken one-per-group before any group gets a second slot."""
+    a = [{"t": "A1"}, {"t": "A2"}]
+    b = [{"t": "B1"}]
+    result = _interleave_by_type([a, b], 3)
+    assert [r["t"] for r in result] == ["A1", "B1", "A2"]
+
+
+def test_interleave_by_type_respects_n() -> None:
+    """Result never exceeds n items."""
+    groups = [[{"t": i} for i in range(5)], [{"t": i} for i in range(5)]]
+    assert len(_interleave_by_type(groups, 3)) == 3
+
+
+def test_template_generator_produces_mixed_types_when_available() -> None:
+    """With a two-year table, generator produces both exact-value and comparison questions."""
+    html = (
+        "<table>"
+        "<tr><td></td><td>2023</td><td>2024</td></tr>"
+        "<tr><td>Revenue</td><td>$100</td><td>$200</td></tr>"
+        "</table>"
+    )
+    table = _build_table_chunk(table_html=html, heading_path=["INCOME STATEMENT"])
+    generator = TemplateDatasetGenerator()
+
+    examples = generator.run(chunks=[table], options={"max_questions_per_chunk": 10})
+
+    types = {e["reasoning_type"] for e in examples}
+    assert "single_hop_table" in types
+    assert "table_compare" in types
+
+
+def test_template_generator_two_year_table_has_distinct_gts() -> None:
+    """2023 and 2024 questions for the same row must have different ground-truth answers."""
+    html = (
+        "<table>"
+        "<tr><td></td><td>2023</td><td>2024</td></tr>"
+        "<tr><td>Net revenues</td><td>$23,762</td><td>$45,042</td></tr>"
+        "</table>"
+    )
+    table = _build_table_chunk(table_html=html, heading_path=["SUMMARY FINANCIAL DATA"])
+    generator = TemplateDatasetGenerator()
+
+    examples = generator.run(chunks=[table], options={"max_questions_per_chunk": 10})
+
+    exact = [e for e in examples if e["reasoning_type"] == "single_hop_table"]
+    by_year = {e["question"]: e["answer"] for e in exact if "Net revenues" in e["question"]}
+    assert len(by_year) == 2, f"expected 2 year questions, got {list(by_year.keys())}"
+    answers = list(by_year.values())
+    assert answers[0] != answers[1], f"both years got same GT: {answers[0]}"
 
 
 # --- parse_table_html tests ---
@@ -144,23 +226,71 @@ def test_template_generator_respects_max_questions_per_chunk() -> None:
     assert len(examples) == 1
 
 
-def test_template_generator_skips_non_table_chunks() -> None:
-    """Only table chunks produce QA items."""
+def test_template_generator_skips_text_chunk_without_deep_heading() -> None:
+    """Text chunks with only one heading level produce no questions (trivial path)."""
     text_chunk = {
         "chunk_id": "test_doc:chunk:3",
         "doc_id": "test_doc",
         "chunk_type": "text",
-        "heading_path": ["Introduction"],
+        "heading_path": ["Introduction"],  # depth 1 — filtered
         "content": "Some narrative text.",
         "source_element_ids": ["text-1"],
         "page_number": 1,
-        "parent_chunk_id": "test_doc:chunk:1",
     }
     generator = TemplateDatasetGenerator()
 
     examples = generator.run(chunks=[text_chunk], options={})
 
     assert len(examples) == 0
+
+
+def test_template_generator_text_chunk_produces_section_grounding() -> None:
+    """Text/section chunks with depth-2+ heading_path yield a section_grounding question."""
+    text_chunk = {
+        "chunk_id": "test_doc:chunk:3",
+        "doc_id": "test_doc",
+        "chunk_type": "text",
+        "heading_path": ["RISK FACTORS", "Market Competition"],
+        "content": "We face significant competition.",
+        "source_element_ids": ["text-1"],
+        "page_number": 2,
+    }
+    generator = TemplateDatasetGenerator()
+
+    examples = generator.run(chunks=[text_chunk], options={})
+
+    assert len(examples) == 1
+    q = examples[0]
+    assert q["reasoning_type"] == "section_grounding"
+    assert q["answer_type"] == "string"
+    assert "Market Competition" in q["question"]
+    assert q["answer"] == "RISK FACTORS > Market Competition"
+    assert q["evidence_chunk_ids"] == ["test_doc:chunk:3"]
+    assert q["metadata"]["source_chunk_types"] == ["text"]
+
+
+def _sibling_text_chunk(chunk_id: str) -> dict:
+    return {
+        "chunk_id": chunk_id,
+        "doc_id": "test_doc",
+        "chunk_type": "text",
+        "heading_path": ["RISK FACTORS", "Market Competition"],
+        "content": "...",
+        "source_element_ids": [],
+        "page_number": 2,
+    }
+
+
+def test_template_generator_deduplicates_text_headings_per_doc() -> None:
+    """Two text chunks sharing the same leaf heading produce only one question."""
+    generator = TemplateDatasetGenerator()
+
+    examples = generator.run(
+        chunks=[_sibling_text_chunk("test_doc:chunk:3"), _sibling_text_chunk("test_doc:chunk:4")],
+        options={},
+    )
+
+    assert len(examples) == 1
 
 
 def test_validation_rejects_trivial_answers() -> None:
@@ -227,17 +357,16 @@ def test_pipeline_writes_jsonl(tmp_path: Path) -> None:
         assert "answer" in item
 
 
-def test_pipeline_handles_flat_chunks_list(tmp_path: Path) -> None:
-    """Pipeline handles chunks.json as a flat list (no doc_id keys)."""
+def test_pipeline_rejects_legacy_chunks_shape(tmp_path: Path) -> None:
+    """Pipeline rejects chunks.json in legacy multi-doc dict shape."""
     table = _build_table_chunk()
     section = _build_section_chunk()
     chunks_path = tmp_path / "chunked" / "chunks.json"
     chunks_path.parent.mkdir(parents=True)
-    chunks_path.write_text(json.dumps([section, table]))
+    chunks_path.write_text(json.dumps({"test_doc": [section, table]}))
 
-    result = run_eval_create_dataset_pipeline(input_path=chunks_path)
-
-    assert result.example_count > 0
+    with pytest.raises(ValueError, match="legacy"):
+        run_eval_create_dataset_pipeline(input_path=chunks_path)
 
 
 # --- CLI tests ---

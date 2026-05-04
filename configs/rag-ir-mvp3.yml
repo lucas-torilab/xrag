@@ -49,9 +49,11 @@ enrichment:
     auto_keywords:
       model: gpt-4.1-nano
       topn: 3
+      max_concurrency: 10
     auto_questions:
       model: gpt-4.1-nano
       topn: 3
+      max_concurrency: 10
 
 embedding:
   provider: openai

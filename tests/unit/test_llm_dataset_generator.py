@@ -854,7 +854,7 @@ def test_pipeline_passes_llm_config(mock_settings: MagicMock, tmp_path: Path) ->
     chunks = _build_test_chunks()
     chunks_path = tmp_path / "chunked" / "chunks.json"
     chunks_path.parent.mkdir(parents=True)
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     # Use template provider to verify pipeline still works with llm_config passed
     config = DatasetGenerationConfig(

@@ -210,7 +210,7 @@ def test_index_chunks_raises_ingest_timeout() -> None:
         def add_chunks(self, chunks, embeddings, options) -> int:  # pragma: no cover
             return len(chunks)
 
-    chunks = [Chunk(id="c1", text="hello")]
+    chunks = [Chunk(id="c1", doc_id="doc_timeout", text="hello")]
     with (
         patch.object(c, "_get_embedding", return_value=_SlowEmbedding()),
         patch.object(c, "_get_vector_store", return_value=_FakeVS()),

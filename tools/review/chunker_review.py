@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from xrag.pipelines.helpers import flatten_chunks
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -37,11 +39,7 @@ def load_chunks(path: Path) -> tuple[list[dict[str, Any]], str]:
     Returns:
         Tuple of (flat chunk list, title string).
     """
-    raw = json.loads(path.read_text())
-    if isinstance(raw, dict):
-        chunks = [c for v in raw.values() for c in v]
-    else:
-        chunks = raw
+    chunks = flatten_chunks(json.loads(path.read_text()))
 
     doc_ids = list({c.get("doc_id", "") for c in chunks if c.get("doc_id")})
     strategies = list({c.get("chunk_strategy", "") for c in chunks if c.get("chunk_strategy")})

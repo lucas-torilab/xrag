@@ -169,8 +169,13 @@ def _find_value_columns(data_rows: list[list[str]], header_col_indices: list[int
     for h_idx in header_col_indices:
         candidates = range(max(0, h_idx - 2), min(len(data_rows[0]), h_idx + 3))
         best_col = h_idx
-        best_count = 0
+        # Seed from the header's own column so a neighbour only wins when it is
+        # strictly denser — prevents equal-density adjacent columns (e.g. two
+        # year columns with the same row count) from collapsing to the same col.
+        best_count = sum(1 for row in data_rows if h_idx < len(row) and _is_numeric(row[h_idx]))
         for col in candidates:
+            if col == h_idx:
+                continue
             count = sum(1 for row in data_rows if col < len(row) and _is_numeric(row[col]))
             if count > best_count:
                 best_count = count
@@ -356,6 +361,32 @@ def _generate_delta_questions(
     return questions
 
 
+def _interleave_by_type(groups: list[list[dict[str, Any]]], n: int) -> list[dict[str, Any]]:
+    """Round-robin select up to ``n`` items from multiple question-type groups.
+
+    Ensures every non-empty group contributes before any group gets a second
+    slot, so no single question type monopolises the per-chunk budget.
+
+    Args:
+        groups: Lists of candidate QA dicts, one per question type.
+        n: Maximum number of items to return.
+
+    Returns:
+        Up to ``n`` items selected in round-robin order.
+    """
+    result: list[dict[str, Any]] = []
+    queues = [list(g) for g in groups if g]
+    while len(result) < n and queues:
+        for q in list(queues):
+            if len(result) >= n:
+                break
+            if q:
+                result.append(q.pop(0))
+            else:
+                queues.remove(q)
+    return result
+
+
 def _generate_section_grounding_questions(
     chunk: dict[str, Any], heading_path: list[str]
 ) -> list[dict[str, Any]]:
@@ -425,6 +456,37 @@ def _validate_examples(
     return validated
 
 
+def _generate_text_grounding_questions(
+    heading_path: list[str],
+) -> list[dict[str, Any]]:
+    """Generate a section-grounding question from a non-table chunk.
+
+    Requires at least two heading levels so the answer (full path) is not
+    trivially the same as the question subject (leaf heading).
+
+    Args:
+        heading_path: List of headings from document root to this chunk.
+
+    Returns:
+        A single-item list with a section_grounding QA dict, or empty list.
+    """
+    if len(heading_path) < 2:
+        return []
+    leaf = heading_path[-1].strip()
+    if not leaf or len(leaf) > 80:
+        return []
+    section_path = " > ".join(h.strip() for h in heading_path)
+    return [
+        {
+            "question": f"Which section covers {leaf!r}?",
+            "answer": section_path,
+            "answer_type": "string",
+            "reasoning_type": "section_grounding",
+            "difficulty": "easy",
+        }
+    ]
+
+
 class TemplateDatasetGenerator(BaseDatasetGenerator):
     """Deterministic dataset generator using table question templates."""
 
@@ -444,28 +506,41 @@ class TemplateDatasetGenerator(BaseDatasetGenerator):
 
         examples: list[dict[str, Any]] = []
         qa_counter = 0
+        # Track (doc_id, leaf_heading) pairs already used for text grounding so
+        # sibling sections under the same heading don't produce duplicate Qs.
+        seen_text_headings: set[tuple[str, str]] = set()
 
         for chunk in chunks:
-            if chunk.get("chunk_type") != "table":
-                continue
-            table_html = chunk.get("table_html")
-            if not table_html:
-                continue
-
-            grid = parse_table_html(table_html)
-            if grid is None:
-                continue
-
-            heading_path = chunk.get("heading_path", [])
-            candidates: list[dict[str, Any]] = []
-            candidates.extend(_generate_exact_value_questions(grid, chunk, heading_path))
-            candidates.extend(_generate_comparison_questions(grid, chunk, heading_path))
-            candidates.extend(_generate_delta_questions(grid, chunk, heading_path))
-            candidates.extend(_generate_section_grounding_questions(chunk, heading_path))
-
-            selected = candidates[:max_per_chunk]
-
+            chunk_type = chunk.get("chunk_type", "")
+            heading_path: list[str] = chunk.get("heading_path") or []
             doc_id = chunk.get("doc_id") or "document"
+
+            if chunk_type == "table":
+                table_html = chunk.get("table_html")
+                if not table_html:
+                    continue
+                grid = parse_table_html(table_html)
+                if grid is None:
+                    continue
+                selected = _interleave_by_type(
+                    [
+                        _generate_exact_value_questions(grid, chunk, heading_path),
+                        _generate_comparison_questions(grid, chunk, heading_path),
+                        _generate_delta_questions(grid, chunk, heading_path),
+                        _generate_section_grounding_questions(chunk, heading_path),
+                    ],
+                    max_per_chunk,
+                )
+            elif chunk_type in ("section", "text"):
+                leaf = heading_path[-1].strip() if heading_path else ""
+                key = (doc_id, leaf)
+                if not leaf or key in seen_text_headings:
+                    continue
+                seen_text_headings.add(key)
+                selected = _generate_text_grounding_questions(heading_path)
+            else:
+                continue
+
             for item in selected:
                 qa_counter += 1
                 item["example_id"] = f"{doc_id}:qa:{qa_counter:04d}"
@@ -476,7 +551,7 @@ class TemplateDatasetGenerator(BaseDatasetGenerator):
                 item["page_numbers"] = [chunk["page_number"]] if chunk.get("page_number") else []
                 item["metadata"] = {
                     "generator_provider": "template",
-                    "source_chunk_types": ["table"],
+                    "source_chunk_types": [chunk_type or "unknown"],
                     "heading_path": heading_path,
                     "validation_status": "valid",
                 }

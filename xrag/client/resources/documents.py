@@ -447,7 +447,25 @@ class DocumentsResource:
         if not chunk_list:
             raise XragValidationError("chunk list is empty", code="chunks_empty")
 
-        doc_id = document_id or "doc_" + uuid.uuid4().hex[:24]
+        if document_id is not None:
+            raise XragValidationError(
+                "document_id is not allowed for pre-chunked ingest; use chunk doc_id",
+                code="document_id_not_allowed",
+            )
+
+        doc_ids = {chunk.doc_id for chunk in chunk_list}
+        if len(doc_ids) != 1:
+            raise XragChunksInvalid(
+                "chunks must all share the same doc_id",
+                detail=[
+                    {
+                        "field": "doc_id",
+                        "message": f"found multiple doc_ids: {sorted(doc_ids)}",
+                    }
+                ],
+            )
+
+        doc_id = next(iter(doc_ids)) or "doc_" + uuid.uuid4().hex[:24]
 
         embedding = self._client._get_embedding()
         vs = self._client._get_vector_store(collection)

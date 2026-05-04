@@ -4,8 +4,24 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from xrag.config.models import IndexingConfig, ProviderConfig
 from xrag.pipelines.indexing import run_indexing_pipeline
+
+
+def test_run_indexing_pipeline_rejects_legacy_chunks_file(tmp_path: Path) -> None:
+    """Indexing rejects legacy multi-doc dict chunks.json with a typed error."""
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(
+        json.dumps({"f1-doc": [{"chunk_id": "f1:1", "doc_id": "f1-doc", "content": "x"}]})
+    )
+    with pytest.raises(ValueError, match="legacy"):
+        run_indexing_pipeline(
+            input_path=chunks_path,
+            embedding_config=ProviderConfig(provider="openai", options={}),
+            vector_store_config=ProviderConfig(provider="chroma", options={}),
+        )
 
 
 @patch("xrag.pipelines.indexing.build_vector_store")
@@ -21,7 +37,7 @@ def test_run_indexing_pipeline(
         {"chunk_id": "c2", "content": "Expenses were $5M"},
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1, 0.2], [0.3, 0.4]]
@@ -53,15 +69,75 @@ def test_run_indexing_pipeline(
 
 @patch("xrag.pipelines.indexing.build_vector_store")
 @patch("xrag.pipelines.indexing.build_embedding")
-def test_run_indexing_pipeline_doc_mapped(
+def test_run_indexing_pipeline_reads_canonical_envelope(
     mock_build_embedding: MagicMock,
     mock_build_vector_store: MagicMock,
     tmp_path: Path,
 ) -> None:
-    """Index chunks from a doc_id-mapped JSON file."""
+    """Index chunks from the canonical public chunks.json envelope."""
     payload = {
-        "doc1": [{"chunk_id": "d1c1", "content": "First doc"}],
-        "doc2": [{"chunk_id": "d2c1", "content": "Second doc"}],
+        "schema_version": "1",
+        "chunks": [
+            {
+                "id": "c1",
+                "doc_id": "doc_1",
+                "text": "Revenue was $10M",
+                "metadata": {},
+                "parent_id": None,
+                "child_ids": [],
+                "chunk_type": "text",
+            },
+            {
+                "id": "c2",
+                "doc_id": "doc_1",
+                "text": "Expenses were $5M",
+                "metadata": {},
+                "parent_id": None,
+                "child_ids": [],
+                "chunk_type": "text",
+            },
+        ],
+    }
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(json.dumps(payload))
+
+    mock_embedding = MagicMock()
+    mock_embedding.embed_texts.return_value = [[0.1, 0.2], [0.3, 0.4]]
+    mock_build_embedding.return_value = mock_embedding
+
+    mock_vs = MagicMock()
+    mock_vs.add_chunks.return_value = 2
+    mock_build_vector_store.return_value = mock_vs
+
+    result = run_indexing_pipeline(
+        input_path=chunks_path,
+        embedding_config=ProviderConfig(provider="openai", options={"model": "test-model"}),
+        vector_store_config=ProviderConfig(
+            provider="chroma", options={"collection_name": "test_col"}
+        ),
+    )
+
+    assert result.chunk_count == 2
+    mock_embedding.embed_texts.assert_called_once_with(
+        ["Revenue was $10M", "Expenses were $5M"],
+        {"model": "test-model"},
+    )
+
+
+@patch("xrag.pipelines.indexing.build_vector_store")
+@patch("xrag.pipelines.indexing.build_embedding")
+def test_run_indexing_pipeline_two_doc_envelope(
+    mock_build_embedding: MagicMock,
+    mock_build_vector_store: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """Index chunks spanning multiple doc_ids in a single V2 envelope."""
+    payload = {
+        "schema_version": "1",
+        "chunks": [
+            {"chunk_id": "d1c1", "doc_id": "doc1", "content": "First doc"},
+            {"chunk_id": "d2c1", "doc_id": "doc2", "content": "Second doc"},
+        ],
     }
     chunks_path = tmp_path / "chunks.json"
     chunks_path.write_text(json.dumps(payload))
@@ -103,7 +179,7 @@ def test_run_indexing_pipeline_uses_pre_enriched_content(
         }
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1, 0.2]]
@@ -136,7 +212,7 @@ def test_run_indexing_pipeline_skips_parents_when_enabled(
         {"chunk_id": "l1", "content": "Expenses were $5M"},
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1], [0.2]]
@@ -168,7 +244,7 @@ def test_run_indexing_pipeline_excludes_parents_by_default(
         {"chunk_id": "c1", "content": "Child content"},
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1]]
@@ -200,7 +276,7 @@ def test_run_indexing_pipeline_includes_parents_when_config_false(
         {"chunk_id": "c1", "content": "Child content"},
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1], [0.2]]
@@ -244,7 +320,7 @@ def test_run_indexing_pipeline_drops_short_section_leaves(
         },  # NOT dropped — only sections are short-filtered
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1], [0.2]]
@@ -309,7 +385,7 @@ def test_run_indexing_pipeline_merges_continuation_sections(
         },
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1], [0.2], [0.3]]
@@ -361,7 +437,7 @@ def test_run_indexing_pipeline_uses_chunker_content_as_is(
         },
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1]]
@@ -407,7 +483,7 @@ def test_run_indexing_pipeline_tables_embed_wrapped_content(
         },
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1]]
@@ -441,7 +517,7 @@ def test_run_indexing_pipeline_question_kwd_replaces_content(
         },
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1]]
@@ -471,7 +547,7 @@ def test_run_indexing_pipeline_stamps_embedding_model(
         {"chunk_id": "c2", "content": "two"},
     ]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1], [0.2]]
@@ -503,7 +579,7 @@ def test_run_indexing_pipeline_embedding_model_falls_back_to_provider(
     """When ``options.model`` is missing, the provider name is used as the tag."""
     chunks = [{"chunk_id": "c1", "content": "only"}]
     chunks_path = tmp_path / "chunks.json"
-    chunks_path.write_text(json.dumps(chunks))
+    chunks_path.write_text(json.dumps({"schema_version": "1", "chunks": chunks}))
 
     mock_embedding = MagicMock()
     mock_embedding.embed_texts.return_value = [[0.1]]

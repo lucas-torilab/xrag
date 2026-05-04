@@ -54,7 +54,7 @@ async def main() -> None:
             external_id="export-demo-v1",
         )
         print("== Indexed Chunks ==")
-        print(f"document_id: {doc.id}")
+        print(f"doc_id: {doc.id}")
         print(f"chunk_count: {doc.chunk_count}")
 
         # Export the whole collection to disk.

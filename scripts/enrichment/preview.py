@@ -11,6 +11,7 @@ from xrag.config.loader import load_rag_config
 from xrag.config.models import EnrichmentConfig
 from xrag.config.settings import get_settings
 from xrag.core.enrichment.pipeline import run_enrichment_pipeline
+from xrag.models.chunk_adapters import payload_to_chunk
 from xrag.pipelines.helpers import flatten_chunks
 
 app = typer.Typer(help="Run enrichment over chunks.json and save the enriched output.")
@@ -80,6 +81,17 @@ def _enrich_payload(
 ) -> Any:
     """Apply enrichment while preserving the original payload shape."""
     settings = get_settings()
+    if _is_envelope(payload):
+        enriched = run_enrichment_pipeline(
+            flatten_chunks(payload),
+            config=_build_enrichment_config(pipeline, options),
+            progress_callback=lambda event: _progress_logger(event, verbose=verbose),
+            settings=settings,
+        )
+        return {
+            "schema_version": str(payload.get("schema_version") or "1"),
+            "chunks": [payload_to_chunk(chunk).model_dump(mode="json") for chunk in enriched],
+        }
     if isinstance(payload, list):
         return run_enrichment_pipeline(
             flatten_chunks(payload),
@@ -101,6 +113,11 @@ def _enrich_payload(
             )
         return output
     raise ValueError("chunks.json must be a list of chunks or a doc_id-to-chunks mapping")
+
+
+def _is_envelope(payload: Any) -> bool:
+    """Return whether the payload is the canonical chunks envelope."""
+    return isinstance(payload, dict) and "schema_version" in payload and "chunks" in payload
 
 
 def _build_enrichment_config(

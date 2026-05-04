@@ -16,7 +16,7 @@ def test_reads_content_key_used_by_qdrant_payloads() -> None:
     )
     assert sc.text == "hello world"
     assert sc.chunk_id == "c1"
-    assert sc.document_id == "d1"
+    assert sc.doc_id == "d1"
     assert sc.score == 0.42
 
 

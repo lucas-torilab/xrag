@@ -18,7 +18,7 @@ class ScoredChunk(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     chunk_id: str
-    document_id: str
+    doc_id: str
     text: str
     score: float
     score_type: ScoreType = "hybrid"

@@ -30,7 +30,7 @@ async def main() -> None:
             keep_artifacts=True,
         )
         print("== Ingest ==")
-        print(f"document_id: {doc.id}")
+        print(f"doc_id: {doc.id}")
         print(f"chunk_count: {doc.chunk_count}")
         print(f"artifacts_dir: {doc.metadata.get('artifacts_dir')}")
 

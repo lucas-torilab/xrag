@@ -10,6 +10,8 @@ from xrag.core.common.ids import new_run_id
 from xrag.core.reranker.base import BaseReranker
 from xrag.core.retrieval.base import BaseRetriever
 from xrag.core.retrieval.dedup import dedup_by_family
+from xrag.models.chunk_adapters import chunk_to_internal_payload, flatten_chunks_payload
+from xrag.models.document import Chunk
 
 DEFAULT_RERANKER_CANDIDATES = 30
 DEFAULT_TOP_K = 5
@@ -43,20 +45,19 @@ def flatten_chunks(payload: Any) -> list[dict[str, Any]]:
     """Flatten a chunks.json payload into a single list of chunk dicts.
 
     Args:
-        payload: Either a list of chunks or a doc_id-to-chunks mapping.
+        payload: Any xrag-produced chunks payload.
 
     Returns:
-        A flat list of chunk dicts.
+        A flat list of internal-runtime chunk dicts.
     """
-    if isinstance(payload, list):
-        return payload
-    if isinstance(payload, dict):
-        chunks: list[dict[str, Any]] = []
-        for doc_chunks in payload.values():
-            if isinstance(doc_chunks, list):
-                chunks.extend(doc_chunks)
-        return chunks
-    raise ValueError("chunks.json must be a list of chunks or a doc_id-to-chunks mapping")
+    flat = flatten_chunks_payload(payload)
+    chunks: list[dict[str, Any]] = []
+    for chunk in flat:
+        if isinstance(chunk.get("metadata"), dict) and "id" in chunk and "text" in chunk:
+            chunks.append(chunk_to_internal_payload(Chunk.model_validate(chunk)))
+        else:
+            chunks.append(dict(chunk))
+    return chunks
 
 
 def resolve_retrieve_top_k(

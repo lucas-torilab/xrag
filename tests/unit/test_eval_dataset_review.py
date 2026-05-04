@@ -94,8 +94,8 @@ def test_load_dataset_raises_on_bad_line(tmp_path: Path) -> None:
         load_dataset(path)
 
 
-def test_load_chunks_index_handles_doc_keyed_payload(tmp_path: Path) -> None:
-    """chunks.json may be a doc_id-keyed mapping or a flat list."""
+def test_load_chunks_index_rejects_legacy_doc_keyed_payload(tmp_path: Path) -> None:
+    """chunks.json in legacy doc_id-keyed shape is rejected with an actionable error."""
     chunks_path = tmp_path / "chunks.json"
     chunks_path.write_text(
         json.dumps(
@@ -108,10 +108,38 @@ def test_load_chunks_index_handles_doc_keyed_payload(tmp_path: Path) -> None:
         )
     )
 
+    with pytest.raises(ValueError, match="legacy"):
+        load_chunks_index(chunks_path)
+
+
+def test_load_chunks_index_handles_canonical_envelope(tmp_path: Path) -> None:
+    """Eval review resolves canonical public chunks.json envelopes."""
+    chunks_path = tmp_path / "chunks.json"
+    chunks_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "1",
+                "chunks": [
+                    {
+                        "id": "doc:chunk:12",
+                        "doc_id": "doc",
+                        "text": "Cash at Dec 31 was 7351900.",
+                        "metadata": {
+                            "heading_path": ["Balance Sheet"],
+                        },
+                        "parent_id": None,
+                        "child_ids": [],
+                        "chunk_type": "table",
+                    }
+                ],
+            }
+        )
+    )
+
     index = load_chunks_index(chunks_path)
 
-    assert index["doc:chunk:1"]["content"] == "first"
-    assert index["doc:chunk:2"]["content"] == "second"
+    assert index["doc:chunk:12"]["content"] == "Cash at Dec 31 was 7351900."
+    assert index["doc:chunk:12"]["heading_path"] == ["Balance Sheet"]
 
 
 def test_generate_dataset_review_html_contains_items_and_title() -> None:
@@ -174,14 +202,17 @@ def test_eval_review_cli_with_chunks(tmp_path: Path) -> None:
     chunks_path = tmp_path / "chunks.json"
     chunks_path.write_text(
         json.dumps(
-            [
-                {
-                    "chunk_id": "doc:chunk:12",
-                    "content": "Cash at Dec 31 was 7351900.",
-                    "heading_path": ["Balance Sheet"],
-                    "chunk_type": "table",
-                }
-            ]
+            {
+                "schema_version": "1",
+                "chunks": [
+                    {
+                        "chunk_id": "doc:chunk:12",
+                        "content": "Cash at Dec 31 was 7351900.",
+                        "heading_path": ["Balance Sheet"],
+                        "chunk_type": "table",
+                    }
+                ],
+            }
         )
     )
 
