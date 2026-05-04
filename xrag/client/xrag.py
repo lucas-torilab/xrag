@@ -76,6 +76,7 @@ class Xrag:
         *,
         qdrant_url: str | None = None,
         qdrant_path: str | Path | None = None,
+        qdrant_api_key: str | None = None,
         embedding: str = _DEFAULT_EMBEDDING,
         generation: str | None = None,
         enrichment: tuple[str, ...] | None = _DEFAULT_ENRICHMENT,
@@ -105,6 +106,7 @@ class Xrag:
         self._settings = settings if settings is not None else get_settings()
         self._qdrant_url = qdrant_url
         self._qdrant_path = Path(qdrant_path) if qdrant_path else None
+        self._qdrant_api_key = qdrant_api_key
         self._embedding_cfg = parse_provider(embedding, role="embedding")
         self._generation_cfg = parse_provider(generation, role="generation")
         self._reranker_cfg = parse_provider(reranker, role="reranker")
@@ -328,7 +330,11 @@ class Xrag:
         else:
             client = QdrantClient(
                 url=self._qdrant_url,
-                api_key=self._settings.qdrant_api_key,
+                api_key=(
+                    self._qdrant_api_key
+                    if self._qdrant_api_key is not None
+                    else self._settings.qdrant_api_key
+                ),
                 prefer_grpc=False,
             )
         logger.debug("xrag client: built shared QdrantClient (%s=%s)", *key)
