@@ -30,67 +30,77 @@ class AutoKeywordsEnricher(BaseEnricher):
 
         model = str(options.get("model", "gpt-4.1-nano"))
         temperature = float(options.get("temperature", 0.2))
+        max_concurrency = max(1, int(options.get("max_concurrency", 1)))
         progress_every = max(1, int(options.get("progress_every", 10)))
         client = OpenAIEnrichmentClient(
             settings=self._settings, model=model, temperature=temperature
         )
         cache = load_cache(context, "auto_keywords")
         started_at = time.perf_counter()
-        cache_hits = 0
-        api_calls = 0
 
-        work_items = [
+        work_items: list[tuple[dict[str, Any], str]] = [
             (chunk, content) for chunk in chunks if (content := get_chunk_text(chunk).strip())
         ]
         total_chunks = len(work_items)
         if total_chunks == 0:
             return chunks
-        emit_progress(
-            context,
-            {
-                "event": "step_progress",
-                "step_name": "auto_keywords",
-                "processed_chunks": 0,
-                "total_chunks": total_chunks,
-                "cache_hits": cache_hits,
-                "api_calls": api_calls,
-                "elapsed_seconds": round(time.perf_counter() - started_at, 3),
-            },
-        )
 
-        for processed_chunks, (chunk, content) in enumerate(work_items, start=1):
+        cache_hits = 0
+        api_calls = 0
+        processed = 0
+
+        def _emit(processed_count: int) -> None:
+            emit_progress(
+                context,
+                {
+                    "event": "step_progress",
+                    "step_name": "auto_keywords",
+                    "processed_chunks": processed_count,
+                    "total_chunks": total_chunks,
+                    "cache_hits": cache_hits,
+                    "api_calls": api_calls,
+                    "elapsed_seconds": round(time.perf_counter() - started_at, 3),
+                },
+            )
+
+        _emit(0)
+
+        # Partition: apply cache hits immediately; collect indices for LLM batch.
+        uncached_indices: list[int] = []
+        for work_idx, (chunk, content) in enumerate(work_items):
             cache_key = (model, temperature, topn, content)
-            result = cache.get(cache_key)
-            if result is None:
-                result = client.keyword_extraction(content, topn)
-                cache[cache_key] = result
-                api_calls += 1
-            else:
+            hit = cache.get(cache_key)
+            if hit is not None:
                 cache_hits += 1
-
-            keywords = [item.strip() for item in result.split(",") if item.strip()]
-            preserve_existing_list(chunk, "important_kwd", keywords)
-            if keywords:
-                chunk["important_tks"] = tokenize_text(" ".join(keywords))
+                processed += 1
+                _apply_keywords(chunk, hit)
+                if processed == 1 or processed % progress_every == 0 or processed == total_chunks:
+                    _emit(processed)
             else:
-                chunk.pop("important_tks", None)
+                uncached_indices.append(work_idx)
 
-            if (
-                processed_chunks == 1
-                or processed_chunks % progress_every == 0
-                or processed_chunks == total_chunks
+        # Batch LLM calls for uncached items; emit progress per completion.
+        if uncached_indices:
+            batch_inputs = [(work_items[i][1], topn) for i in uncached_indices]
+            for batch_idx, result in client.keyword_extraction_batch(
+                batch_inputs, max_concurrency=max_concurrency
             ):
-                emit_progress(
-                    context,
-                    {
-                        "event": "step_progress",
-                        "step_name": "auto_keywords",
-                        "processed_chunks": processed_chunks,
-                        "total_chunks": total_chunks,
-                        "cache_hits": cache_hits,
-                        "api_calls": api_calls,
-                        "elapsed_seconds": round(time.perf_counter() - started_at, 3),
-                    },
-                )
+                work_idx = uncached_indices[batch_idx]
+                chunk, content = work_items[work_idx]
+                cache[model, temperature, topn, content] = result
+                api_calls += 1
+                processed += 1
+                _apply_keywords(chunk, result)
+                if processed == 1 or processed % progress_every == 0 or processed == total_chunks:
+                    _emit(processed)
 
         return chunks
+
+
+def _apply_keywords(chunk: dict[str, Any], result: str) -> None:
+    keywords = [item.strip() for item in result.split(",") if item.strip()]
+    preserve_existing_list(chunk, "important_kwd", keywords)
+    if keywords:
+        chunk["important_tks"] = tokenize_text(" ".join(keywords))
+    else:
+        chunk.pop("important_tks", None)

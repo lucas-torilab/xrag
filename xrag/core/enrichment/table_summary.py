@@ -39,6 +39,7 @@ class TableSummaryEnricher(BaseEnricher):
         model = str(options.get("model", "gpt-4.1-nano"))
         temperature = float(options.get("temperature", 0.0))
         target_words = str(options.get("target_words", "50-100"))
+        max_concurrency = max(1, int(options.get("max_concurrency", 1)))
         progress_every = max(1, int(options.get("progress_every", 5)))
         # Optional YAML override of the in-code default prompt.
         # When provided, it must contain all five required placeholders.
@@ -52,10 +53,8 @@ class TableSummaryEnricher(BaseEnricher):
         )
         cache = load_cache(context, "table_summary")
         started_at = time.perf_counter()
-        cache_hits = 0
-        api_calls = 0
 
-        work_items = [
+        work_items: list[tuple[dict[str, Any], dict[str, str]]] = [
             (chunk, prompt_input)
             for chunk in chunks
             if chunk_is_table(chunk) and (prompt_input := _build_prompt_input(chunk))
@@ -64,20 +63,29 @@ class TableSummaryEnricher(BaseEnricher):
         if total_chunks == 0:
             return chunks
 
-        emit_progress(
-            context,
-            {
-                "event": "step_progress",
-                "step_name": "table_summary",
-                "processed_chunks": 0,
-                "total_chunks": total_chunks,
-                "cache_hits": cache_hits,
-                "api_calls": api_calls,
-                "elapsed_seconds": round(time.perf_counter() - started_at, 3),
-            },
-        )
+        cache_hits = 0
+        api_calls = 0
+        processed = 0
 
-        for processed, (chunk, prompt_input) in enumerate(work_items, start=1):
+        def _emit(processed_count: int) -> None:
+            emit_progress(
+                context,
+                {
+                    "event": "step_progress",
+                    "step_name": "table_summary",
+                    "processed_chunks": processed_count,
+                    "total_chunks": total_chunks,
+                    "cache_hits": cache_hits,
+                    "api_calls": api_calls,
+                    "elapsed_seconds": round(time.perf_counter() - started_at, 3),
+                },
+            )
+
+        _emit(0)
+
+        # Partition: apply cache hits immediately; collect indices for LLM batch.
+        uncached_indices: list[int] = []
+        for work_idx, (chunk, prompt_input) in enumerate(work_items):
             # prompt_template is part of the cache key so swapping the
             # YAML template re-summarizes instead of returning stale
             # output cached under the old prompt.
@@ -91,44 +99,62 @@ class TableSummaryEnricher(BaseEnricher):
                 prompt_input["pre_text"],
                 prompt_input["post_text"],
             )
-            result = cache.get(cache_key)
-            if result is None:
-                result = client.table_summary(
-                    heading=prompt_input["heading"],
-                    pre_text=prompt_input["pre_text"],
-                    table_body=prompt_input["table_body"],
-                    post_text=prompt_input["post_text"],
-                    target_words=target_words,
-                    prompt_template=prompt_template,
+            hit = cache.get(cache_key)
+            if hit is not None:
+                cache_hits += 1
+                processed += 1
+                _apply_summary(chunk, hit)
+                if processed == 1 or processed % progress_every == 0 or processed == total_chunks:
+                    _emit(processed)
+            else:
+                uncached_indices.append(work_idx)
+
+        # Batch LLM calls for uncached items; emit progress per completion.
+        if uncached_indices:
+            batch_inputs = [
+                {
+                    "heading": work_items[i][1]["heading"],
+                    "pre_text": work_items[i][1]["pre_text"],
+                    "table_body": work_items[i][1]["table_body"],
+                    "post_text": work_items[i][1]["post_text"],
+                    "target_words": target_words,
+                    "prompt_template": prompt_template,
+                }
+                for i in uncached_indices
+            ]
+            for batch_idx, result in client.table_summary_batch(
+                batch_inputs, max_concurrency=max_concurrency
+            ):
+                work_idx = uncached_indices[batch_idx]
+                chunk, prompt_input = work_items[work_idx]
+                cache_key = (
+                    model,
+                    temperature,
+                    target_words,
+                    prompt_template or "<default>",
+                    prompt_input["heading"],
+                    prompt_input["table_body"],
+                    prompt_input["pre_text"],
+                    prompt_input["post_text"],
                 )
                 cache[cache_key] = result
                 api_calls += 1
-            else:
-                cache_hits += 1
-
-            summary = (result or "").strip()
-            if summary:
-                chunk["summary_kwd"] = summary
-                chunk["summary_tks"] = tokenize_text(summary)
-            else:
-                chunk.pop("summary_kwd", None)
-                chunk.pop("summary_tks", None)
-
-            if processed == 1 or processed % progress_every == 0 or processed == total_chunks:
-                emit_progress(
-                    context,
-                    {
-                        "event": "step_progress",
-                        "step_name": "table_summary",
-                        "processed_chunks": processed,
-                        "total_chunks": total_chunks,
-                        "cache_hits": cache_hits,
-                        "api_calls": api_calls,
-                        "elapsed_seconds": round(time.perf_counter() - started_at, 3),
-                    },
-                )
+                processed += 1
+                _apply_summary(chunk, result)
+                if processed == 1 or processed % progress_every == 0 or processed == total_chunks:
+                    _emit(processed)
 
         return chunks
+
+
+def _apply_summary(chunk: dict[str, Any], result: str) -> None:
+    summary = (result or "").strip()
+    if summary:
+        chunk["summary_kwd"] = summary
+        chunk["summary_tks"] = tokenize_text(summary)
+    else:
+        chunk.pop("summary_kwd", None)
+        chunk.pop("summary_tks", None)
 
 
 def _build_prompt_input(chunk: dict[str, Any]) -> dict[str, str] | None:
