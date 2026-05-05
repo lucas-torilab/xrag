@@ -104,3 +104,42 @@ def test_openai_embedding_exposes_model_name(mock_cls: MagicMock) -> None:
         settings=Settings(),
     )
     assert embedding.model_name == "text-embedding-3-large"
+
+
+@patch("xrag.core.embedding.openai.OpenAIEmbeddings")
+def test_openai_embedding_pins_openai_api_type_none(mock_cls: MagicMock) -> None:
+    """``openai_api_type=None`` is always forwarded — locks the kwarg.
+
+    Companion to ``test_openai_embedding_immune_to_azure_env``. That test
+    proves the live behaviour against the real ``langchain-openai`` class;
+    this one locks the construction contract so a future refactor can't
+    silently drop the kwarg and re-introduce the issue #41 crash.
+    """
+    mock_cls.return_value = MagicMock()
+    build_embedding(
+        ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"}),
+        settings=Settings(openai_api_key="sk-test"),
+    )
+    call_kwargs = mock_cls.call_args[1]
+    assert call_kwargs["openai_api_type"] is None
+
+
+def test_openai_embedding_immune_to_azure_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Construction must not crash when ``OPENAI_API_TYPE=azure`` leaks from env.
+
+    Regression test for issue #41. ``langchain-openai``'s ``OpenAIEmbeddings``
+    reads ``OPENAI_API_TYPE`` from the process env via a ``default_factory`` and
+    raises a Pydantic ``ValidationError`` ("please use AzureOpenAIEmbeddings")
+    if it sees ``"azure"``. The fix pins ``openai_api_type=None`` so the env
+    read is suppressed regardless of the host's other Azure config.
+
+    Uses the real ``OpenAIEmbeddings`` class (no mock) — the validation gate
+    runs at ``__init__``, so no network call is involved.
+    """
+    monkeypatch.setenv("OPENAI_API_TYPE", "azure")
+
+    embedding = build_embedding(
+        ProviderConfig(provider="openai", options={"model": "text-embedding-3-small"}),
+        settings=Settings(openai_api_key="sk-test"),
+    )
+    assert embedding is not None

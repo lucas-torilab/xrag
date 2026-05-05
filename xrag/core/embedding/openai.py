@@ -18,7 +18,15 @@ class OpenAIEmbedding(BaseEmbedding):
     ) -> None:
         self._model = model
         self._dimensions = dimensions
-        kwargs: dict[str, object] = {"model": model, "api_key": settings.openai_api_key}
+        # Pin ``openai_api_type=None`` to suppress langchain-openai's env-reading
+        # default. A stray ``OPENAI_API_TYPE=azure`` in the host env otherwise
+        # trips the Azure validation gate at ``OpenAIEmbeddings.__init__`` and
+        # crashes plain-OpenAI use. See issue #41.
+        kwargs: dict[str, object] = {
+            "model": model,
+            "api_key": settings.openai_api_key,
+            "openai_api_type": None,
+        }
         if dimensions is not None:
             # text-embedding-3-* models support Matryoshka shrinking via the
             # OpenAI ``dimensions`` request parameter; pass through only when
