@@ -46,6 +46,7 @@ EXPECTED_PUBLIC_API: frozenset[str] = frozenset(
         "Document",
         "DocumentStatus",
         "Chunk",
+        "ChunkMetadata",
         "ChunksPage",
         "ChunkValidationError",
         "ValidationReport",
