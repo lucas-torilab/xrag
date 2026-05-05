@@ -60,7 +60,7 @@ from xrag.models.chunks import (
     validate_chunks,
     validate_chunks_file,
 )
-from xrag.models.document import Chunk, ChunksPage, Document, DocumentStatus
+from xrag.models.document import Chunk, ChunkMetadata, ChunksPage, Document, DocumentStatus
 from xrag.models.ingest import (
     IngestEvent,
     IngestRequest,
@@ -135,6 +135,7 @@ __all__ = [
     "Document",
     "DocumentStatus",
     "Chunk",
+    "ChunkMetadata",
     "ChunksPage",
     "ChunkValidationError",
     "ValidationReport",
